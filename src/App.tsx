@@ -164,6 +164,8 @@ export default function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [driveAuthExpiredNotice, setDriveAuthExpiredNotice] = useState<boolean>(false);
   const [remoteUpdatedNotice, setRemoteUpdatedNotice] = useState<string | null>(null);
+  // FIX anti-wipe: the Drive database could not be read -> saving is suspended until a successful retry
+  const [drivePullFailed, setDrivePullFailed] = useState<boolean>(false);
   const [isOnboardingWizardOpen, setIsOnboardingWizardOpen] = useState<boolean>(false);
   const [standaloneLegalRoute, setStandaloneLegalRoute] = useState<LegalPageType | null>(() =>
     detectLegalRouteFromLocation()
@@ -226,6 +228,11 @@ export default function App() {
   const liveDriveFileIdRef = useRef<string | undefined>(undefined);
   // Blocco 1.1: Native Google Drive file version string from the last load or save
   const knownDriveVersionRef = useRef<string | null>(null);
+  // FIX anti-wipe: Drive writes are allowed ONLY after the remote database has been read successfully
+  // in this session (or after confirming that no database exists yet on Drive).
+  const driveReadyRef = useRef<boolean>(false);
+  // FIX anti-wipe: number of records last seen on Drive (to refuse uploading an empty/shrunk state)
+  const lastKnownRemoteCountRef = useRef<number>(0);
   const isHydratingFromDriveRef = useRef<boolean>(false);
   const lastSavedJsonRef = useRef<string>('');
   const initialDefaultJsonRef = useRef<string>('');
@@ -269,6 +276,18 @@ export default function App() {
 
   const googleUserEmailRef = useRef<string | null>(googleUserEmail);
   googleUserEmailRef.current = googleUserEmail;
+
+  // FIX anti-wipe: call BEFORE setGoogleUserEmail(). Blocks autosave & Drive writes until the pull finishes
+  // and drops any pre-login snapshot that may already be sitting in the save queue.
+  const beginGoogleSession = () => {
+    driveReadyRef.current = false;
+    lastKnownRemoteCountRef.current = 0;
+    liveDriveFileIdRef.current = undefined;
+    knownDriveVersionRef.current = null;
+    lastSavedJsonRef.current = '';
+    driveSaveQueueRef.current?.cancelPending();
+    setIsStartupResolved(false);
+  };
 
   // Helper to strip volatile version/timestamp fields when comparing whether actual business data changed
   const getBusinessPayloadSignature = useCallback((state: AppState): string => {
@@ -341,6 +360,15 @@ export default function App() {
 
   // Push current state to Google Drive immediately (and trigger daily automatic backup if not yet done today)
   const pushStateToGoogleDriveNow = useCallback(async (stateToPush: AppState, email: string) => {
+    // FIX anti-wipe (1): never write before the remote DB was read in this session
+    if (!driveReadyRef.current) {
+      throw new Error('DRIVE_NOT_READY');
+    }
+    // FIX anti-wipe (2): never overwrite a populated remote DB with an empty state
+    if (countAppStateRecords(stateToPush) === 0 && lastKnownRemoteCountRef.current > 0) {
+      setDriveSyncState('error');
+      throw new Error('EMPTY_OVERWRITE_BLOCKED');
+    }
     const jsonStr = serializeAppStateCompact(stateToPush);
     const assocId = deriveAssociationId(stateToPush.profile);
     if ((stateToPush.version || 1) > maxKnownVersionRef.current) {
@@ -361,6 +389,7 @@ export default function App() {
         knownDriveVersionRef.current = String(uploaded.version);
       }
       lastSavedJsonRef.current = jsonStr;
+      lastKnownRemoteCountRef.current = countAppStateRecords(stateToPush);
       await saveLocalSnapshot(email, stateToPush, stateToPush.version || 1);
       await updateLastSyncedVersion(email, stateToPush.version || 1);
       setDriveAuthExpiredNotice(false);
@@ -441,6 +470,9 @@ export default function App() {
       driveVersion?: string | null
     ) => {
       isHydratingFromDriveRef.current = true;
+      // FIX anti-wipe (3): a snapshot queued before this pull must never reach Drive
+      driveSaveQueueRef.current?.cancelPending();
+      lastKnownRemoteCountRef.current = countAppStateRecords(remoteState);
       if (driveVersion !== undefined) {
         knownDriveVersionRef.current = driveVersion ? String(driveVersion) : null;
       }
@@ -510,6 +542,14 @@ export default function App() {
 
         const remoteState =
           remoteDb && remoteDb.content ? parseBackupJSON(remoteDb.content) : null;
+
+        // FIX anti-wipe (4): a file exists but could not be parsed -> stop, never write over it
+        if (remoteDb && remoteDb.content && !remoteState) {
+          throw new Error('REMOTE_UNREADABLE');
+        }
+        lastKnownRemoteCountRef.current = countAppStateRecords(remoteState);
+        driveReadyRef.current = true;
+        setDrivePullFailed(false);
 
         if (remoteDb?.fileId) {
           liveDriveFileIdRef.current = remoteDb.fileId;
@@ -633,6 +673,9 @@ export default function App() {
         if (err?.message === 'AUTH_REQUIRED') {
           setDriveAuthExpiredNotice(true);
         }
+        if (!driveReadyRef.current) {
+          setDrivePullFailed(true);
+        }
         console.warn('Background Drive sync notice:', err);
         setDriveSyncState('error');
       } finally {
@@ -690,8 +733,12 @@ export default function App() {
         updatedAt: new Date().toISOString(),
         updatedBy: email,
       };
-      // User explicitly chose to overwrite the remote file in conflict modal
-      knownDriveVersionRef.current = null;
+      // User explicitly chose to overwrite the remote file in conflict modal:
+      // re-read the CURRENT Drive version so the write is still protected by the optimistic lock
+      if (liveDriveFileIdRef.current) {
+        const meta = await checkDriveFileVersion(liveDriveFileIdRef.current);
+        knownDriveVersionRef.current = meta?.version ? String(meta.version) : null;
+      }
       isHydratingFromDriveRef.current = true;
       lastBusinessSignatureRef.current = getBusinessPayloadSignature(bumpedLocal);
       appStateRef.current = bumpedLocal;
@@ -753,11 +800,15 @@ export default function App() {
         (user) => {
           if (isCancelled) return;
           const email = user.email || user.displayName || 'Account Google Connesso';
+          beginGoogleSession();
           setGoogleUserEmail(email);
           setDriveAuthExpiredNotice(false);
         },
         async () => {
           if (isCancelled) return;
+          driveReadyRef.current = false;
+          driveSaveQueueRef.current?.cancelPending();
+          setDrivePullFailed(false);
           setGoogleUserEmail(null);
           setDriveSyncState('idle');
           setLastDriveSavedAt(null);
@@ -844,6 +895,8 @@ export default function App() {
 
     // Blocco 1.3: Persist account-scoped snapshot in IndexedDB (never write snapshot:local when logged in with Google)
     if (googleUserEmail) {
+      // FIX anti-wipe (5): until the Drive pull succeeded, the in-memory state is NOT this account's data
+      if (!driveReadyRef.current) return;
       saveAppState(effectiveState, googleUserEmail);
     } else {
       saveAppState(effectiveState, 'local');
@@ -914,6 +967,19 @@ export default function App() {
         const loaded = await loadLiveDatabaseFileById(fileId, assocId);
         if (loaded && loaded.content) {
           const parsedRemote = parseBackupJSON(loaded.content);
+          // FIX anti-wipe (6): remote became empty while we hold data -> ask, never apply silently
+          if (
+            parsedRemote &&
+            countAppStateRecords(parsedRemote) === 0 &&
+            countAppStateRecords(currentState) > 0
+          ) {
+            setSyncConflictModal({
+              isOpen: true,
+              remoteState: parsedRemote,
+              selectedCandidateId: fileId,
+            });
+            return;
+          }
           if (parsedRemote) {
             await applyRemoteStateLocally(
               parsedRemote,
@@ -993,7 +1059,7 @@ export default function App() {
   useEffect(() => {
     if (!googleUserEmail) return;
     const interval = setInterval(async () => {
-      if (isHydratingFromDriveRef.current || syncConflictModal.isOpen) return;
+      if (!driveReadyRef.current || isHydratingFromDriveRef.current || syncConflictModal.isOpen) return;
       if (liveDriveFileIdRef.current) {
         await checkRemoteDriveUpdates();
         return;
@@ -1136,7 +1202,23 @@ export default function App() {
       const res = await googleSignIn(Boolean(forceConsent));
       if (res?.user) {
         const email = res.user.email || res.user.displayName || 'Account Google Connesso';
-        setGoogleUserEmail(email);
+        const currentEmail = googleUserEmailRef.current;
+        const isSameAccount =
+          !!currentEmail && currentEmail.trim().toLowerCase() === email.trim().toLowerCase();
+        if (isSameAccount) {
+          // Token refresh for the account already in use: keep in-memory data, do not reset the session
+          setDriveAuthExpiredNotice(false);
+          if (!driveReadyRef.current) {
+            void pullStateFromGoogleDrive(email);
+          } else if (
+            serializeAppStateCompact(appStateRef.current) !== lastSavedJsonRef.current
+          ) {
+            driveSaveQueueRef.current?.enqueue(appStateRef.current);
+          }
+        } else {
+          beginGoogleSession();
+          setGoogleUserEmail(email);
+        }
       }
     } catch (err) {
       console.error('Google Sign-In error:', err);
@@ -1179,6 +1261,9 @@ export default function App() {
     setLogoutUnsavedWarning(false);
     setIsLogoutModalOpen(false);
     await logout();
+    driveReadyRef.current = false;
+    driveSaveQueueRef.current?.cancelPending();
+    setDrivePullFailed(false);
     setGoogleUserEmail(null);
     setDriveSyncState('idle');
     setLastDriveSavedAt(null);
@@ -2262,6 +2347,24 @@ export default function App() {
                 className="text-emerald-700 hover:text-emerald-950 font-bold"
               >
                 Chiudi
+              </button>
+            </div>
+          )}
+
+          {/* FIX anti-wipe: Drive database not loaded -> saving suspended, user must retry before entering data */}
+          {googleUserEmail && drivePullFailed && (
+            <div className="no-print mb-4 bg-rose-100 border-2 border-rose-400 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-rose-950 shadow-2xs">
+              <div>
+                <strong>Database su Google Drive NON caricato.</strong> Per proteggere i dati il
+                salvataggio è sospeso: non inserire né modificare nulla finché il caricamento non
+                riesce.
+              </div>
+              <button
+                type="button"
+                onClick={() => googleUserEmail && void pullStateFromGoogleDrive(googleUserEmail)}
+                className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded-lg transition-colors shrink-0"
+              >
+                Riprova a caricare
               </button>
             </div>
           )}

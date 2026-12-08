@@ -767,6 +767,7 @@ export async function loadLiveDatabaseFromDrive(options?: {
     parents: f.parents,
   }));
 
+  let lastDownloadError: unknown = null;
   for (const file of uniqueFiles) {
     try {
       const content = await downloadDriveFileText(file.id);
@@ -793,9 +794,17 @@ export async function loadLiveDatabaseFromDrive(options?: {
           candidates: candidates.length > 1 ? candidates : undefined,
         };
       }
-    } catch {
+    } catch (err) {
+      lastDownloadError = err;
       // Try next file if any
     }
+  }
+
+  // FIX anti-wipe: the database exists but could not be read (network, 403/429/5xx, token).
+  // Returning null here would make the app believe Drive is empty and later overwrite the real file.
+  if (uniqueFiles.length > 0) {
+    if ((lastDownloadError as any)?.message === 'AUTH_REQUIRED') throw lastDownloadError;
+    throw new Error('REMOTE_UNREADABLE');
   }
 
   // 4. Legacy fallback to any previous Backup_Apuacamp*.json or Database_ASD*.json inside Gestionale ASD
@@ -844,6 +853,8 @@ export async function saveLiveDatabaseToDrive(
   let targetFileId = knownFileId;
 
   if (!targetFileId && !options?.fetchImpl) {
+    // FIX anti-wipe: without a known fileId we only CREATE the database; if one already exists on Drive
+    // we must not overwrite it blindly (the caller has never read its content).
     const byProp = await listDriveFiles(
       `appProperties has { key='gestionaleAsdDb' and value='1' } and trashed = false`
     );
@@ -857,6 +868,14 @@ export async function saveLiveDatabaseToDrive(
         targetFileId = byName[0].id;
       }
     }
+  }
+
+  if (targetFileId && targetFileId !== knownFileId) {
+    throw new Error('REMOTE_UNVERIFIED');
+  }
+  if (targetFileId && (options?.expectedDriveVersion === null || options?.expectedDriveVersion === undefined || String(options.expectedDriveVersion).trim() === '')) {
+    // Writing over an existing file requires the version read at load time (optimistic lock)
+    throw new Error('REMOTE_UNVERIFIED');
   }
 
   // Blocco 1.1: Pre-write optimistic concurrency check against remote Drive file version
