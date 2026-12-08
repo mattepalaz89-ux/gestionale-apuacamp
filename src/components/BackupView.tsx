@@ -1116,6 +1116,10 @@ export const BackupView: React.FC<BackupViewProps> = ({
                       label: 'Pre-Ripristino / Conflitto',
                       color: 'bg-orange-50 text-orange-800 border-orange-200',
                     },
+                    'pre-login-local': {
+                      label: 'Dati inseriti prima del login',
+                      color: 'bg-sky-50 text-sky-800 border-sky-200',
+                    },
                     manual: {
                       label: 'Punto Manuale',
                       color: 'bg-emerald-50 text-emerald-700 border-emerald-200',

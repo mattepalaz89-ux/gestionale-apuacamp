@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Cloud,
@@ -9,7 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { AppState, DriveDbCandidate } from '../types';
-import { downloadJsonBackup } from '../utils/storage';
+import { countAppStateRecords, downloadJsonBackup } from '../utils/storage';
 import { todayIso } from '../utils/dates';
 
 interface SyncConflictModalProps {
@@ -49,7 +49,22 @@ export const SyncConflictModal: React.FC<SyncConflictModalProps> = ({
   onPushLocal,
   onSelectCandidate,
 }) => {
+  // FIX 2: typed confirmation required before overwriting a newer/larger Drive database with local data
+  const [overwriteConfirmText, setOverwriteConfirmText] = useState('');
+  useEffect(() => {
+    setOverwriteConfirmText('');
+  }, [isOpen, remoteState]);
+
   if (!isOpen) return null;
+
+  const localRecords = countAppStateRecords(localState);
+  const remoteRecords = countAppStateRecords(remoteState);
+  const localTime = Date.parse(localState.updatedAt || '') || 0;
+  const remoteTime = Date.parse(remoteState?.updatedAt || '') || 0;
+  const isLocalOlder = !!remoteState && localTime < remoteTime;
+  const isLocalSmaller = !!remoteState && localRecords < remoteRecords;
+  const isPushLocalRisky = isLocalOlder || isLocalSmaller;
+  const isOverwriteConfirmed = overwriteConfirmText.trim().toUpperCase() === 'SOVRASCRIVI';
 
   const hasMultipleCandidates = Boolean(candidates && candidates.length > 1);
 
@@ -276,6 +291,38 @@ export const SyncConflictModal: React.FC<SyncConflictModalProps> = ({
           </div>
         </div>
 
+        {/* FIX 2: warning + typed confirmation when keeping the local version would lose newer/more data */}
+        {remoteState && isPushLocalRisky && (
+          <div
+            id="conflict-overwrite-warning"
+            className="mx-6 mb-4 rounded-xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-950 space-y-2"
+          >
+            <div className="font-bold">
+              Consigliato: &quot;Usa Versione Google Drive&quot;.
+            </div>
+            <div>
+              La versione locale è{' '}
+              {isLocalOlder && <strong>più vecchia</strong>}
+              {isLocalOlder && isLocalSmaller && ' e '}
+              {isLocalSmaller && (
+                <strong>
+                  ha meno dati ({localRecords} record contro {remoteRecords})
+                </strong>
+              )}{' '}
+              rispetto a quella su Drive. &quot;Mantieni Versione Locale&quot; sostituirebbe i dati
+              su Drive per tutti i dispositivi. Se sei sicuro, scrivi <strong>SOVRASCRIVI</strong>:
+            </div>
+            <input
+              type="text"
+              value={overwriteConfirmText}
+              onChange={(e) => setOverwriteConfirmText(e.target.value)}
+              placeholder="SOVRASCRIVI"
+              aria-label="Conferma sovrascrittura"
+              className="w-full max-w-xs px-3 py-1.5 rounded-lg border border-rose-300 font-mono"
+            />
+          </div>
+        )}
+
         {/* Footer Actions */}
         <div className="bg-slate-50 border-t border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <button
@@ -292,7 +339,7 @@ export const SyncConflictModal: React.FC<SyncConflictModalProps> = ({
             <button
               type="button"
               onClick={onPushLocal}
-              disabled={isResolving}
+              disabled={isResolving || (isPushLocalRisky && !isOverwriteConfirmed)}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition disabled:opacity-50"
             >
               <HardDrive className="w-4 h-4" />

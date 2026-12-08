@@ -231,6 +231,14 @@ export default function App() {
   // FIX anti-wipe: Drive writes are allowed ONLY after the remote database has been read successfully
   // in this session (or after confirming that no database exists yet on Drive).
   const driveReadyRef = useRef<boolean>(false);
+  // FIX 2: React mirror of driveReadyRef so the UI can render the read-only overlay
+  const [isDriveReady, setIsDriveReady] = useState<boolean>(false);
+  const markDriveReady = (ready: boolean) => {
+    driveReadyRef.current = ready;
+    setIsDriveReady(ready);
+  };
+  // FIX 2: true when logged in with Google but the Drive database has not been loaded yet (or failed to load)
+  const isEditingBlocked = () => !!googleUserEmailRef.current && !driveReadyRef.current;
   // FIX anti-wipe: number of records last seen on Drive (to refuse uploading an empty/shrunk state)
   const lastKnownRemoteCountRef = useRef<number>(0);
   const isHydratingFromDriveRef = useRef<boolean>(false);
@@ -280,7 +288,7 @@ export default function App() {
   // FIX anti-wipe: call BEFORE setGoogleUserEmail(). Blocks autosave & Drive writes until the pull finishes
   // and drops any pre-login snapshot that may already be sitting in the save queue.
   const beginGoogleSession = () => {
-    driveReadyRef.current = false;
+    markDriveReady(false);
     lastKnownRemoteCountRef.current = 0;
     liveDriveFileIdRef.current = undefined;
     knownDriveVersionRef.current = null;
@@ -516,16 +524,14 @@ export default function App() {
         const idbRecord = await loadLocalSnapshotRecord(email);
         const inMemoryState = appStateRef.current;
 
-        // Determine effective local state for this account
-        let localCandidate: AppState | null = null;
-        if (
-          hasUnsavedPreLoginEditsRef.current &&
-          countAppStateRecords(inMemoryState) > 0
-        ) {
-          localCandidate = inMemoryState;
-        } else if (idbRecord?.state) {
-          localCandidate = idbRecord.state;
-        }
+        // Determine effective local state for this account.
+        // FIX 2: data typed BEFORE login (local mode) is kept apart: it is used only to bootstrap an EMPTY Drive,
+        // never compared/merged against a populated Drive database (that is how old local data overwrote Drive).
+        const preLoginState: AppState | null =
+          hasUnsavedPreLoginEditsRef.current && countAppStateRecords(inMemoryState) > 0
+            ? inMemoryState
+            : null;
+        let localCandidate: AppState | null = idbRecord?.state || null;
 
         if (localCandidate && (localCandidate.version || 1) > maxKnownVersionRef.current) {
           maxKnownVersionRef.current = localCandidate.version || 1;
@@ -548,7 +554,7 @@ export default function App() {
           throw new Error('REMOTE_UNREADABLE');
         }
         lastKnownRemoteCountRef.current = countAppStateRecords(remoteState);
-        driveReadyRef.current = true;
+        markDriveReady(true);
         setDrivePullFailed(false);
 
         if (remoteDb?.fileId) {
@@ -573,8 +579,24 @@ export default function App() {
           return;
         }
 
-        const localCount = countAppStateRecords(localCandidate);
         const remoteCount = countAppStateRecords(remoteState);
+        if (preLoginState) {
+          if (remoteCount > 0) {
+            // Keep a copy of the pre-login data, then continue with the Drive database
+            try {
+              await createDriveBackupSnapshot(preLoginState, 'pre-login-local');
+            } catch (backupErr) {
+              console.warn('Backup dati pre-login non riuscito (restano in questo browser):', backupErr);
+            }
+            setRemoteUpdatedNotice(
+              'I dati inseriti prima dell\'accesso NON sono stati uniti al database su Drive: restano salvati in questo browser e in Backup_Automatici.'
+            );
+          } else if (countAppStateRecords(localCandidate) === 0) {
+            // Drive is empty: first-time bootstrap from the data typed before login
+            localCandidate = preLoginState;
+          }
+        }
+        const localCount = countAppStateRecords(localCandidate);
 
         // Safety fast-paths when one side is completely empty (0 records) and the other has data
         if (remoteState && remoteCount > 0 && localCount === 0) {
@@ -806,7 +828,7 @@ export default function App() {
         },
         async () => {
           if (isCancelled) return;
-          driveReadyRef.current = false;
+          markDriveReady(false);
           driveSaveQueueRef.current?.cancelPending();
           setDrivePullFailed(false);
           setGoogleUserEmail(null);
@@ -889,9 +911,8 @@ export default function App() {
     }
 
     const currentCompactJson = serializeAppStateCompact(effectiveState);
-    if (!googleUserEmail && currentCompactJson !== initialDefaultJsonRef.current) {
-      hasUnsavedPreLoginEditsRef.current = true;
-    }
+    // FIX 2: hasUnsavedPreLoginEditsRef is set only by real user edits (applyAction/undo/redo/profile),
+    // not by restoring an old local snapshot at startup.
 
     // Blocco 1.3: Persist account-scoped snapshot in IndexedDB (never write snapshot:local when logged in with Google)
     if (googleUserEmail) {
@@ -1124,6 +1145,7 @@ export default function App() {
     if (!pendingLocalFileOpenModal) return;
     const { fileName, parsedState, handle } = pendingLocalFileOpenModal;
     setPendingLocalFileOpenModal(null);
+    if (!guardEdit()) return;
 
     await runWithGuaranteedPreActionBackup(
       'pre-overwrite',
@@ -1261,7 +1283,7 @@ export default function App() {
     setLogoutUnsavedWarning(false);
     setIsLogoutModalOpen(false);
     await logout();
-    driveReadyRef.current = false;
+    markDriveReady(false);
     driveSaveQueueRef.current?.cancelPending();
     setDrivePullFailed(false);
     setGoogleUserEmail(null);
@@ -1394,8 +1416,23 @@ export default function App() {
   const redoStackRef = useRef<{ state: AppState; label: string }[]>([]);
   const lastActionTimestampRef = useRef<number>(0);
 
+  // FIX 2: refuses edits while the Drive database is not loaded; records genuine pre-login edits
+  const guardEdit = (): boolean => {
+    if (isEditingBlocked()) {
+      setRemoteUpdatedNotice(
+        'Modifica NON salvata: il database non è ancora stato caricato da Google Drive.'
+      );
+      return false;
+    }
+    if (!googleUserEmailRef.current) {
+      hasUnsavedPreLoginEditsRef.current = true;
+    }
+    return true;
+  };
+
   const applyAction = useCallback(
     (label: string, updater: (prev: AppState) => AppState) => {
+      if (!guardEdit()) return;
       const prev = appStateRef.current;
       const rawNext = updater(prev);
       if (rawNext === prev) return;
@@ -1440,6 +1477,7 @@ export default function App() {
   const handleUndo = useCallback(() => {
     const currentUndo = undoStackRef.current;
     if (currentUndo.length === 0) return;
+    if (!guardEdit()) return;
     const [latest, ...rest] = currentUndo;
     const currentSnap = appStateRef.current;
     if ((currentSnap.version || 1) > maxKnownVersionRef.current) {
@@ -1472,6 +1510,7 @@ export default function App() {
   const handleRedo = useCallback(() => {
     const currentRedo = redoStackRef.current;
     if (currentRedo.length === 0) return;
+    if (!guardEdit()) return;
     const [latest, ...rest] = currentRedo;
     const currentSnap = appStateRef.current;
     if ((currentSnap.version || 1) > maxKnownVersionRef.current) {
@@ -1975,6 +2014,7 @@ export default function App() {
 
   // --- Handlers for Profile, Fiscal Year Archiving & Backup ---
   const handleUpdateProfile = (profile: AssociationProfile) => {
+    if (!guardEdit()) return;
     setAppState((prev) => {
       const next = { ...prev, profile };
       appStateRef.current = next;
@@ -1985,6 +2025,7 @@ export default function App() {
   const handleArchiveFiscalYear = async (
     targetNewYear: number
   ): Promise<ArchivedFiscalYear | null> => {
+    if (!guardEdit()) return null;
     const currentSnap = appStateRef.current;
     if (countAppStateRecords(currentSnap) > 0) {
       if (googleUserEmailRef.current) {
@@ -2347,24 +2388,6 @@ export default function App() {
                 className="text-emerald-700 hover:text-emerald-950 font-bold"
               >
                 Chiudi
-              </button>
-            </div>
-          )}
-
-          {/* FIX anti-wipe: Drive database not loaded -> saving suspended, user must retry before entering data */}
-          {googleUserEmail && drivePullFailed && (
-            <div className="no-print mb-4 bg-rose-100 border-2 border-rose-400 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-rose-950 shadow-2xs">
-              <div>
-                <strong>Database su Google Drive NON caricato.</strong> Per proteggere i dati il
-                salvataggio è sospeso: non inserire né modificare nulla finché il caricamento non
-                riesce.
-              </div>
-              <button
-                type="button"
-                onClick={() => googleUserEmail && void pullStateFromGoogleDrive(googleUserEmail)}
-                className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded-lg transition-colors shrink-0"
-              >
-                Riprova a caricare
               </button>
             </div>
           )}
@@ -3050,6 +3073,64 @@ export default function App() {
         onPushLocal={handleResolveConflictPushLocal}
         onSelectCandidate={handleSelectDriveCandidate}
       />
+
+      {/* FIX 2: read-only overlay while the Drive database is loading or failed to load.
+          Sits above everything (z-60), including the sidebar (z-50): while it is shown no modal can be opened. */}
+      {googleUserEmail && !isDriveReady && (
+        <div
+          id="drive-loading-overlay"
+          className="no-print fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4 text-sm text-slate-800">
+            {drivePullFailed ? (
+              <>
+                <div className="font-bold text-rose-800 text-base">
+                  Database su Google Drive NON caricato
+                </div>
+                <p>
+                  Per proteggere i dati l&apos;app è in <strong>sola lettura</strong>: nessuna
+                  modifica viene accettata finché il database non viene caricato.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => googleUserEmail && void pullStateFromGoogleDrive(googleUserEmail)}
+                    className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded-lg"
+                  >
+                    Riprova a caricare
+                  </button>
+                  {driveAuthExpiredNotice && (
+                    <button
+                      type="button"
+                      onClick={() => handleGoogleSignIn(false)}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg"
+                    >
+                      Riconnetti Google
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void confirmGoogleLogout(false)}
+                    className="px-4 py-2 border border-slate-300 hover:bg-slate-100 font-semibold rounded-lg"
+                  >
+                    Disconnetti
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-bold text-slate-900 text-base">
+                  Caricamento del database da Google Drive…
+                </div>
+                <p className="text-slate-600">
+                  Attendi qualche secondo: le modifiche sono bloccate finché i dati non sono
+                  caricati.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Phase 7: Guided First-Start & Multi-Association Onboarding Wizard Modal */}
       <OnboardingWizardModal

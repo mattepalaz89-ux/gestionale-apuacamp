@@ -880,6 +880,7 @@ export type DriveBackupReason =
   | 'pre-archive'
   | 'pre-bulk-delete'
   | 'pre-overwrite'
+  | 'pre-login-local'
   | 'manual';
 
 export interface DriveBackupEntry {
