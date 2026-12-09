@@ -159,7 +159,7 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 7. `07_Backup_Sistema` (contiene il database attivo `database_gestionale_asd.json` e i backup automatici)
 
 ### 4.3 Identificazione Univoca del Database (`appProperties`) e Controllo di Concorrenza (`decideSyncAction`)
-- Il file `database_gestionale_asd.json` viene scritto con metadati Google Drive `appProperties: { app: 'gestionale-asd', role: 'main-db', associationId }`.
+- Il file `database_gestionale_asd.json` viene scritto con metadati Google Drive `appProperties: { gestionaleAsdDb: '1', associationId }` (vedi regole 9 e 10 della sezione 7).
 - La ricerca su Drive filtra per `appProperties`, così file JSON omonimi in altre cartelle non vengono mai confusi con il database dell'associazione. Se esistono più candidati validi, viene mostrato il selettore esplicito in `SyncConflictModal`.
 - Al login o alla sincronizzazione, la funzione pura **`decideSyncAction(localState, remoteState, lastSyncedVersion)`** (`src/utils/syncOrder.ts`) confronta `local.version`, `remote.version` e `lastSyncedVersion` (memorizzato in IndexedDB per quello specifico account):
   - `'use-remote'`: il file su Drive è più recente e in locale non ci sono modifiche non sincronizzate.
@@ -238,6 +238,8 @@ A dicembre 2026 l'accesso da due dispositivi ha svuotato il database su Google D
 6. **Sovrascrivere Drive con una versione più vecchia o più piccola** richiede di digitare `SOVRASCRIVI` in `SyncConflictModal`.
 7. **La coda di salvataggio non deve mai bloccarsi** (`src/utils/saveQueue.ts`): il riferimento al ciclo attivo si azzera solo in `.finally`, e un timer che scatta senza nulla da salvare non avvia cicli. Una modifica fatta durante un salvataggio deve essere salvata, e anche tutte quelle successive.
 8. **Gli aggiornamenti in background** (es. collegamento del PDF di una ricevuta dopo il caricamento su Drive) modificano solo i propri campi sulla versione ATTUALE dei dati (`handleUpdateReceiptDriveLink`), senza creare passi di "Annulla" e senza riscrivere record presi da una copia vecchia.
+9. **Il database si cerca solo dove deve stare.** `loadLiveDatabaseFromDrive` cerca il file per `appProperties` (`gestionaleAsdDb`) o, per i file vecchi, per nome esatto SOLO dentro `Gestionale ASD` e `Gestionale ASD/07_Backup_Sistema`. **MAI** ripiegare su backup (`Backup_Apuacamp*`, `Database_ASD*`, `backup_*`) o su file omonimi altrove: un backup diventa il database solo se l'utente lo ripristina dalla pagina Backup. I file vecchi vengono etichettati con l'`associationId` scritto dentro il file, mai con quello della copia locale.
+10. **`associationId` è univoco e non cambia.** Un ID già salvato resta invariato. Se manca, o è un segnaposto (`asd-apuacamp`, `la-tua-a-s-d`), si ricava dal codice fiscale o si genera con `generateAssociationId()` (`asd-<uuid>`). MAI ricavarlo dal nome dell'associazione.
 
 ### Test automatici (`npm run test:e2e`)
 La cartella `e2e/` contiene 14 test Playwright che avviano l'app vera con un **finto Google Drive in memoria** (`e2e/fake/fakeGoogle.ts`, sostituito solo nei test da `e2e/vite.e2e.config.ts`; non entra mai nella build di produzione). Ogni test riproduce una situazione reale (connessione lenta, caricamento fallito, sessione scaduta, secondo dispositivo con copia vecchia, conflitto, nuova associazione, modifiche durante un salvataggio, ricevute: ristampa e annullamento) e verifica che i dati su Drive restino corretti.

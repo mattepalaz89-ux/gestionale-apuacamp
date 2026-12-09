@@ -30,6 +30,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   DEFAULT_ASSOCIATION_ID,
   deriveAssociationId,
+  generateAssociationId,
   migrateState,
 } from './migrations';
 
@@ -40,7 +41,8 @@ export function createDefaultAppState(activeYear = 2027): AppState {
   const profile: AssociationProfile = {
     ...INITIAL_ASSOCIATION_PROFILE,
     activeYear,
-    associationId: deriveAssociationId(INITIAL_ASSOCIATION_PROFILE),
+    // ID univoco per ogni nuova associazione (mai lo stesso segnaposto per tutte)
+    associationId: generateAssociationId(),
   };
   return migrateState(
     {

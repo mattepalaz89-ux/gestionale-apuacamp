@@ -638,6 +638,23 @@ export async function deleteDriveFile(fileId: string): Promise<void> {
 
 export const LIVE_DB_FILENAME = 'database_gestionale_asd.json';
 
+/**
+ * Legge l'ID dell'associazione scritto DENTRO il file del database (profile.associationId).
+ * Serve a etichettare i file legacy con l'ID del loro contenuto, non con quello della copia locale.
+ */
+export function readAssociationIdFromDbContent(content: string): string | undefined {
+  try {
+    const id = JSON.parse(content)?.profile?.associationId;
+    return typeof id === 'string' && id.trim() ? id.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function dbAppProperties(associationId?: string): Record<string, string> {
+  return associationId ? { gestionaleAsdDb: '1', associationId } : { gestionaleAsdDb: '1' };
+}
+
 export interface LiveDatabaseLoadResult {
   fileId: string;
   content: string;
@@ -653,7 +670,7 @@ export interface LiveDatabaseLoadResult {
  */
 export async function loadLiveDatabaseFileById(
   fileId: string,
-  associationId = 'asd-apuacamp'
+  associationId?: string
 ): Promise<LiveDatabaseLoadResult | null> {
   const token = await getAccessToken();
   if (!token) return null;
@@ -668,10 +685,10 @@ export async function loadLiveDatabaseFileById(
   let effectiveModifiedTime = meta?.modifiedTime;
 
   if (meta?.appProperties?.gestionaleAsdDb !== '1') {
-    const patched = await patchDriveFileAppProperties(fileId, {
-      gestionaleAsdDb: '1',
-      associationId,
-    });
+    const patched = await patchDriveFileAppProperties(
+      fileId,
+      dbAppProperties(readAssociationIdFromDbContent(content) || associationId)
+    );
     if (patched) {
       effectiveVersion = patched.version || effectiveVersion;
       effectiveModifiedTime = patched.modifiedTime || effectiveModifiedTime;
@@ -691,7 +708,10 @@ export async function loadLiveDatabaseFileById(
  * using narrowed search:
  * 1. Inside known backup/root folder if provided.
  * 2. Via appProperties { gestionaleAsdDb: '1' }.
- * 3. Legacy fallback inside "Gestionale ASD" folders (and auto-tags found legacy file with appProperties).
+ * 3. Legacy fallback ONLY inside "Gestionale ASD" and "Gestionale ASD/07_Backup_Sistema" by exact
+ *    filename (auto-tags the found legacy file with the associationId written inside the file).
+ * NEVER falls back to backups or other JSON files: a backup becomes the database only if the user
+ * restores it explicitly from the Backup page. If nothing is found, returns null (new association).
  * If multiple distinct candidate files exist on Drive, returns `candidates` so the user can choose.
  */
 export async function loadLiveDatabaseFromDrive(options?: {
@@ -702,7 +722,6 @@ export async function loadLiveDatabaseFromDrive(options?: {
   const token = await getAccessToken();
   if (!token) return null;
 
-  const assocId = options?.associationId || 'asd-apuacamp';
   let matchedFiles: DriveFileItem[] = [];
 
   // 1. Narrow search inside known folder if available
@@ -741,13 +760,6 @@ export async function loadLiveDatabaseFromDrive(options?: {
         `(${parentClauses}) and name = '${LIVE_DB_FILENAME}' and trashed = false`
       );
     }
-
-    // Broad legacy fallback if the file was saved outside the standard folder tree
-    if (matchedFiles.length === 0) {
-      matchedFiles = await listDriveFiles(
-        `name = '${LIVE_DB_FILENAME}' and trashed = false`
-      );
-    }
   }
 
   // Deduplicate by file id
@@ -776,10 +788,10 @@ export async function loadLiveDatabaseFromDrive(options?: {
         let effectiveModifiedTime = file.modifiedTime;
         // Auto-tag legacy file with appProperties if missing (awaited so driveVersion is accurate)
         if (file.appProperties?.gestionaleAsdDb !== '1') {
-          const patched = await patchDriveFileAppProperties(file.id, {
-            gestionaleAsdDb: '1',
-            associationId: assocId,
-          });
+          const patched = await patchDriveFileAppProperties(
+            file.id,
+            dbAppProperties(readAssociationIdFromDbContent(content) || options?.associationId)
+          );
           if (patched) {
             effectiveDriveVersion = patched.version || effectiveDriveVersion;
             effectiveModifiedTime = patched.modifiedTime || effectiveModifiedTime;
@@ -807,26 +819,9 @@ export async function loadLiveDatabaseFromDrive(options?: {
     throw new Error('REMOTE_UNREADABLE');
   }
 
-  // 4. Legacy fallback to any previous Backup_Apuacamp*.json or Database_ASD*.json inside Gestionale ASD
-  const fallbackFiles = await listDriveFiles(
-    "(name contains 'Backup_Apuacamp' or name contains 'Database_ASD') and trashed = false"
-  );
-  for (const file of fallbackFiles) {
-    try {
-      const content = await downloadDriveFileText(file.id);
-      if (content && content.trim().startsWith('{')) {
-        return {
-          fileId: '', // Will create the canonical LIVE_DB_FILENAME on next save
-          content,
-          modifiedTime: file.modifiedTime,
-          webViewLink: file.webViewLink,
-        };
-      }
-    } catch {
-      // Try next fallback file
-    }
-  }
-
+  // Nessun database trovato: è una nuova associazione (o il file è stato eliminato).
+  // NON si ripiega mai su backup o altri file JSON: un vecchio backup diventerebbe in silenzio
+  // il database ufficiale. I backup si ripristinano solo dalla pagina Backup.
   return null;
 }
 
@@ -849,7 +844,6 @@ export async function saveLiveDatabaseToDrive(
   const token = options?.accessTokenOverride || (await getAccessToken());
   if (!token) throw new Error('AUTH_REQUIRED');
 
-  const assocId = options?.associationId || 'asd-apuacamp';
   let targetFileId = knownFileId;
 
   if (!targetFileId && !options?.fetchImpl) {
@@ -905,10 +899,7 @@ export async function saveLiveDatabaseToDrive(
     mimeType: 'application/json',
     category: 'backup_sistema',
     existingFileId: targetFileId || undefined,
-    appProperties: {
-      gestionaleAsdDb: '1',
-      associationId: assocId,
-    },
+    appProperties: dbAppProperties(options?.associationId || readAssociationIdFromDbContent(jsonContent)),
     fetchImpl: options?.fetchImpl,
     accessTokenOverride: token,
   });

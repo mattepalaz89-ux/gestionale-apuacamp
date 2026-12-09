@@ -36,6 +36,7 @@ import {
   INITIAL_GRANTS,
 } from '../data/initialData';
 import { parseToIsoDate } from './dates';
+import { newId } from './ids';
 
 export const CURRENT_SCHEMA_VERSION = 2;
 export const DEFAULT_ASSOCIATION_ID = 'asd-apuacamp';
@@ -148,24 +149,42 @@ export const DEFAULT_DEADLINE_TEMPLATES_GENERIC_ASD: DeadlineTemplateConfig[] = 
   },
 ];
 
+/**
+ * Identificativi segnaposto usati dalle versioni precedenti: uguali per tutte le associazioni
+ * (ricavati dal nome predefinito "La Tua A.S.D." o dal vecchio ripiego), quindi NON identificano nulla.
+ */
+export const PLACEHOLDER_ASSOCIATION_IDS: ReadonlySet<string> = new Set([
+  DEFAULT_ASSOCIATION_ID,
+  'la-tua-a-s-d',
+]);
+
+export function isPlaceholderAssociationId(id?: string | null): boolean {
+  const clean = (id || '').trim();
+  return !clean || PLACEHOLDER_ASSOCIATION_IDS.has(clean);
+}
+
+/** Nuovo identificativo univoco di associazione (`asd-<uuid>`). */
+export function generateAssociationId(): string {
+  return newId('asd');
+}
+
+/**
+ * Restituisce l'identificativo dell'associazione.
+ * - Un ID già salvato (non segnaposto) resta SEMPRE invariato.
+ * - Dati vecchi senza ID: ricavato dal codice fiscale, se presente (stabile tra un caricamento e l'altro).
+ * - Altrimenti viene generato un ID univoco, mai ricavato dal nome: due associazioni nuove
+ *   con il nome predefinito non devono avere lo stesso ID. Viene salvato nel profilo da `migrateState`.
+ */
 export function deriveAssociationId(profile?: Partial<AssociationProfile>): string {
-  if (profile?.associationId && profile.associationId.trim().length > 0) {
-    return profile.associationId.trim();
+  const existing = (profile?.associationId || '').trim();
+  if (existing && !isPlaceholderAssociationId(existing)) {
+    return existing;
   }
-  const fiscalCode = (profile?.fiscalCode || '').trim();
+  const fiscalCode = (profile?.fiscalCode || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   if (fiscalCode) {
-    return `asd-${fiscalCode.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+    return `asd-${fiscalCode}`;
   }
-  const name = (profile?.name || '').trim();
-  if (name) {
-    return (
-      name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '') || DEFAULT_ASSOCIATION_ID
-    );
-  }
-  return DEFAULT_ASSOCIATION_ID;
+  return generateAssociationId();
 }
 
 function normalizeDatePreservingOriginal(
