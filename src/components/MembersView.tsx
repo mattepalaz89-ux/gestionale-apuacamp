@@ -27,6 +27,9 @@ import {
   ArrowDown,
   FileSignature,
   Ticket,
+  Eye,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   Member,
@@ -64,6 +67,7 @@ import {
   MemberSortField,
   SortDirection,
   sortMembersList,
+  isMemberFormEmailSent,
 } from '../utils/finance';
 import { todayIso } from '../utils/dates';
 import { membershipCardPrice } from '../utils/affiliation';
@@ -110,6 +114,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const [sortField, setSortField] = useState<MemberSortField>('childName');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [editingMember, setEditingMember] = useState<Member | null>(null);
+  const [quickInfoMemberId, setQuickInfoMemberId] = useState<string | null>(null);
+  const [copiedFieldKey, setCopiedFieldKey] = useState<string | null>(null);
   const [confirmDeleteMemberId, setConfirmDeleteMemberId] = useState<string | null>(null);
   const [consentModalMember, setConsentModalMember] = useState<Member | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -120,6 +126,32 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const [isSyncingGoogle, setIsSyncingGoogle] = useState(false);
   const [isFormBuilderOpen, setIsFormBuilderOpen] = useState(false);
   const [customFormIdInput, setCustomFormIdInput] = useState(profile.membersGoogleFormId || '');
+
+  const quickInfoMember = useMemo(
+    () => (quickInfoMemberId ? members.find((m) => m.id === quickInfoMemberId) || null : null),
+    [quickInfoMemberId, members]
+  );
+
+  const handleCopyText = (text: string, key: string) => {
+    if (!text) return;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedFieldKey(key);
+    setTimeout(() => {
+      setCopiedFieldKey((prev) => (prev === key ? null : prev));
+    }, 1800);
+  };
+
+  const handleToggleFormEmailSent = (member: Member) => {
+    const currentlySent = isMemberFormEmailSent(member);
+    const nextSent = !currentlySent;
+    onUpdateMember({
+      ...member,
+      signedFormEmailSent: nextSent,
+      signedFormSentAt: nextSent
+        ? member.signedFormSentAt || new Date().toLocaleDateString('it-IT')
+        : undefined,
+    });
+  };
 
   // Primo tap ordina A->Z (asc), secondo tap sulla stessa colonna inverte Z->A (desc)
   const handleToggleSort = (field: MemberSortField) => {
@@ -219,6 +251,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
     allergies: '',
     notesConditions: '',
     formSignedAndArchived: false,
+    signedFormEmailSent: false,
     voucherBalance: 0,
     voucherNotes: '',
     needsLevelUp: false,
@@ -245,7 +278,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
       'Consenso Foto',
       'Allergie',
       'Note / Condizioni',
-      'Modulo Firmato',
+      'Mail Modulo Firma Inviata',
+      'Modulo Firmato e Archiviato',
       'Tipo Validità',
     ],
     ...list.map((m) => [
@@ -266,6 +300,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
       m.photoConsent ? 'SI' : 'NO',
       m.allergies,
       m.notesConditions,
+      isMemberFormEmailSent(m) ? 'SI' : 'NO',
       m.formSignedAndArchived ? 'SI' : 'NO',
       m.cardValidityType === 'tessera_365' ? 'Tessera 365' : 'Solare (31/12)',
     ]),
@@ -294,6 +329,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
       if (selectedStatus === 'TESSERA_365' && m.cardValidityType !== 'tessera_365') return false;
       if (selectedStatus === 'WITH_VOUCHER' && !(m.voucherBalance && m.voucherBalance > 0))
         return false;
+      if (selectedStatus === 'FORM_EMAIL_SENT' && !isMemberFormEmailSent(m)) return false;
+      if (selectedStatus === 'FORM_EMAIL_PENDING' && isMemberFormEmailSent(m)) return false;
+      if (selectedStatus === 'SIGNED_FORM' && !m.formSignedAndArchived) return false;
       if (selectedStatus === 'UNSIGNED_FORM' && m.formSignedAndArchived) return false;
       if (selectedStatus === 'EMAIL_PENDING' && m.confirmationEmailSent !== false) return false;
       if (selectedStatus === 'MEDICAL' && !m.allergies && !m.notesConditions) return false;
@@ -304,9 +342,19 @@ export const MembersView: React.FC<MembersViewProps> = ({
         const nameMatch = m.childName.toLowerCase().includes(q);
         const parentMatch = m.parentName.toLowerCase().includes(q);
         const cfMatch = (m.childFiscalCode || '').toLowerCase().includes(q);
+        const parentCfMatch = (m.parentFiscalCode || '').toLowerCase().includes(q);
+        const emailMatch = (m.parentEmail || '').toLowerCase().includes(q);
         const phoneMatch = (m.parentPhone || '').includes(q);
         const cardMatch = (m.membershipCardNumber || '').toLowerCase().includes(q);
-        return nameMatch || parentMatch || cfMatch || phoneMatch || cardMatch;
+        return (
+          nameMatch ||
+          parentMatch ||
+          cfMatch ||
+          parentCfMatch ||
+          emailMatch ||
+          phoneMatch ||
+          cardMatch
+        );
       }
       return true;
     });
@@ -941,13 +989,13 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       onClick={() => handleToggleSort('childName')}
                       className="py-3 px-4 cursor-pointer hover:bg-slate-100 hover:text-slate-900 select-none transition-colors"
                     >
-                      Socio (Bimbo/a) {renderSortIcon('childName')}
+                      Socio & Codice Fiscale {renderSortIcon('childName')}
                     </th>
                     <th
                       onClick={() => handleToggleSort('parentName')}
                       className="py-3 px-4 cursor-pointer hover:bg-slate-100 hover:text-slate-900 select-none transition-colors"
                     >
-                      Genitore {renderSortIcon('parentName')}
+                      Genitore & Email {renderSortIcon('parentName')}
                     </th>
                     <th
                       onClick={() => handleToggleSort('membershipCardNumber')}
@@ -993,8 +1041,30 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
                       return (
                         <tr key={m.id} className="hover:bg-slate-50/80">
-                          <td className="py-3 px-4 font-bold text-slate-900">{m.childName}</td>
-                          <td className="py-3 px-4 text-slate-600">{m.parentName || '-'}</td>
+                          <td className="py-3 px-4">
+                            <button
+                              type="button"
+                              onClick={() => setQuickInfoMemberId(m.id)}
+                              className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left flex items-center gap-1.5"
+                              title="Clicca per aprire la Scheda Rapida Socio con tutte le informazioni"
+                            >
+                              <span>{m.childName}</span>
+                              <Eye className="w-3.5 h-3.5 text-slate-400" />
+                            </button>
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <span className="font-mono text-[11px] font-bold text-slate-800 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
+                                CF: {m.childFiscalCode || 'Non inserito'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-800">{m.parentName || '-'}</div>
+                            {m.parentEmail && (
+                              <div className="text-[11px] text-slate-600 font-mono truncate max-w-[200px]">
+                                {m.parentEmail}
+                              </div>
+                            )}
+                          </td>
                           <td className="py-3 px-4 font-mono text-slate-800">
                             {m.membershipCardNumber || (
                               <span className="text-rose-600 italic">Da assegnare</span>
@@ -1038,6 +1108,15 @@ export const MembersView: React.FC<MembersViewProps> = ({
                           </td>
                           <td className="py-3 px-4 text-right">
                             <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setQuickInfoMemberId(m.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors"
+                                title="Apri Scheda Rapida Socio in un clic"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Info</span>
+                              </button>
                               {onOpenDigitalCardModal && (
                                 <button
                                   type="button"
@@ -1081,7 +1160,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Cerca bimbo, genitore, CF, tessera..."
+                  placeholder="Cerca bimbo, genitore, CF, email, tessera..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="w-full text-xs pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 focus:border-emerald-500 focus:outline-hidden"
@@ -1115,6 +1194,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
               </select>
 
               <select
+                id="select-members-status-filter"
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
                 className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700"
@@ -1124,7 +1204,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 <option value="UNPAID">Da Pagare / In Attesa</option>
                 <option value="TESSERA_365">Con Tessera 365</option>
                 <option value="WITH_VOUCHER">Con Buono Spesa Attivo</option>
-                <option value="UNSIGNED_FORM">Modulo Firma da Ricevere</option>
+                <option value="FORM_EMAIL_SENT">Mail Inviata per Firma Modulo</option>
+                <option value="FORM_EMAIL_PENDING">Mail Modulo Firma da Inviare</option>
+                <option value="SIGNED_FORM">Modulo Firmato e Archiviato</option>
+                <option value="UNSIGNED_FORM">Modulo Firma da Ricevere / Archiviare</option>
                 <option value="EMAIL_PENDING">Email Conferma NON Inviata</option>
                 <option value="MEDICAL">Con Allergie / Note Mediche</option>
                 <option value="NO_PHOTO">Senza Consenso Foto</option>
@@ -1150,58 +1233,96 @@ export const MembersView: React.FC<MembersViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                    <th
-                      onClick={() => handleToggleSort('childName')}
-                      title={`Clicca per ordinare per Nome ${memberSubjectLabel} (1° tap A→Z, 2° tap Z→A)`}
-                      className="py-3 px-4 cursor-pointer hover:bg-slate-100 hover:text-slate-900 select-none transition-colors"
-                    >
-                      <span className="inline-flex items-center">
-                        {memberSubjectLabel} & Data Nascita {renderSortIcon('childName')}
-                      </span>
+                    <th className="py-2.5 px-4 select-none">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSort('childName')}
+                          title={`Clicca per ordinare per Nome ${memberSubjectLabel} (1° tap A→Z, 2° tap Z→A)`}
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
+                            sortField === 'childName'
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : 'hover:bg-slate-200/70 text-slate-600'
+                          }`}
+                        >
+                          {memberSubjectLabel} {renderSortIcon('childName')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSort('childFiscalCode')}
+                          title="Ordina per Codice Fiscale del Socio"
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
+                            sortField === 'childFiscalCode'
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : 'hover:bg-slate-200/70 text-slate-600'
+                          }`}
+                        >
+                          Codice Fiscale {renderSortIcon('childFiscalCode')}
+                        </button>
+                      </div>
                     </th>
                     <th
                       onClick={() => handleToggleSort('group')}
                       title="Clicca per ordinare per Gruppo d'Età (1° tap crescente, 2° tap decrescente)"
-                      className="py-3 px-4 cursor-pointer hover:bg-slate-100 hover:text-slate-900 select-none transition-colors"
+                      className="py-3 px-3 cursor-pointer hover:bg-slate-100 hover:text-slate-900 select-none transition-colors"
                     >
                       <span className="inline-flex items-center">
                         Gruppo {renderSortIcon('group')}
-                      </span>
-                    </th>
-                    <th
-                      onClick={() => handleToggleSort('parentName')}
-                      title="Clicca per ordinare per Genitore (1° tap A→Z, 2° tap Z→A)"
-                      className="py-3 px-4 cursor-pointer hover:bg-slate-100 hover:text-slate-900 select-none transition-colors"
-                    >
-                      <span className="inline-flex items-center">
-                        Genitore & Contatti {renderSortIcon('parentName')}
                       </span>
                     </th>
                     <th className="py-2.5 px-4 select-none">
                       <div className="flex flex-wrap items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => handleToggleSort('membershipCardNumber')}
-                          title="Ordina per Numero di Tessera (1° tap A→Z, 2° tap Z→A)"
+                          onClick={() => handleToggleSort('parentName')}
+                          title="Ordina per Nome Genitore"
                           className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'membershipCardNumber'
+                            sortField === 'parentName'
                               ? 'bg-emerald-100 text-emerald-900'
                               : 'hover:bg-slate-200/70 text-slate-600'
                           }`}
                         >
-                          N° Tessera {renderSortIcon('membershipCardNumber')}
+                          Genitore {renderSortIcon('parentName')}
                         </button>
                         <button
                           type="button"
+                          onClick={() => handleToggleSort('parentEmail')}
+                          title="Ordina per Email"
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
+                            sortField === 'parentEmail'
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : 'hover:bg-slate-200/70 text-slate-600'
+                          }`}
+                        >
+                          Mail & Contatti {renderSortIcon('parentEmail')}
+                        </button>
+                      </div>
+                    </th>
+                    <th className="py-2.5 px-4 select-none">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
                           onClick={() => handleToggleSort('insuranceType')}
-                          title="Ordina per Tipo Polizza (Base, Summer, Gold, Platinum)"
+                          title="Ordina per Tipo Tessera / Polizza (Base, Summer, Gold, Platinum)"
                           className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
                             sortField === 'insuranceType'
                               ? 'bg-emerald-100 text-emerald-900'
                               : 'hover:bg-slate-200/70 text-slate-600'
                           }`}
                         >
-                          Tipo {renderSortIcon('insuranceType')}
+                          Tipo Tessera {renderSortIcon('insuranceType')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSort('membershipCardNumber')}
+                          title="Ordina per Numero di Tessera"
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
+                            sortField === 'membershipCardNumber'
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : 'hover:bg-slate-200/70 text-slate-600'
+                          }`}
+                        >
+                          N° {renderSortIcon('membershipCardNumber')}
                         </button>
                         <button
                           type="button"
@@ -1213,7 +1334,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                               : 'hover:bg-slate-200/70 text-slate-600'
                           }`}
                         >
-                          Scad. {renderSortIcon('expiryDate')}
+                          Scadenza {renderSortIcon('expiryDate')}
                         </button>
                       </div>
                     </th>
@@ -1245,8 +1366,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
                         </button>
                       </div>
                     </th>
-                    <th className="py-3 px-4">Allergie, Note & Firma</th>
-                    <th className="py-3 px-4 text-center">Azioni Rapide</th>
+                    <th className="py-3 px-4">Modulo Firma, Allergie & Note</th>
+                    <th className="py-3 px-4 text-center">Info & Azioni</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1272,58 +1393,117 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       const hasAllergies = !!m.allergies;
                       const hasConditions = !!m.notesConditions;
                       const emailSent = m.confirmationEmailSent !== false;
+                      const formEmailSent = isMemberFormEmailSent(m);
 
                       return (
                         <tr key={m.id} className="hover:bg-slate-50/80 transition-colors group">
+                          {/* Colonna 1: Nome Socio (cliccabile 1-click popup) + Codice Fiscale immediato + Data Nascita */}
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-slate-900">{m.childName}</span>
+                              <button
+                                id={`btn-member-quick-info-name-${m.id}`}
+                                type="button"
+                                onClick={() => setQuickInfoMemberId(m.id)}
+                                className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left inline-flex items-center gap-1"
+                                title="Clicca per aprire la Scheda Rapida Socio in popup con tutte le informazioni"
+                              >
+                                <span>{m.childName}</span>
+                                <Eye className="w-3.5 h-3.5 text-emerald-600 opacity-75 group-hover:opacity-100 shrink-0" />
+                              </button>
                               {m.isMinor === false && (
                                 <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
                                   Adulto
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-400 font-mono flex items-center gap-2 mt-0.5">
+
+                            {/* Codice Fiscale Socio immediatamente visibile con copia 1-click */}
+                            <div className="mt-1 flex items-center gap-1 flex-wrap">
+                              <span
+                                className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded border ${
+                                  m.childFiscalCode
+                                    ? 'bg-slate-100 text-slate-900 border-slate-300'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200 italic font-normal'
+                                }`}
+                              >
+                                CF: {m.childFiscalCode || 'Non inserito'}
+                              </span>
+                              {m.childFiscalCode && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCopyText(m.childFiscalCode, `cf-row-${m.id}`)
+                                  }
+                                  className="p-0.5 text-slate-400 hover:text-emerald-700 rounded transition"
+                                  title="Copia Codice Fiscale Socio"
+                                >
+                                  {copiedFieldKey === `cf-row-${m.id}` ? (
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="text-[11px] text-slate-400 font-mono flex items-center gap-1.5 mt-0.5">
                               <span>{m.birthDate || 'Data n/d'}</span>
                               {m.birthPlace && <span>· {m.birthPlace}</span>}
                             </div>
                           </td>
 
-                          <td className="py-3 px-4 whitespace-nowrap">
+                          {/* Colonna 2: Gruppo */}
+                          <td className="py-3 px-3 whitespace-nowrap">
                             <span className="font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-sm">
                               {m.group || '6-11'}
                             </span>
                           </td>
 
+                          {/* Colonna 3: Nome Genitore, CF Genitore, Mail visibile & Telefono */}
                           <td className="py-3 px-4">
-                            <div className="font-medium text-slate-800">{m.parentName || '-'}</div>
-                            <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
-                              {m.parentPhone && (
-                                <a
-                                  href={`tel:${m.parentPhone}`}
-                                  className="text-slate-600 hover:text-emerald-700 flex items-center gap-1 font-mono"
-                                >
-                                  <Phone className="w-3 h-3" />
-                                  {m.parentPhone}
-                                </a>
+                            <div className="font-semibold text-slate-900">
+                              {m.parentName || '-'}
+                            </div>
+                            {m.parentFiscalCode &&
+                              m.parentFiscalCode !== m.childFiscalCode && (
+                                <div className="font-mono text-[10px] text-slate-500 mt-0.5">
+                                  CF Gen.: <span className="font-semibold text-slate-700">{m.parentFiscalCode}</span>
+                                </div>
                               )}
-                              {m.parentEmail && (
+                            {m.parentEmail ? (
+                              <div className="mt-0.5 flex items-center gap-1">
                                 <a
                                   href={`mailto:${m.parentEmail}`}
-                                  className="text-slate-400 hover:text-emerald-700"
-                                  title={m.parentEmail}
+                                  className="text-[11px] text-emerald-800 hover:underline font-medium inline-flex items-center gap-1 break-all"
+                                  title={`Invia email a ${m.parentEmail}`}
                                 >
-                                  <Mail className="w-3 h-3" />
+                                  <Mail className="w-3 h-3 text-emerald-600 shrink-0" />
+                                  <span>{m.parentEmail}</span>
                                 </a>
-                              )}
-                            </div>
+                              </div>
+                            ) : (
+                              <div className="text-[10px] text-slate-400 italic mt-0.5">
+                                Nessuna email
+                              </div>
+                            )}
+                            {m.parentPhone && (
+                              <div className="mt-0.5">
+                                <a
+                                  href={`tel:${m.parentPhone}`}
+                                  className="text-[11px] text-slate-600 hover:text-emerald-700 inline-flex items-center gap-1 font-mono"
+                                >
+                                  <Phone className="w-3 h-3 shrink-0" />
+                                  <span>{m.parentPhone}</span>
+                                </a>
+                              </div>
+                            )}
                           </td>
 
+                          {/* Colonna 4: Tipo di Tessera, Numero e Scadenza Tessera */}
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span
-                                className={`px-2 py-0.5 rounded-sm text-[10px] font-semibold border ${getInsuranceBadgeClass(
+                                className={`px-2 py-0.5 rounded-sm text-[10px] font-bold border ${getInsuranceBadgeClass(
                                   m.insuranceType
                                 )}`}
                               >
@@ -1334,17 +1514,18 @@ export const MembersView: React.FC<MembersViewProps> = ({
                                   365
                                 </span>
                               )}
-                              <span className="font-mono text-[11px] text-slate-600">
+                              <span className="font-mono text-[11px] font-semibold text-slate-800">
                                 {m.membershipCardNumber || (
-                                  <span className="text-rose-500 italic">Senza N°</span>
+                                  <span className="text-rose-500 italic font-normal">Senza N°</span>
                                 )}
                               </span>
                             </div>
-                            <div className="font-mono text-[10px] text-slate-400 mt-0.5">
-                              Scad: {m.expiryDate || 'n/d'}
+                            <div className="font-mono text-[11px] text-slate-700 font-semibold mt-1">
+                              Scadenza: <span className="text-slate-900">{m.expiryDate || 'n/d'}</span>
                             </div>
                           </td>
 
+                          {/* Colonna 5: Quota Pagata / Email Conferma / Buono Spesa */}
                           <td className="py-3 px-4 text-center whitespace-nowrap">
                             <div className="flex flex-col items-center gap-1">
                               <button
@@ -1380,7 +1561,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                                 }`}
                               >
                                 <Send className="w-2.5 h-2.5" />
-                                {emailSent ? 'Email Inviata ✓' : 'Email da Inviare !'}
+                                {emailSent ? 'Email Conferma ✓' : 'Email Conferma !'}
                               </button>
 
                               {(m.voucherBalance || 0) > 0 && (
@@ -1401,9 +1582,63 @@ export const MembersView: React.FC<MembersViewProps> = ({
                             </div>
                           </td>
 
+                          {/* Colonna 6: Doppio stato Modulo Firma ("Mail inviata per firma modulo" + "Modulo firmato e archiviato") + Allergie & Note */}
                           <td className="py-3 px-4 max-w-xs">
+                            <div className="flex flex-col items-start gap-1">
+                              {/* 1. Mail inviata per firma modulo */}
+                              <button
+                                id={`btn-toggle-form-email-${m.id}`}
+                                type="button"
+                                onClick={() => handleToggleFormEmailSent(m)}
+                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-sm border transition ${
+                                  formEmailSent
+                                    ? 'bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                                }`}
+                                title={
+                                  formEmailSent
+                                    ? `Mail per firma modulo inviata${
+                                        m.signedFormSentAt ? ` il ${m.signedFormSentAt}` : ''
+                                      } (clicca per cambiare stato)`
+                                    : 'Clicca per segnare "Mail inviata per firma modulo"'
+                                }
+                              >
+                                <Mail className="w-2.5 h-2.5 shrink-0" />
+                                <span>
+                                  {formEmailSent
+                                    ? 'Mail inviata per firma modulo ✓'
+                                    : 'Mail inviata per firma modulo: No'}
+                                </span>
+                              </button>
+
+                              {/* 2. Modulo firmato e archiviato */}
+                              <button
+                                id={`btn-toggle-form-signed-${m.id}`}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateMember({
+                                    ...m,
+                                    formSignedAndArchived: !m.formSignedAndArchived,
+                                  })
+                                }
+                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-sm border transition ${
+                                  m.formSignedAndArchived
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                                }`}
+                                title="Clicca per segnare o rimuovere 'Modulo firmato e archiviato'"
+                              >
+                                <FileSignature className="w-2.5 h-2.5 shrink-0" />
+                                <span>
+                                  {m.formSignedAndArchived
+                                    ? 'Modulo firmato e archiviato ✓'
+                                    : 'Modulo firmato e archiviato: No'}
+                                </span>
+                              </button>
+                            </div>
+
                             {hasAllergies && (
-                              <div className="text-[11px] text-rose-700 font-semibold flex items-center gap-1 line-clamp-1">
+                              <div className="text-[11px] text-rose-700 font-semibold flex items-center gap-1 line-clamp-1 mt-1">
                                 <AlertTriangle className="w-3 h-3 shrink-0" />
                                 {m.allergies}
                               </div>
@@ -1413,32 +1648,26 @@ export const MembersView: React.FC<MembersViewProps> = ({
                                 {m.notesConditions}
                               </div>
                             )}
-                            <div className="flex flex-wrap items-center gap-1 mt-1">
-                              {!m.photoConsent && (
-                                <span className="inline-block text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded-sm border border-rose-200">
-                                  NO FOTO
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setConsentModalMember(m)}
-                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-sm border transition ${
-                                  m.formSignedAndArchived
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                                }`}
-                                title="Clicca per aprire, scaricare in PDF o inviare via Gmail il Modulo Riepilogo Dati da Firmare"
-                              >
-                                <FileSignature className="w-2.5 h-2.5" />
-                                <span>
-                                  {m.formSignedAndArchived ? 'Modulo Firmato ✓' : 'Modulo da Firmare'}
-                                </span>
-                              </button>
-                            </div>
+                            {!m.photoConsent && (
+                              <span className="inline-block mt-1 text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded-sm border border-rose-200">
+                                NO FOTO
+                              </span>
+                            )}
                           </td>
 
+                          {/* Colonna 7: Info 1-clic & Azioni Rapide */}
                           <td className="py-3 px-4 text-center whitespace-nowrap">
                             <div className="flex items-center justify-center gap-1">
+                              <button
+                                id={`btn-member-quick-info-${m.id}`}
+                                type="button"
+                                onClick={() => setQuickInfoMemberId(m.id)}
+                                className="px-2 py-1 text-[10px] font-bold text-slate-800 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-200 border border-slate-200 rounded-lg transition-colors flex items-center gap-1"
+                                title="Apri con un singolo clic il popup con tutte le informazioni del socio"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-emerald-700" />
+                                <span>Scheda Socio</span>
+                              </button>
                               <button
                                 id={`btn-member-consent-pdf-${m.id}`}
                                 type="button"
@@ -1447,7 +1676,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                                 title="Scarica PDF Riepilogo Dati da Firmare o invia al genitore con Gmail"
                               >
                                 <FileSignature className="w-3.5 h-3.5 text-blue-700" />
-                                <span>Modulo Firma</span>
+                                <span>Modulo PDF</span>
                               </button>
                               {onOpenDigitalCardModal && (
                                 <button
@@ -1928,6 +2157,26 @@ export const MembersView: React.FC<MembersViewProps> = ({
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
+                      checked={isMemberFormEmailSent(editingMember)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setEditingMember({
+                          ...editingMember,
+                          signedFormEmailSent: checked,
+                          signedFormSentAt: checked
+                            ? editingMember.signedFormSentAt ||
+                              new Date().toLocaleDateString('it-IT')
+                            : undefined,
+                        });
+                      }}
+                      className="rounded-sm border-slate-300 text-sky-600"
+                    />
+                    <span className="font-medium">Mail inviata per firma modulo</span>
+                  </label>
+
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
                       checked={editingMember.formSignedAndArchived}
                       onChange={(e) =>
                         setEditingMember({
@@ -1937,7 +2186,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       }
                       className="rounded-sm border-slate-300 text-emerald-600"
                     />
-                    <span className="font-medium">Modulo Firmato Archiviato</span>
+                    <span className="font-medium">Modulo firmato e archiviato</span>
                   </label>
                 </div>
               </div>
@@ -2635,6 +2884,30 @@ export const MembersView: React.FC<MembersViewProps> = ({
                     />
                     <span>Email conferma/ricevuta già inviata</span>
                   </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!!formData.signedFormEmailSent}
+                      onChange={(e) =>
+                        setFormData({ ...formData, signedFormEmailSent: e.target.checked })
+                      }
+                      className="rounded-sm border-slate-300 text-sky-600"
+                    />
+                    <span>Mail inviata per firma modulo</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!!formData.formSignedAndArchived}
+                      onChange={(e) =>
+                        setFormData({ ...formData, formSignedAndArchived: e.target.checked })
+                      }
+                      className="rounded-sm border-slate-300 text-emerald-600"
+                    />
+                    <span>Modulo firmato e archiviato</span>
+                  </label>
                 </div>
 
                 {newMemberRecordCash && formData.isPaid && (
@@ -2729,6 +3002,404 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODAL 4: SCHEDA RAPIDA SOCIO (POPUP 1-CLICK CON TUTTE LE INFO IMMEDIATAMENTE VISIBILI)
+         ===================================================================== */}
+      {quickInfoMember && (
+        <div
+          id="member-quick-info-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto space-y-4">
+            <div className="flex items-start justify-between pb-3 border-b border-slate-200 gap-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    {quickInfoMember.childName}
+                  </h3>
+                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
+                    Gruppo {quickInfoMember.group}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-xs font-bold border ${getInsuranceBadgeClass(
+                      quickInfoMember.insuranceType
+                    )}`}
+                  >
+                    {getInsuranceDisplayLabel(quickInfoMember.insuranceType, profile)}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Scheda Rapida Socio — Informazioni principali, Codice Fiscale, Contatti e Stato Modulo Firma
+                </p>
+              </div>
+              <button
+                id="btn-close-member-quick-info"
+                type="button"
+                onClick={() => setQuickInfoMemberId(null)}
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 text-lg leading-none"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* 1. Codice Fiscale & Dati Principali Socio */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-900 text-white space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                    Codice Fiscale Socio / Partecipante
+                  </span>
+                  {quickInfoMember.childFiscalCode && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyText(
+                          quickInfoMember.childFiscalCode,
+                          `cf-popup-${quickInfoMember.id}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold text-white transition"
+                    >
+                      {copiedFieldKey === `cf-popup-${quickInfoMember.id}` ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-300" />
+                          <span>Copiato!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copia CF</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+                <div className="font-mono text-base font-extrabold tracking-wider text-white">
+                  {quickInfoMember.childFiscalCode || 'NON INSERITO'}
+                </div>
+                <div className="text-[11px] text-slate-300 pt-1 border-t border-white/10">
+                  Nato/a il{' '}
+                  <strong className="text-white">{quickInfoMember.birthDate || 'N/D'}</strong> a{' '}
+                  <strong className="text-white">{quickInfoMember.birthPlace || 'N/D'}</strong>
+                </div>
+                {quickInfoMember.childAddress && (
+                  <div className="text-[11px] text-slate-300">
+                    Residenza: <strong className="text-white">{quickInfoMember.childAddress}</strong>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Tessera, Tipo e Scadenza */}
+              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-900">
+                    Tessera US ACLI & Scadenza
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateMember({
+                        ...quickInfoMember,
+                        isPaid: !quickInfoMember.isPaid,
+                      })
+                    }
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      quickInfoMember.isPaid
+                        ? 'bg-emerald-600 text-white border-emerald-700'
+                        : 'bg-rose-600 text-white border-rose-700'
+                    }`}
+                  >
+                    {quickInfoMember.isPaid ? 'Quota Pagata ✓' : 'Quota Da Pagare'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Tipo di Tessera</span>
+                    <span className="font-bold text-slate-900">
+                      {getInsuranceDisplayLabel(quickInfoMember.insuranceType, profile)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Numero Tessera</span>
+                    <span className="font-mono font-bold text-slate-900">
+                      {quickInfoMember.membershipCardNumber || 'Da assegnare'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Scadenza Tessera</span>
+                    <span className="font-mono font-extrabold text-emerald-900">
+                      {quickInfoMember.expiryDate || 'N/D'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Formula Validità</span>
+                    <span className="font-semibold text-slate-800">
+                      {quickInfoMember.cardValidityType === 'tessera_365'
+                        ? 'Tessera 365 (12 mesi)'
+                        : 'Solare (31/12)'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Genitore, Mail, Telefono & CF Genitore */}
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Genitore / Tutore & Recapiti
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <span className="text-[10px] text-slate-500 block">Nome Genitore / Tutore</span>
+                  <span className="font-bold text-slate-900 text-sm">
+                    {quickInfoMember.parentName || '-'}
+                  </span>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-slate-500 block">
+                      Codice Fiscale Genitore (730)
+                    </span>
+                    {quickInfoMember.parentFiscalCode && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyText(
+                            quickInfoMember.parentFiscalCode,
+                            `cf-parent-${quickInfoMember.id}`
+                          )
+                        }
+                        className="text-[10px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5"
+                      >
+                        {copiedFieldKey === `cf-parent-${quickInfoMember.id}` ? (
+                          <>
+                            <Check className="w-3 h-3" /> Copiato
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" /> Copia CF
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  <span className="font-mono font-bold text-slate-900 text-sm">
+                    {quickInfoMember.parentFiscalCode || 'Non inserito'}
+                  </span>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-slate-500 block">Indirizzo Email</span>
+                    {quickInfoMember.parentEmail && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyText(
+                            quickInfoMember.parentEmail,
+                            `email-popup-${quickInfoMember.id}`
+                          )
+                        }
+                        className="text-[10px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5"
+                      >
+                        {copiedFieldKey === `email-popup-${quickInfoMember.id}` ? (
+                          <>
+                            <Check className="w-3 h-3" /> Copiata
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" /> Copia Mail
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  {quickInfoMember.parentEmail ? (
+                    <a
+                      href={`mailto:${quickInfoMember.parentEmail}`}
+                      className="font-semibold text-emerald-800 hover:underline break-all"
+                    >
+                      {quickInfoMember.parentEmail}
+                    </a>
+                  ) : (
+                    <span className="text-slate-400 italic">Nessuna email</span>
+                  )}
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 block">Telefono</span>
+                  {quickInfoMember.parentPhone ? (
+                    <a
+                      href={`tel:${quickInfoMember.parentPhone}`}
+                      className="font-mono font-bold text-slate-900 hover:text-emerald-700"
+                    >
+                      {quickInfoMember.parentPhone}
+                    </a>
+                  ) : (
+                    <span className="text-slate-400 italic">Nessun telefono</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 4. Stato Modulo Firma (Doppio tracciamento con toggle 1-click) */}
+            <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-950">
+                  Stato Modulo Firma & Consensi (Clicca per aggiornare)
+                </span>
+                {quickInfoMember.signedFormSentAt && (
+                  <span className="text-[10px] font-mono text-blue-800">
+                    Ultimo invio: {quickInfoMember.signedFormSentAt}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleToggleFormEmailSent(quickInfoMember)}
+                  className={`flex items-center justify-between p-2.5 rounded-lg border font-semibold transition ${
+                    isMemberFormEmailSent(quickInfoMember)
+                      ? 'bg-sky-100 text-sky-950 border-sky-300'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Mail className="w-4 h-4 text-sky-700" />
+                    <span>Mail inviata per firma modulo</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/80">
+                    {isMemberFormEmailSent(quickInfoMember) ? 'SÌ ✓' : 'NO'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateMember({
+                      ...quickInfoMember,
+                      formSignedAndArchived: !quickInfoMember.formSignedAndArchived,
+                    })
+                  }
+                  className={`flex items-center justify-between p-2.5 rounded-lg border font-semibold transition ${
+                    quickInfoMember.formSignedAndArchived
+                      ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <FileSignature className="w-4 h-4 text-emerald-700" />
+                    <span>Modulo firmato e archiviato</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/80">
+                    {quickInfoMember.formSignedAndArchived ? 'SÌ ✓' : 'NO'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* 5. Allergie, Note, Consenso Foto e Buono Spesa */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                  Allergie & Note Mediche / Educative
+                </span>
+                <div className="font-semibold text-rose-800">
+                  {quickInfoMember.allergies || 'Nessuna allergia segnalata'}
+                </div>
+                {quickInfoMember.notesConditions && (
+                  <div className="text-slate-600">{quickInfoMember.notesConditions}</div>
+                )}
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                  Consenso Foto & Buono Spesa
+                </span>
+                <div className="font-semibold text-slate-800">
+                  Consenso Foto/Video:{' '}
+                  <strong
+                    className={
+                      quickInfoMember.photoConsent ? 'text-emerald-700' : 'text-rose-700'
+                    }
+                  >
+                    {quickInfoMember.photoConsent ? 'Autorizzato ✓' : 'NON Autorizzato'}
+                  </strong>
+                </div>
+                <div className="font-semibold text-teal-800">
+                  Buono Spesa Disponibile:{' '}
+                  <strong className="font-mono">
+                    {formatEuro(quickInfoMember.voucherBalance || 0)}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer Azioni Rapide dal Popup */}
+            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const m = quickInfoMember;
+                    setQuickInfoMemberId(null);
+                    setEditingMember({ ...m });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-slate-900 hover:bg-slate-800 text-white"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Modifica Socio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const m = quickInfoMember;
+                    setQuickInfoMemberId(null);
+                    setConsentModalMember(m);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200"
+                >
+                  <FileSignature className="w-3.5 h-3.5" />
+                  <span>Modulo Firma PDF / Gmail</span>
+                </button>
+                {onOpenDigitalCardModal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const m = quickInfoMember;
+                      setQuickInfoMemberId(null);
+                      onOpenDigitalCardModal(m);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>Tessera Digitale</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const m = { ...quickInfoMember, confirmationEmailSent: true };
+                    onUpdateMember(m);
+                    setQuickInfoMemberId(null);
+                    onSelectMemberForReceipt(m);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span>Ricevuta</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setQuickInfoMemberId(null)}
+                className="px-4 py-1.5 rounded-lg font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700"
+              >
+                Chiudi
+              </button>
+            </div>
           </div>
         </div>
       )}

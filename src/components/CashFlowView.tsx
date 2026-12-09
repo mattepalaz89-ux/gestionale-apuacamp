@@ -38,6 +38,7 @@ import {
   DuplicateTransactionGroup,
   RecurringExpensePlan,
   ArchivedFiscalYear,
+  EventItem,
 } from '../types';
 import {
   formatEuro,
@@ -72,6 +73,7 @@ interface CashFlowViewProps {
   archivedYears?: ArchivedFiscalYear[];
   members: Member[];
   staff?: StaffMember[];
+  events?: EventItem[];
   profile: AssociationProfile;
   googleUserEmail: string | null;
   initialFund: number;
@@ -118,6 +120,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   archivedYears = [],
   members,
   staff = [],
+  events = [],
   profile,
   googleUserEmail,
   initialFund,
@@ -178,6 +181,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   const [editStaffId, setEditStaffId] = useState<string>('');
   const [editStaffPaymentKind, setEditStaffPaymentKind] =
     useState<StaffPaymentKind>('compenso_sportivo');
+  const [editRelatedEventId, setEditRelatedEventId] = useState<string>('');
   const [editDescription, setEditDescription] = useState<string>('');
 
   // Set of transaction IDs involved in any duplicate group
@@ -227,6 +231,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   const [newStaffId, setNewStaffId] = useState<string>('');
   const [newStaffPaymentKind, setNewStaffPaymentKind] =
     useState<StaffPaymentKind>('compenso_sportivo');
+  const [newRelatedEventId, setNewRelatedEventId] = useState<string>('');
   const [newType, setNewType] = useState<'income' | 'expense'>('income');
   const [newAmount, setNewAmount] = useState<string>('');
   const [newDescription, setNewDescription] = useState<string>('');
@@ -398,6 +403,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     setEditMemberId(tx.memberId || '');
     setEditStaffId(tx.staffId || '');
     setEditStaffPaymentKind(tx.staffPaymentKind || 'compenso_sportivo');
+    setEditRelatedEventId(tx.relatedEventId || '');
     setEditDescription(tx.description);
   };
 
@@ -433,6 +439,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
       staffId: editCategory === 'Staff' && editStaffId ? editStaffId : undefined,
       staffPaymentKind:
         editCategory === 'Staff' && editStaffId ? editStaffPaymentKind : undefined,
+      relatedEventId: editRelatedEventId || undefined,
       income: editType === 'income' ? parsed : null,
       expense: editType === 'expense' ? parsed : null,
       description: editDescription.trim(),
@@ -474,6 +481,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
       staffId: newCategory === 'Staff' && newStaffId ? newStaffId : undefined,
       staffPaymentKind:
         newCategory === 'Staff' && newStaffId ? newStaffPaymentKind : undefined,
+      relatedEventId: newRelatedEventId || undefined,
       income: newType === 'income' ? parsed : null,
       expense: newType === 'expense' ? parsed : null,
       description: newDescription.trim(),
@@ -485,6 +493,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     setNewAccountId('');
     setNewMemberId('');
     setNewStaffId('');
+    setNewRelatedEventId('');
   };
 
   const handleSaveFunds = (e: React.FormEvent) => {
@@ -1522,6 +1531,34 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
                             </button>
                           )}
                         </div>
+                        {events.length > 0 && onUpdateTransaction && (
+                          <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                            <select
+                              aria-label={`Associa movimento ${tx.description} a un evento`}
+                              value={tx.relatedEventId || ''}
+                              onChange={(e) => {
+                                const nextEvId = e.target.value || undefined;
+                                onUpdateTransaction({
+                                  ...tx,
+                                  relatedEventId: nextEvId,
+                                });
+                              }}
+                              className={`text-[10px] px-2 py-0.5 rounded border font-semibold transition cursor-pointer ${
+                                tx.relatedEventId
+                                  ? 'bg-indigo-50 text-indigo-900 border-indigo-200'
+                                  : 'bg-slate-50 text-slate-500 border-slate-200 hover:border-slate-300'
+                              }`}
+                              title="Associa questo movimento o costo a un evento per farlo entrare nel report economico del singolo evento"
+                            >
+                              <option value="">+ Associa a un Evento...</option>
+                              {events.map((ev) => (
+                                <option key={ev.id} value={ev.id}>
+                                  Evento: {ev.name} ({ev.date})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
                         {tx.invoiceArchivedUrl && (
                           <a
                             href={tx.invoiceArchivedUrl}
@@ -1835,6 +1872,27 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
                     <option value="rimborso_spese">
                       Rimborso spese documentato / piè di lista (escluso dalle soglie)
                     </option>
+                  </select>
+                </div>
+              )}
+
+              {events.length > 0 && (
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">
+                    Evento associato (opzionale — entra nel report costi/incassi del singolo evento)
+                  </label>
+                  <select
+                    id="select-cashflow-edit-event"
+                    value={editRelatedEventId}
+                    onChange={(e) => setEditRelatedEventId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                  >
+                    <option value="">-- Nessun evento associato --</option>
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name} ({ev.date})
+                      </option>
+                    ))}
                   </select>
                 </div>
               )}
@@ -2299,6 +2357,27 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
                     <option value="rimborso_spese">
                       Rimborso spese documentato / piè di lista (escluso dalle soglie)
                     </option>
+                  </select>
+                </div>
+              )}
+
+              {events.length > 0 && (
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">
+                    Associa a un Evento (opzionale — entra nel report costi/incassi dell&apos;evento)
+                  </label>
+                  <select
+                    id="select-cashflow-new-event"
+                    value={newRelatedEventId}
+                    onChange={(e) => setNewRelatedEventId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                  >
+                    <option value="">-- Nessun evento associato --</option>
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name} ({ev.date})
+                      </option>
+                    ))}
                   </select>
                 </div>
               )}

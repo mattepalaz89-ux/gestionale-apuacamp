@@ -184,6 +184,7 @@ export const MemberDataConsentModal: React.FC<MemberDataConsentModalProps> = ({
       onUpdateMember({
         ...member,
         parentEmail: recipientEmail.trim() || member.parentEmail,
+        signedFormEmailSent: true,
         signedFormSentAt: nowStr,
       });
 
@@ -201,6 +202,22 @@ export const MemberDataConsentModal: React.FC<MemberDataConsentModalProps> = ({
     } finally {
       setIsSendingEmail(false);
     }
+  };
+
+  const isFormEmailSent =
+    typeof member.signedFormEmailSent === 'boolean'
+      ? member.signedFormEmailSent
+      : Boolean(member.signedFormSentAt && member.signedFormSentAt.trim().length > 0);
+
+  const handleToggleFormEmailSent = () => {
+    const nextSent = !isFormEmailSent;
+    onUpdateMember({
+      ...member,
+      signedFormEmailSent: nextSent,
+      signedFormSentAt: nextSent
+        ? member.signedFormSentAt || new Date().toLocaleDateString('it-IT')
+        : undefined,
+    });
   };
 
   return (
@@ -226,6 +243,24 @@ export const MemberDataConsentModal: React.FC<MemberDataConsentModalProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={handleToggleFormEmailSent}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition border ${
+                isFormEmailSent
+                  ? 'bg-sky-950/90 text-sky-300 border-sky-600 hover:bg-sky-900'
+                  : 'bg-slate-800 text-slate-300 border-slate-600 hover:bg-slate-700'
+              }`}
+              title="Segna se è stata inviata la mail per la firma del modulo"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>
+                {isFormEmailSent
+                  ? 'Mail Inviata per Firma Modulo ✓'
+                  : 'Segna Mail Inviata per Firma'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleToggleSignedStatus}
               className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition border ${
                 member.formSignedAndArchived
@@ -237,8 +272,8 @@ export const MemberDataConsentModal: React.FC<MemberDataConsentModalProps> = ({
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>
                 {member.formSignedAndArchived
-                  ? 'Modulo Firmato & Archiviato'
-                  : 'Segna come Firmato'}
+                  ? 'Modulo Firmato e Archiviato ✓'
+                  : 'Segna Modulo Firmato e Archiviato'}
               </span>
             </button>
 

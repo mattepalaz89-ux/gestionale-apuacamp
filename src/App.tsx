@@ -2636,6 +2636,7 @@ export default function App() {
               archivedYears={appState.archivedYears}
               members={appState.members}
               staff={appState.staff}
+              events={appState.events}
               profile={appState.profile}
               googleUserEmail={googleUserEmail}
               initialFund={appState.initialFund}
@@ -2714,6 +2715,7 @@ export default function App() {
               events={appState.events}
               bookings={appState.bookings}
               members={appState.members}
+              staff={appState.staff}
               transactions={appState.transactions}
               profile={appState.profile}
               googleUserEmail={googleUserEmail}
@@ -2726,6 +2728,8 @@ export default function App() {
               onAddMember={handleAddMember}
               onUpdateMember={handleUpdateMember}
               onAddTransaction={handleAddTransaction}
+              onUpdateTransaction={handleUpdateTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
               onUpdateProfile={handleUpdateProfile}
               onOpenReceiptModalForBooking={openReceiptForBooking}
             />

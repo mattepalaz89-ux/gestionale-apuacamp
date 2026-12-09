@@ -75,6 +75,7 @@ export interface Member {
   allergies: string;
   notesConditions: string;
   formSignedAndArchived: boolean;
+  signedFormEmailSent?: boolean; // Traccia esplicitamente se è stata inviata la mail per la firma del modulo
   signedFormSentAt?: string;
   voucherBalance?: number; // Buono spesa disponibile (€) per compensare i costi delle attività in tutto o in parte
   voucherNotes?: string; // Note sul buono (es. "Buono recupero uscita pioggia" o "Bonus famiglia")
@@ -215,6 +216,8 @@ export interface EventItem {
   notes?: string;
   status: 'aperto' | 'concluso' | 'in_corso' | 'annullato';
   targetStaffCount?: number;
+  /** Quota/margine che resta nel fondo cassa dell'associazione per questo evento (solo visualizzazione, non genera movimenti extra nel flusso di cassa). */
+  customReserveFund?: number;
   googleFormId?: string;
   googleFormUrl?: string;
   driveSheetId?: string;

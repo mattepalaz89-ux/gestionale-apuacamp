@@ -389,36 +389,103 @@ export function calculateCategoryBreakdown(transactions: CashTransaction[]): {
   return { incomeCategories, expenseCategories };
 }
 
-export function calculateEventFinancials(event: EventItem, bookings: EventBooking[]) {
+export function isMemberFormEmailSent(
+  member: Pick<Member, 'signedFormEmailSent' | 'signedFormSentAt'>
+): boolean {
+  if (typeof member.signedFormEmailSent === 'boolean') {
+    return member.signedFormEmailSent;
+  }
+  return Boolean(member.signedFormSentAt && member.signedFormSentAt.trim().length > 0);
+}
+
+export function calculateEventFinancials(
+  event: EventItem,
+  bookings: EventBooking[],
+  transactions: CashTransaction[] = []
+) {
   const eventBookings = bookings.filter((b) => b.eventId === event.id);
   const confirmedCount = eventBookings.filter((b) => b.confirmed).length;
 
-  let totalCollected = 0;
+  let bookingsCollected = 0;
   let totalPending = 0;
 
   for (const b of eventBookings) {
     if (b.confirmed) {
       const paid = (b.isDepositPaid ? b.depositAmount : 0) + (b.isBalancePaid ? b.balanceAmount : 0);
-      totalCollected += paid;
+      bookingsCollected += paid;
       totalPending += Math.max(0, b.totalPrice - paid);
     }
   }
 
-  // Live calculation or fallback to event default benchmark notes
+  // Movimenti di cassa associati a questo evento (relatedEventId === event.id)
+  const eventTransactions = transactions.filter((tx) => tx.relatedEventId === event.id);
+
+  // Eventuali entrate extra collegate direttamente all'evento dal flusso di cassa (senza bookingId per non duplicare le quote iscrizione già contate nei booking)
+  const extraEventIncomes = eventTransactions.filter(
+    (tx) => (tx.income || 0) > 0 && !tx.bookingId
+  );
+  const extraIncomeTotal = round2(
+    extraEventIncomes.reduce((sum, tx) => sum + (tx.income || 0), 0)
+  );
+
+  const totalCollected = round2(bookingsCollected + extraIncomeTotal);
+
+  // Costi vivi sostenuti per l'evento (esclusi i compensi staff che vanno nel conto spese staff)
+  const eventExpenseTransactions = eventTransactions.filter(
+    (tx) => (tx.expense || 0) > 0 && tx.category !== 'Staff' && !tx.staffId
+  );
+  const totalSustainedCosts = round2(
+    eventExpenseTransactions.reduce((sum, tx) => sum + (tx.expense || 0), 0)
+  );
+
+  // Compensi individuali erogati/registrati allo staff per questo evento
+  const eventStaffTransactions = eventTransactions.filter(
+    (tx) => (tx.expense || 0) > 0 && (tx.category === 'Staff' || Boolean(tx.staffId))
+  );
+  const totalStaffPaid = round2(
+    eventStaffTransactions.reduce((sum, tx) => sum + (tx.expense || 0), 0)
+  );
+
+  // Quota che resta nel fondo cassa dell'associazione (solo visualizzazione, non genera movimenti in cassa)
+  const hasCustomReserve =
+    typeof event.customReserveFund === 'number' && Number.isFinite(event.customReserveFund);
+  const reserveFund = hasCustomReserve
+    ? round2(Math.max(0, event.customReserveFund!))
+    : 0;
+
   const targetStaff = event.targetStaffCount || 3;
-  const benchmarkCost = event.id === 'ev-01' ? 1100 : Math.round(totalCollected * 0.4);
-  const reserveFund = event.id === 'ev-01' ? 75 : Math.round(totalCollected * 0.05);
-  const netToDivide = Math.max(0, totalCollected - benchmarkCost - reserveFund);
-  const perStaffShare = targetStaff > 0 ? Math.round(netToDivide / targetStaff) : 0;
+  const benchmarkCost = totalSustainedCosts;
+
+  // Quanto resta per il compenso complessivo allo staff (tolti i costi evento e la quota fondo cassa ASD)
+  const netToDivide = round2(Math.max(0, totalCollected - totalSustainedCosts - reserveFund));
+
+  // Quanto resta ancora da assegnare allo staff al netto dei compensi individuali già registrati per l'evento
+  const remainingStaffBudget = round2(netToDivide - totalStaffPaid);
+
+  // Quanto resta effettivamente in cassa all'associazione da questo evento (Incasso - Costi Evento - Compensi Staff erogati)
+  const actualAssociationRemainder = round2(
+    totalCollected - totalSustainedCosts - totalStaffPaid
+  );
+
+  const perStaffShare = targetStaff > 0 ? round2(netToDivide / targetStaff) : 0;
 
   return {
     totalBookings: eventBookings.length,
     confirmedCount,
+    bookingsCollected: round2(bookingsCollected),
+    extraIncomeTotal,
     totalCollected,
-    totalPending,
+    totalPending: round2(totalPending),
     benchmarkCost,
+    totalSustainedCosts,
+    eventExpenseTransactions,
+    eventStaffTransactions,
+    totalStaffPaid,
     reserveFund,
+    hasCustomReserve,
     netToDivide,
+    remainingStaffBudget,
+    actualAssociationRemainder,
     perStaffShare,
     targetStaff,
   };
@@ -430,7 +497,9 @@ export function calculateEventFinancials(event: EventItem, bookings: EventBookin
 
 export type MemberSortField =
   | 'childName'
+  | 'childFiscalCode'
   | 'parentName'
+  | 'parentEmail'
   | 'group'
   | 'membershipCardNumber'
   | 'insuranceType'
@@ -481,8 +550,18 @@ export function sortMembersList(
           sensitivity: 'base',
         });
         break;
+      case 'childFiscalCode':
+        cmp = (a.childFiscalCode || '').localeCompare(b.childFiscalCode || '', 'it', {
+          sensitivity: 'base',
+        });
+        break;
       case 'parentName':
         cmp = (a.parentName || '').localeCompare(b.parentName || '', 'it', {
+          sensitivity: 'base',
+        });
+        break;
+      case 'parentEmail':
+        cmp = (a.parentEmail || '').localeCompare(b.parentEmail || '', 'it', {
           sensitivity: 'base',
         });
         break;
