@@ -13,8 +13,8 @@ import {
 } from './finance';
 import { todayIso } from './dates';
 import {
+  normalizeSpreadsheetRows,
   sanitizeSpreadsheetCellString,
-  sanitizeSpreadsheetRows,
 } from './sanitize';
 
 /**
@@ -146,9 +146,9 @@ export function buildAccountingSpreadsheetTabs(params: {
   ];
 
   return [
-    { sheetTitle: 'Riepilogo_Bilancio', rows: sanitizeSpreadsheetRows(riepilogoRows) },
-    { sheetTitle: 'Libro_Cassa', rows: sanitizeSpreadsheetRows(libroCassaRows) },
-    { sheetTitle: 'Riepilogo_Mensile', rows: sanitizeSpreadsheetRows(mensileRows) },
+    { sheetTitle: 'Riepilogo_Bilancio', rows: normalizeSpreadsheetRows(riepilogoRows) },
+    { sheetTitle: 'Libro_Cassa', rows: normalizeSpreadsheetRows(libroCassaRows) },
+    { sheetTitle: 'Riepilogo_Mensile', rows: normalizeSpreadsheetRows(mensileRows) },
   ];
 }
 
@@ -269,7 +269,7 @@ export async function exportArchivedYearToExcel(
   ];
   XLSX.utils.book_append_sheet(
     wb,
-    XLSX.utils.aoa_to_sheet(sanitizeSpreadsheetRows(sociRows)),
+    XLSX.utils.aoa_to_sheet(normalizeSpreadsheetRows(sociRows)),
     `Soci_${archived.year}`
   );
 
@@ -341,7 +341,7 @@ export async function exportReceiptsRegistryToExcel(params: {
   ];
 
   const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet(sanitizeSpreadsheetRows(rows));
+  const ws = XLSX.utils.aoa_to_sheet(normalizeSpreadsheetRows(rows));
   XLSX.utils.book_append_sheet(wb, ws, 'Registro_Ricevute');
   const yearSuffix = filterYear !== 'ALL' ? `_${filterYear}` : '';
   XLSX.writeFile(wb, `Registro_Ricevute_ASD${yearSuffix}_${todayIso()}.xlsx`);
@@ -368,11 +368,11 @@ export function exportTransactionsToCSV(
     'Descrizione',
   ];
   const rows = transactions.map((t) => [
-    sanitizeSpreadsheetCellString(t.date),
-    sanitizeSpreadsheetCellString(t.category),
+    escapeCsvCell(t.date),
+    escapeCsvCell(t.category),
     t.income !== null && t.income !== undefined ? t.income.toFixed(2).replace('.', ',') : '',
     t.expense !== null && t.expense !== undefined ? t.expense.toFixed(2).replace('.', ',') : '',
-    sanitizeSpreadsheetCellString(t.method),
+    escapeCsvCell(t.method),
     escapeCsvCell(t.description || ''),
   ]);
 
@@ -410,19 +410,19 @@ export function exportMembersToCSV(members: Member[], associationName?: string) 
 
   const rows = members.map((m) => [
     escapeCsvCell(m.childName),
-    sanitizeSpreadsheetCellString(m.birthDate),
+    escapeCsvCell(m.birthDate),
     escapeCsvCell(m.birthPlace),
-    sanitizeSpreadsheetCellString(m.group),
-    sanitizeSpreadsheetCellString(m.childFiscalCode),
+    escapeCsvCell(m.group),
+    escapeCsvCell(m.childFiscalCode),
     escapeCsvCell(m.childAddress),
     escapeCsvCell(m.parentName),
-    sanitizeSpreadsheetCellString(m.parentFiscalCode),
-    sanitizeSpreadsheetCellString(m.parentPhone),
-    sanitizeSpreadsheetCellString(m.parentEmail),
-    sanitizeSpreadsheetCellString(m.membershipCardNumber),
+    escapeCsvCell(m.parentFiscalCode),
+    escapeCsvCell(m.parentPhone),
+    escapeCsvCell(m.parentEmail),
+    escapeCsvCell(m.membershipCardNumber),
     m.isPaid ? 'SI' : 'NO',
-    sanitizeSpreadsheetCellString(m.expiryDate),
-    sanitizeSpreadsheetCellString(m.insuranceType),
+    escapeCsvCell(m.expiryDate),
+    escapeCsvCell(m.insuranceType),
     m.photoConsent ? 'SI' : 'NO',
     escapeCsvCell(m.allergies || ''),
     escapeCsvCell(m.notesConditions || ''),

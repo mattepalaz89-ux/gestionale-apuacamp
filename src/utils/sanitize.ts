@@ -59,12 +59,32 @@ export function sanitizeSpreadsheetCellString(
 }
 
 /**
- * Sanifica un'intera matrice di righe destinata a Excel (.xlsx) o CSV.
+ * Sanifica un'intera matrice di righe destinata a un file **CSV**.
+ * NON usarla per Excel (.xlsx) né per Google Sheets con `valueInputOption: 'RAW'`:
+ * lì le stringhe sono già salvate come testo e l'apostrofo resterebbe visibile nella cella
+ * (es. `+39 349 …` diventerebbe `'+39 349 …`). Per quei casi usa `normalizeSpreadsheetRows`.
  */
 export function sanitizeSpreadsheetRows(
   rows: (string | number | boolean | null | undefined)[][]
 ): (string | number | boolean)[][] {
   return rows.map((row) => row.map((cell) => sanitizeSpreadsheetCell(cell)));
+}
+
+/**
+ * Prepara le righe per Excel (.xlsx, SheetJS) e per Google Sheets con `valueInputOption: 'RAW'`.
+ * In entrambi i casi il testo viene salvato come testo e non viene mai interpretato come formula,
+ * quindi NON si aggiunge l'apostrofo: si convertono solo `null`/`undefined` e i numeri non finiti in ''.
+ */
+export function normalizeSpreadsheetRows(
+  rows: (string | number | boolean | null | undefined)[][]
+): (string | number | boolean)[][] {
+  return rows.map((row) =>
+    row.map((cell) => {
+      if (cell === null || cell === undefined) return '';
+      if (typeof cell === 'number') return Number.isFinite(cell) ? cell : '';
+      return cell;
+    })
+  );
 }
 
 /**

@@ -23,7 +23,7 @@ import {
   sanitizeEmailHeader,
   isValidEmailAddress,
   encodeMimeAttachmentFilename,
-  sanitizeSpreadsheetRows,
+  normalizeSpreadsheetRows,
 } from '../utils/sanitize';
 
 export const SCOPES = [
@@ -1210,7 +1210,7 @@ export async function createAndPopulateSpreadsheet(
   const dataPayload = tabs.map((t) => ({
     range: `${escapeSheetTitleForRange(t.sheetTitle)}!A1`,
     majorDimension: 'ROWS',
-    values: sanitizeSpreadsheetRows(t.rows),
+    values: normalizeSpreadsheetRows(t.rows),
   }));
 
   const updateRes = await fetch(
@@ -1277,7 +1277,7 @@ export async function updateMembersGoogleSheet(
       },
       body: JSON.stringify({
         majorDimension: 'ROWS',
-        values: sanitizeSpreadsheetRows(rows),
+        values: normalizeSpreadsheetRows(rows),
       }),
     }
   );
@@ -1376,7 +1376,7 @@ export async function syncAccountingGoogleSheet(params: {
       const dataPayload = params.tabs.map((t) => ({
         range: `${escapeSheetTitleForRange(t.sheetTitle)}!A1`,
         majorDimension: 'ROWS',
-        values: sanitizeSpreadsheetRows(t.rows),
+        values: normalizeSpreadsheetRows(t.rows),
       }));
 
       const updateRes = await fetch(

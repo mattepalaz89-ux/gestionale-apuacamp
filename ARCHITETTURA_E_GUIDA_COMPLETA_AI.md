@@ -212,6 +212,10 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 - **Soci Adulti (`Member.isMinor`)**: per i soci con `isMinor: false` (maggiorenni), i campi del genitore/tutore sono facoltativi e vengono precompilati con nome e CF del socio stesso ai fini delle ricevute; se `profile.hasAdultMembers` è attivo, le etichette *"Bimbo/a"* diventano *"Socio / Partecipante"*.
 - **Pagine Pubbliche `/privacy` e `/termini` (`LegalPagesModal.tsx`)**: raggiungibili anche senza login agli URL `/privacy` e `/termini` (o `?page=privacy` / `?page=termini`) per la verifica Google OAuth, oltre che dal footer della barra laterale.
 
+### 5.5 Export (CSV, Excel, Google Sheets) e chiusura dell'anno
+- **Apostrofo anti-formula solo nel CSV.** `sanitizeSpreadsheetRows` / `sanitizeSpreadsheetCellString` (apostrofo davanti a `= + - @`) si usano **solo** per i file `.csv`, e nel CSV ogni campo di testo passa da `escapeCsvCell` (tra virgolette). Per Excel (`.xlsx`, SheetJS) e Google Sheets (`valueInputOption: 'RAW'`) si usa `normalizeSpreadsheetRows`: lì il testo è già salvato come testo e l'apostrofo resterebbe visibile (`'+39 349 …`). MAI rimettere `sanitizeSpreadsheetRows` negli export Excel o Sheets.
+- **Chiusura dell'anno (`archiveFiscalYearState`).** Crea l'assemblea `ordinaria_rendiconto` "Approvazione Rendiconto Economico-Finanziario <anno chiuso>" con scadenza 30/04 dell'anno nuovo, solo se non ne esiste già una per quell'anno (quella esistente non si tocca). Sposta `accountingGoogleSheetId/Url` nell'archivio dell'anno chiuso e li azzera nel profilo: il Foglio Google dell'anno chiuso non deve mai essere svuotato e riscritto con i dati dell'anno nuovo.
+
 ---
 
 ## 6. Suite di Test Unitari e Verifica Build (`npm run check`)

@@ -2,6 +2,7 @@ import {
   AppState,
   AssociationProfile,
   AssociationRole,
+  AssemblyMeeting,
   Member,
   MemberCardRecord,
   RecurringExpensePlan,
@@ -252,6 +253,8 @@ export function archiveFiscalYearState(
     gadgetOrders: [...currentState.gadgetOrders],
     membersSnapshot: currentState.members.map((m) => ({ ...m })),
     receipts: closingYearReceipts,
+    accountingGoogleSheetId: currentState.profile.accountingGoogleSheetId,
+    accountingGoogleSheetUrl: currentState.profile.accountingGoogleSheetUrl,
   };
 
   // Transition members: retain all members in registry; archive solar cards into cardHistory while keeping valid Tessera 365
@@ -301,6 +304,28 @@ export function archiveFiscalYearState(
       })
     : currentState.profile.customPaymentAccounts;
 
+  // Assemblea obbligatoria di approvazione del rendiconto dell'anno chiuso (entro il 30/04 dell'anno nuovo).
+  // Si crea solo se non ne esiste già una per quell'anno: quella esistente non viene toccata.
+  const currentAssemblies = Array.isArray(currentState.assemblies) ? currentState.assemblies : [];
+  const hasApprovalAssembly = currentAssemblies.some(
+    (a) => a && a.fiscalYear === closingYear && a.type === 'ordinaria_rendiconto'
+  );
+  const nextAssemblies: AssemblyMeeting[] = hasApprovalAssembly
+    ? currentAssemblies
+    : [
+        {
+          id: newId(`asm-${closingYear}-rendiconto`),
+          fiscalYear: closingYear,
+          title: `Assemblea Ordinaria Soci - Approvazione Rendiconto Economico-Finanziario ${closingYear}`,
+          type: 'ordinaria_rendiconto',
+          scheduledDate: `${targetNewYear}-04-15`,
+          approvalDeadline: `${targetNewYear}-04-30`,
+          status: 'da_convocare',
+          minutesSummary: `Approvazione del rendiconto economico-finanziario dell'esercizio chiuso al 31/12/${closingYear} (saldo riportato al ${targetNewYear}: € ${totals.currentTotal.toFixed(2)}).`,
+        },
+        ...currentAssemblies,
+      ];
+
   const safeSchemaVersion =
     typeof currentState.schemaVersion === 'number' &&
     Number.isFinite(currentState.schemaVersion) &&
@@ -318,6 +343,10 @@ export function archiveFiscalYearState(
       activeYear: targetNewYear,
       initialFundPaypal: totals.currentPaypal,
       customPaymentAccounts: nextCustomPaymentAccounts,
+      // L'anno nuovo avrà un suo Foglio Google: quello dell'anno chiuso resta nell'archivio
+      // e non deve essere svuotato e riscritto dal primo "Aggiorna Foglio Google".
+      accountingGoogleSheetId: undefined,
+      accountingGoogleSheetUrl: undefined,
     },
     initialFund: totals.currentTotal,
     initialFundBank: totals.currentBank,
@@ -326,6 +355,7 @@ export function archiveFiscalYearState(
     transactions: [],
     bookings: [],
     gadgetOrders: [],
+    assemblies: nextAssemblies,
     archivedYears: [
       archivedRecord,
       ...currentState.archivedYears.filter((a) => a.year !== closingYear),

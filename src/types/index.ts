@@ -384,6 +384,9 @@ export interface ArchivedFiscalYear {
   gadgetOrders: GadgetOrder[];
   membersSnapshot: Member[];
   receipts?: IssuedReceipt[];
+  /** Foglio Google di Contabilità dell'anno chiuso (resta consultabile, non viene più sovrascritto). */
+  accountingGoogleSheetId?: string;
+  accountingGoogleSheetUrl?: string;
   driveFileId?: string;
   driveWebViewLink?: string;
   isLightSummaryOnly?: boolean;
