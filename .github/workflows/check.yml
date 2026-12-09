@@ -24,3 +24,37 @@ jobs:
 
       - name: Run typecheck, unit tests and production build
         run: npm run check
+
+  # Test automatici della sincronizzazione con Google Drive (finto Drive in memoria).
+  # Riproducono l'incidente di dicembre 2026: se uno fallisce, la modifica può far perdere dati.
+  sync-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright test runner and Chromium
+        run: |
+          npm install --no-save @playwright/test@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Run Google Drive sync tests
+        run: npm run test:e2e
+
+      - name: Upload failure details
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-e2e-failures
+          path: test-results/
+          retention-days: 14

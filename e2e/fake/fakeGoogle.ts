@@ -1,0 +1,93 @@
+// Finto Google Drive in memoria, usato SOLO dai test automatici (npm run test:e2e).
+// Sostituisce le funzioni di rete di src/services/googleWorkspace.ts tramite il plugin
+// in e2e/vite.e2e.config.ts. Non viene mai incluso nella build di produzione.
+//
+// Stato ispezionabile dai test: window.__drive = { content, version, log }.
+// Parametri URL: ?delay=ms (durata caricamento), failLoad=1 (primo caricamento fallisce),
+// authFailSave=1 (primo salvataggio con sessione scaduta), noDb=1 (nessun database su Drive).
+export * from '../../src/services/googleWorkspace';
+import { createDefaultAppState, serializeAppStateCompact } from '../../src/utils/storage';
+
+export const SEED_MEMBERS = 250;
+export const SEED_VERSION = 400;
+
+const params = new URLSearchParams(window.location.search);
+const LOAD_DELAY = Number(params.get('delay') || '500');
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const w = window as any;
+
+function seed(): string {
+  const s: any = createDefaultAppState(2027);
+  const base = {
+    childName: 'Socio Prova', birthDate: '14/06/2016', birthPlace: 'Massa', group: '6-11',
+    childFiscalCode: '', childAddress: 'Via Verde 8', parentName: 'Genitore Prova', parentFiscalCode: '',
+    parentPhone: '333987654', parentEmail: 'g@example.com', membershipCardNumber: '26X1', isPaid: true,
+    cardIssueDate: '2026-09-10', expiryDate: '10/09/2027', cardValidityType: 'tessera_365',
+    insuranceType: 'Gold', photoConsent: true, allergies: '', notesConditions: '', formSignedAndArchived: true,
+  };
+  s.members = Array.from({ length: SEED_MEMBERS }, (_, i) => ({ ...base, id: 'm' + i, childName: 'Socio ' + i }));
+  s.version = 120;
+  s.updatedAt = '2026-12-01T10:00:00.000Z';
+  s.profile = { ...s.profile, onboardingCompleted: true };
+  return serializeAppStateCompact(s);
+}
+
+const drive = (w.__drive = w.__drive || { content: seed(), version: SEED_VERSION, log: [] as any[] });
+const count = (json: string) => {
+  try { return (JSON.parse(json).members || []).length; } catch { return -1; }
+};
+const nowIso = () => new Date().toISOString();
+
+// All'avvio nessuna sessione Google è attiva (come dopo la chiusura del browser).
+// window.__authResolved segnala ai test che l'avvio è finito e si può premere "Connetti".
+export const initAuth = (_ok?: any, fail?: () => void) => {
+  setTimeout(() => { if (fail) fail(); w.__authResolved = true; }, 50);
+  return () => {};
+};
+export const googleSignIn = async () => ({ user: { email: 'segreteria@example.org' } as any, accessToken: 'fake' });
+export const logout = async () => {};
+export async function ensureGestionaleDriveStructure(): Promise<any> { return {}; }
+export async function pruneOldDailyBackups(): Promise<any> { return 0; }
+export async function createDriveBackupSnapshot(state: any, reason: string): Promise<any> {
+  drive.log.push({ t: Date.now(), op: 'BACKUP:' + reason, members: (state?.members || []).length });
+  return { id: 'b' + Date.now(), name: 'backup_' + reason };
+}
+export async function checkDriveFileVersion(id: string): Promise<any> {
+  return { id, version: String(drive.version), modifiedTime: nowIso(), trashed: false };
+}
+export async function loadLiveDatabaseFileById(id: string): Promise<any> {
+  return { fileId: id, content: drive.content, driveVersion: String(drive.version), modifiedTime: nowIso() };
+}
+export async function loadLiveDatabaseFromDrive(): Promise<any> {
+  drive.log.push({ t: Date.now(), op: 'load-start' });
+  if (params.get('failLoad') && !w.__failedOnce) {
+    w.__failedOnce = true;
+    await sleep(300);
+    drive.log.push({ t: Date.now(), op: 'load-FAILED' });
+    throw new Error('REMOTE_UNREADABLE');
+  }
+  await sleep(LOAD_DELAY);
+  if (params.get('noDb') && !w.__dbCreated) {
+    drive.log.push({ t: Date.now(), op: 'load-NODB' });
+    return null;
+  }
+  drive.log.push({ t: Date.now(), op: 'load-read', members: count(drive.content), version: drive.version });
+  return { fileId: 'db1', content: drive.content, driveVersion: String(drive.version), modifiedTime: nowIso() };
+}
+export async function saveLiveDatabaseToDrive(json: string, fileId?: string, opts?: any): Promise<any> {
+  if (params.get('authFailSave') && !w.__authFailed) {
+    w.__authFailed = true;
+    drive.log.push({ t: Date.now(), op: 'save-AUTH_REQUIRED' });
+    throw new Error('AUTH_REQUIRED');
+  }
+  const expected = opts?.expectedDriveVersion;
+  if (expected && String(expected) !== String(drive.version)) {
+    drive.log.push({ t: Date.now(), op: 'save-REJECTED', expected });
+    throw new Error('REMOTE_CHANGED');
+  }
+  if (params.get('noDb')) w.__dbCreated = true;
+  drive.content = json;
+  drive.version++;
+  drive.log.push({ t: Date.now(), op: 'SAVE', knownFileId: fileId ?? null, expectedVersion: expected ?? null, members: count(json) });
+  return { id: 'db1', name: 'database_gestionale_asd.json', version: String(drive.version) };
+}

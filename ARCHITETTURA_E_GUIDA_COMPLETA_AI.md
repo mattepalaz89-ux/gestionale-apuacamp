@@ -224,3 +224,25 @@ npm run typecheck # Esegue tsc --noEmit (TypeScript strict mode, noUnusedLocals,
 npm run build     # Esegue vite build con code-splitting multi-chunk
 npm run check     # Esegue in sequenza typecheck + test + build (usato anche dalla CI GitHub Actions)
 ```
+
+---
+## 7. Regole anti-cancellazione dei dati e test automatici della sincronizzazione (`e2e/`)
+
+A dicembre 2026 l'accesso da due dispositivi ha svuotato il database su Google Drive. Le correzioni (commit `5bbcd4f` e `2452e39`) si basano su queste regole. **Ogni modifica al codice DEVE rispettarle:**
+
+1. **Nessuna scrittura su Drive prima della lettura.** Dopo il login nessun salvataggio parte finché il database non è stato letto da Drive con successo (`driveReadyRef` / `markDriveReady`). Fino ad allora l'interfaccia è bloccata dall'overlay `#drive-loading-overlay`.
+2. **Mai scrivere "alla cieca".** `saveLiveDatabaseToDrive` riceve sempre l'ID file noto e la versione attesa (`expectedDriveVersion`); altrimenti rifiuta (`REMOTE_UNVERIFIED`).
+3. **Mai sostituire un database pieno con uno vuoto** senza conferma esplicita (`EMPTY_OVERWRITE_BLOCKED`, conflitto aperto se il remoto è vuoto e il locale no).
+4. **Una copia locale vecchia non è una modifica.** Solo le azioni reali dell'utente prima del login (`guardEdit`) contano come modifiche; i dati inseriti prima del login non vengono mai uniti a un Drive già pieno, ma salvati come backup `pre-login-local`.
+5. **Applicare i dati di Drive annulla i salvataggi in coda** (`cancelPending` in `applyRemoteStateLocally`).
+6. **Sovrascrivere Drive con una versione più vecchia o più piccola** richiede di digitare `SOVRASCRIVI` in `SyncConflictModal`.
+
+### Test automatici (`npm run test:e2e`)
+La cartella `e2e/` contiene 11 test Playwright che avviano l'app vera con un **finto Google Drive in memoria** (`e2e/fake/fakeGoogle.ts`, sostituito solo nei test da `e2e/vite.e2e.config.ts`; non entra mai nella build di produzione). Ogni test riproduce una situazione reale (connessione lenta, caricamento fallito, sessione scaduta, secondo dispositivo con copia vecchia, conflitto, nuova associazione) e verifica che i soci su Drive restino tutti.
+
+GitHub Actions li esegue a ogni modifica (job `sync-e2e` in `.github/workflows/check.yml`).
+
+- **Se un test fallisce, la modifica può far perdere dati: correggi la modifica, non il test.**
+- **MAI eliminare, saltare (`test.skip`) o indebolire questi test.**
+- Se cambi solo un'etichetta dell'interfaccia usata dai test ("Connetti Google", "Configura ASD", "Anagrafica Soci", "Usa Versione Google Drive", "Mantieni Versione Locale", "Riprova a caricare", "Disconnetti", "Riconnetti Google Drive Ora", "Personalizza il Gestionale") o gli id `#drive-loading-overlay` / `#conflict-overwrite-warning` / l'etichetta accessibile "Conferma sovrascrittura", aggiorna di conseguenza `e2e/helpers.ts` o `e2e/sync-drive.spec.ts`.
+- Se cambi le firme delle funzioni Drive in `src/services/googleWorkspace.ts`, aggiorna anche `e2e/fake/fakeGoogle.ts`.

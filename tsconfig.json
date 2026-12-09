@@ -27,5 +27,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "exclude": ["dist"]
+  "exclude": ["dist", "e2e", "playwright.config.ts", "test-results", "playwright-report"]
 }
