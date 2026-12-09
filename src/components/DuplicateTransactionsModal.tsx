@@ -10,7 +10,6 @@ import {
   User,
   EyeOff,
   RotateCcw,
-  Sparkles,
   ShieldCheck,
 } from 'lucide-react';
 import { DuplicateTransactionGroup, DuplicateDetectionMode } from '../types';
@@ -25,8 +24,6 @@ interface DuplicateTransactionsModalProps {
   onIgnoreAllGroups?: (signatures: string[]) => void;
   ignoredCount: number;
   onResetIgnoredGroups: () => void;
-  onLoadSampleDuplicates?: () => void;
-  onRunManualFullScan?: () => void;
   duplicateDetectionMode?: DuplicateDetectionMode;
   onChangeDuplicateDetectionMode?: (mode: DuplicateDetectionMode) => void;
 }
@@ -40,8 +37,6 @@ export const DuplicateTransactionsModal: React.FC<DuplicateTransactionsModalProp
   onIgnoreAllGroups,
   ignoredCount,
   onResetIgnoredGroups,
-  onLoadSampleDuplicates,
-  onRunManualFullScan,
   duplicateDetectionMode = 'strict',
   onChangeDuplicateDetectionMode,
 }) => {
@@ -176,7 +171,7 @@ export const DuplicateTransactionsModal: React.FC<DuplicateTransactionsModalProp
               <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
                 Vengono segnalati i movimenti simili riferiti alla <strong>stessa persona</strong> e
                 dello <strong>stesso importo</strong> registrati entro{' '}
-                <strong>massimo 7 giorni (una settimana)</strong>. Selezionali tutti insieme o con i
+                <strong>massimo 10 giorni</strong>. Selezionali tutti insieme o con i
                 flag uno per uno per cancellarli subito.
               </p>
             </div>
@@ -220,7 +215,7 @@ export const DuplicateTransactionsModal: React.FC<DuplicateTransactionsModalProp
             </div>
             <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
               {[
-                { id: 'strict', label: 'Attivo (Entro 7 gg)' },
+                { id: 'strict', label: 'Attivo (Entro 10 gg)' },
                 { id: 'same_day', label: 'Solo Stesso Giorno (0 gg)' },
                 { id: 'off', label: 'Disattivato (Non avvisare)' },
               ].map((m) => (
@@ -357,41 +352,11 @@ export const DuplicateTransactionsModal: React.FC<DuplicateTransactionsModalProp
                 Nessun movimento duplicato rilevato!
               </h3>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Non ci sono movimenti con la stessa persona e lo stesso importo registrati entro 7
-                giorni di distanza. Il libro cassa è pulito e allineato.
+                Non ci sono movimenti con la stessa persona e lo stesso importo registrati entro 10
+                giorni di distanza dai movimenti appena aggiunti o importati. Il libro cassa è pulito e allineato.
               </p>
 
               <div className="pt-3 flex flex-wrap items-center justify-center gap-2">
-                {onRunManualFullScan && (
-                  <button
-                    id="btn-run-manual-full-duplicate-scan"
-                    type="button"
-                    onClick={() => {
-                      setFeedbackBanner(null);
-                      onRunManualFullScan();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-colors"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Controlla Ora Tutto lo Storico Movimenti</span>
-                  </button>
-                )}
-
-                {onLoadSampleDuplicates && (
-                  <button
-                    id="btn-load-sample-duplicates"
-                    type="button"
-                    onClick={() => {
-                      setFeedbackBanner(null);
-                      onLoadSampleDuplicates();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition-colors"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Simula 2 Coppie di Duplicati di Prova</span>
-                  </button>
-                )}
-
                 {ignoredCount > 0 && (
                   <button
                     type="button"
@@ -436,7 +401,7 @@ export const DuplicateTransactionsModal: React.FC<DuplicateTransactionsModalProp
                         ? 'Stesso giorno (0 gg)'
                         : `Entro ${group.daysSpan} ${
                             group.daysSpan === 1 ? 'giorno' : 'giorni'
-                          } (max 7 gg)`}
+                          } (max 10 gg)`}
                     </span>
                   </div>
 

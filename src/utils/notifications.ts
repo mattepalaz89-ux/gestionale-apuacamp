@@ -7,6 +7,7 @@ import {
   AssemblyMeeting,
   GrantItem,
   CashTransaction,
+  DuplicateTransactionGroup,
   NotificationItem,
   NotificationResolutionRecord,
   PreEventBriefing,
@@ -16,7 +17,6 @@ import {
   StaffMember,
   StaffThresholdsConfig,
 } from '../types';
-import { detectDuplicateTransactions } from './duplicates';
 import { formatEuro } from './finance';
 import { calculateStaffAnnualSummary } from './staff';
 import { parseIsoToLocalDate } from './dates';
@@ -200,22 +200,22 @@ export function generateSystemNotifications(
   duplicateDetectionMode: DuplicateDetectionMode = 'strict',
   staff: StaffMember[] = [],
   activeYear?: number,
-  staffThresholds?: Partial<StaffThresholdsConfig>
+  staffThresholds?: Partial<StaffThresholdsConfig>,
+  duplicateGroups: DuplicateTransactionGroup[] = []
 ): NotificationItem[] {
   const notifications: NotificationItem[] = [];
   const completedSet = new Set(completedDeadlineIds);
   const currentYear = activeYear || referenceDate.getFullYear();
 
-  // 0. DUPLICATE MOVEMENTS ALERT (Same person, same amount, within 7 days max)
-  const duplicateGroups = detectDuplicateTransactions(
-    transactions,
-    members,
-    staff,
-    7,
-    ignoredDuplicateSignatures,
-    duplicateDetectionMode
-  );
-  for (const grp of duplicateGroups) {
+  // 0. DUPLICATE MOVEMENTS ALERT
+  // FIX 9: the groups come from the automatic check on new/imported movements
+  // (detectDuplicatesForNewTransactions); the whole ledger is never re-scanned here.
+  const ignoredDuplicateSet = new Set(ignoredDuplicateSignatures);
+  const visibleDuplicateGroups =
+    duplicateDetectionMode === 'off'
+      ? []
+      : duplicateGroups.filter((grp) => !ignoredDuplicateSet.has(grp.signature));
+  for (const grp of visibleDuplicateGroups) {
     const datesStr = grp.allTransactions.map((t) => t.date).join(' vs ');
     notifications.push({
       id: `notif-dup-${grp.groupId}`,

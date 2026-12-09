@@ -7,8 +7,9 @@ import {
 } from '../types';
 import { parseAnyDate, diffDays } from './notifications';
 import { formatEuro } from './finance';
-import { newId } from './ids';
-import { currentYear } from './dates';
+
+/** FIX 9: two movements can be duplicates only if their dates are at most this many days apart. */
+export const DUPLICATE_WINDOW_DAYS = 10;
 
 const ASD_BOILERPLATE_STOPWORDS = new Set([
   'quota',
@@ -455,7 +456,7 @@ export function extractTransactionIdentity(
  * Checks whether two transactions represent a true potential duplicate:
  * - Same direction (both income or both expense)
  * - Exact same positive amount (within € 0.005)
- * - Within maxDaysWindow days of each other (default 7 days max)
+ * - Within maxDaysWindow days of each other (default DUPLICATE_WINDOW_DAYS = 10)
  * - Strictly referring to the EXACT SAME person (Nome + Cognome, >= 2 shared name tokens)
  */
 export function areTransactionsPotentialDuplicates(
@@ -463,7 +464,7 @@ export function areTransactionsPotentialDuplicates(
   txB: CashTransaction,
   members: Member[] = [],
   staff: StaffMember[] = [],
-  maxDaysWindow: number = 7
+  maxDaysWindow: number = DUPLICATE_WINDOW_DAYS
 ): { isDuplicate: boolean; daysApart: number; personName: string; reason: string } {
   if (txA.id === txB.id) {
     return { isDuplicate: false, daysApart: 0, personName: '', reason: '' };
@@ -569,14 +570,62 @@ export function areTransactionsPotentialDuplicates(
 }
 
 /**
+ * Builds a duplicate group from a cluster of similar transactions.
+ * The earliest movement is the "original", the others are the possible duplicates.
+ */
+function buildDuplicateGroup(
+  cluster: CashTransaction[],
+  detectedPerson: string,
+  detectedReason: string,
+  fallbackSpan: number
+): DuplicateTransactionGroup {
+  const sortedCluster = [...cluster].sort((a, b) => {
+    const dA = parseAnyDate(a.date)?.getTime() || 0;
+    const dB = parseAnyDate(b.date)?.getTime() || 0;
+    if (dA !== dB) return dA - dB;
+    return a.id.localeCompare(b.id);
+  });
+
+  const firstDate = parseAnyDate(sortedCluster[0].date);
+  const lastDate = parseAnyDate(sortedCluster[sortedCluster.length - 1].date);
+  const daysSpan =
+    firstDate && lastDate ? Math.abs(diffDays(lastDate, firstDate)) : fallbackSpan;
+
+  const sortedIds = sortedCluster.map((t) => t.id).sort();
+  const signature = `dup:${sortedIds.join('|')}`;
+
+  const firstTx = sortedCluster[0];
+  const isInc = (firstTx.income || 0) > 0;
+  const amount = isInc ? firstTx.income || 0 : firstTx.expense || 0;
+
+  return {
+    groupId: `dup-group-${sortedCluster[0].id}`,
+    signature,
+    personName: detectedPerson || firstTx.description,
+    matchReason:
+      detectedReason ||
+      `Stessa persona e stesso importo (${formatEuro(amount)}) entro ${daysSpan} giorni`,
+    amount,
+    direction: isInc ? 'income' : 'expense',
+    category: firstTx.category,
+    daysSpan,
+    originalTransaction: sortedCluster[0],
+    duplicateTransactions: sortedCluster.slice(1),
+    allTransactions: sortedCluster,
+  };
+}
+
+/**
  * Detects all groups of potential duplicate transactions across the ledger.
  * Groups movements that refer to the exact same person with the same amount within maxDaysWindow days.
+ * NOTE: compares every movement with every other one. The app does NOT use it at runtime
+ * (see detectDuplicatesForNewTransactions); kept for tests and analysis.
  */
 export function detectDuplicateTransactions(
   transactions: CashTransaction[],
   members: Member[] = [],
   staff: StaffMember[] = [],
-  maxDaysWindow: number = 7,
+  maxDaysWindow: number = DUPLICATE_WINDOW_DAYS,
   ignoredSignatures: string[] = [],
   mode: DuplicateDetectionMode = 'strict'
 ): DuplicateTransactionGroup[] {
@@ -628,127 +677,160 @@ export function detectDuplicateTransactions(
       for (const item of cluster) {
         visited.add(item.id);
       }
-
-      // Sort chronologically by date (earliest first as originalTransaction)
-      const sortedCluster = [...cluster].sort((a, b) => {
-        const dA = parseAnyDate(a.date)?.getTime() || 0;
-        const dB = parseAnyDate(b.date)?.getTime() || 0;
-        if (dA !== dB) return dA - dB;
-        return a.id.localeCompare(b.id);
-      });
-
-      const firstDate = parseAnyDate(sortedCluster[0].date);
-      const lastDate = parseAnyDate(sortedCluster[sortedCluster.length - 1].date);
-      const daysSpan =
-        firstDate && lastDate ? Math.abs(diffDays(lastDate, firstDate)) : maxSpan;
-
-      const sortedIds = sortedCluster.map((t) => t.id).sort();
-      const signature = `dup:${sortedIds.join('|')}`;
-
-      if (ignoredSet.has(signature)) {
-        continue;
+      const group = buildDuplicateGroup(cluster, detectedPerson, detectedReason, maxSpan);
+      if (!ignoredSet.has(group.signature)) {
+        groups.push(group);
       }
-
-      const firstTx = sortedCluster[0];
-      const isInc = (firstTx.income || 0) > 0;
-      const amount = isInc ? firstTx.income || 0 : firstTx.expense || 0;
-
-      groups.push({
-        groupId: `dup-group-${sortedCluster[0].id}`,
-        signature,
-        personName: detectedPerson || firstTx.description,
-        matchReason:
-          detectedReason ||
-          `Stessa persona e stesso importo (${formatEuro(amount)}) entro ${daysSpan} giorni`,
-        amount,
-        direction: isInc ? 'income' : 'expense',
-        category: firstTx.category,
-        daysSpan,
-        originalTransaction: sortedCluster[0],
-        duplicateTransactions: sortedCluster.slice(1),
-        allTransactions: sortedCluster,
-      });
     }
   }
 
   return groups;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Calendar day number (days since 1970-01-01) of a movement date, or null if unreadable. */
+function dayNumberOf(raw?: string): number | null {
+  const d = parseAnyDate(raw);
+  if (!d) return null;
+  return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
+}
+
 /**
- * Tests ONLY a specific subset of newly added or newly imported transactions (by ID)
- * against the full transaction list. Returns only duplicate groups that involve at least
- * one transaction from `newTransactionIds`.
+ * FIX 9 — The ONLY duplicate check used by the app.
+ * Runs automatically, once, for movements just added or imported (`newTransactionIds`).
+ * Each new movement is compared ONLY with the movements dated within ±maxDaysWindow days
+ * (default 10), never with the whole ledger. Movements without a readable date are compared
+ * only with movements carrying the identical date text.
+ * Returns one group per set of linked movements; every group contains at least one new movement.
  */
 export function detectDuplicatesForNewTransactions(
   newTransactionIds: string[],
   allTransactions: CashTransaction[],
   members: Member[] = [],
   staff: StaffMember[] = [],
-  maxDaysWindow: number = 7,
+  maxDaysWindow: number = DUPLICATE_WINDOW_DAYS,
   ignoredSignatures: string[] = [],
   mode: DuplicateDetectionMode = 'strict'
 ): DuplicateTransactionGroup[] {
   if (mode === 'off') return [];
   if (!newTransactionIds || newTransactionIds.length === 0) return [];
-  const targetIdSet = new Set(newTransactionIds);
-  const allGroups = detectDuplicateTransactions(
-    allTransactions,
-    members,
-    staff,
-    maxDaysWindow,
-    ignoredSignatures,
-    mode
-  );
-  return allGroups.filter((grp) =>
-    grp.allTransactions.some((t) => targetIdSet.has(t.id))
-  );
-}
+  if (!allTransactions || allTransactions.length < 2) return [];
 
-/**
- * Generates realistic sample duplicate transactions so the user can test and verify
- * the duplicate alert & popup deletion workflow on demand.
- */
-export function createSampleDuplicateTransactions(activeYear: number = currentYear()): CashTransaction[] {
-  return [
-    {
-      id: newId('tx-dup-demo-1a'),
-      date: `${activeYear}-03-10`,
-      category: 'Evento',
-      income: 130,
-      expense: null,
-      method: 'Bonifico',
-      description: 'Caparra Rifugio Del Freo Mario Rossi',
-      relatedMemberName: 'Mario Rossi',
-    },
-    {
-      id: newId('tx-dup-demo-1b'),
-      date: `${activeYear}-03-13`,
-      category: 'Evento',
-      income: 130,
-      expense: null,
-      method: 'Bonifico',
-      description: 'Quota iscrizione Rifugio Rossi Mario',
-      relatedMemberName: 'Mario Rossi',
-    },
-    {
-      id: newId('tx-dup-demo-2a'),
-      date: `${activeYear}-04-02`,
-      category: 'Tessere',
-      income: 15,
-      expense: null,
-      method: 'Contanti',
-      description: 'Quota Tessera Gold UsAcli Sofia Bianchi',
-      relatedMemberName: 'Sofia Bianchi',
-    },
-    {
-      id: newId('tx-dup-demo-2b'),
-      date: `${activeYear}-04-05`,
-      category: 'Tessere',
-      income: 15,
-      expense: null,
-      method: 'Bonifico',
-      description: 'Tesseramento Gold Sofia Bianchi',
-      relatedMemberName: 'Sofia Bianchi',
-    },
-  ];
+  const windowDays = mode === 'same_day' ? 0 : maxDaysWindow;
+  const ignoredSet = new Set(ignoredSignatures);
+
+  // Index: dated movements sorted by day, undated movements grouped by their raw date text.
+  const byId = new Map<string, CashTransaction>();
+  const dayById = new Map<string, number | null>();
+  const dated: { day: number; tx: CashTransaction }[] = [];
+  const undatedByText = new Map<string, CashTransaction[]>();
+  for (const t of allTransactions) {
+    byId.set(t.id, t);
+    const day = dayNumberOf(t.date);
+    dayById.set(t.id, day);
+    if (day === null) {
+      const key = (t.date || '').trim();
+      const list = undatedByText.get(key);
+      if (list) list.push(t);
+      else undatedByText.set(key, [t]);
+    } else {
+      dated.push({ day, tx: t });
+    }
+  }
+  dated.sort((a, b) => a.day - b.day);
+
+  const firstIndexFrom = (minDay: number): number => {
+    let lo = 0;
+    let hi = dated.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (dated[mid].day < minDay) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+
+  // Union-find: movements linked by a duplicate match end up in the same group.
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    let root = id;
+    while (parent.get(root) !== root) root = parent.get(root) as string;
+    let cur = id;
+    while (cur !== root) {
+      const next = parent.get(cur) as string;
+      parent.set(cur, root);
+      cur = next;
+    }
+    return root;
+  };
+  const link = (a: string, b: string) => {
+    if (!parent.has(a)) parent.set(a, a);
+    if (!parent.has(b)) parent.set(b, b);
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+  const matchInfo: { id: string; personName: string; reason: string; daysApart: number }[] = [];
+
+  for (const newTxId of new Set(newTransactionIds)) {
+    const newTx = byId.get(newTxId);
+    if (!newTx) continue;
+    const day = dayById.get(newTxId);
+
+    const candidates: CashTransaction[] = [];
+    if (day === null || day === undefined) {
+      candidates.push(...(undatedByText.get((newTx.date || '').trim()) || []));
+    } else {
+      for (let i = firstIndexFrom(day - windowDays); i < dated.length; i++) {
+        if (dated[i].day > day + windowDays) break;
+        candidates.push(dated[i].tx);
+      }
+    }
+
+    for (const candidate of candidates) {
+      if (candidate.id === newTxId) continue;
+      const check = areTransactionsPotentialDuplicates(newTx, candidate, members, staff, windowDays);
+      if (check.isDuplicate) {
+        link(newTxId, candidate.id);
+        matchInfo.push({
+          id: newTxId,
+          personName: check.personName,
+          reason: check.reason,
+          daysApart: check.daysApart,
+        });
+      }
+    }
+  }
+
+  const clusters = new Map<string, CashTransaction[]>();
+  for (const id of parent.keys()) {
+    const root = find(id);
+    const list = clusters.get(root);
+    const t = byId.get(id) as CashTransaction;
+    if (list) list.push(t);
+    else clusters.set(root, [t]);
+  }
+
+  const groups: DuplicateTransactionGroup[] = [];
+  for (const [root, cluster] of clusters) {
+    if (cluster.length < 2) continue;
+    const infos = matchInfo.filter((m) => find(m.id) === root);
+    const person = infos.find((m) => m.personName)?.personName || '';
+    const reason = infos.find((m) => m.reason)?.reason || '';
+    const maxSpan = infos.reduce((acc, m) => Math.max(acc, m.daysApart), 0);
+    const group = buildDuplicateGroup(cluster, person, reason, maxSpan);
+    if (!ignoredSet.has(group.signature)) {
+      groups.push(group);
+    }
+  }
+
+  groups.sort((a, b) => {
+    const dA = parseAnyDate(a.originalTransaction.date)?.getTime() || 0;
+    const dB = parseAnyDate(b.originalTransaction.date)?.getTime() || 0;
+    if (dA !== dB) return dA - dB;
+    return a.groupId.localeCompare(b.groupId);
+  });
+
+  return groups;
 }

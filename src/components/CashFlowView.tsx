@@ -81,7 +81,6 @@ interface CashFlowViewProps {
   initialFundCash: number;
   duplicateGroups?: DuplicateTransactionGroup[];
   onOpenDuplicatesModal?: () => void;
-  onLoadSampleDuplicates?: () => void;
   recurringExpenses?: RecurringExpensePlan[];
   onAddRecurringExpense?: (
     plan: Omit<RecurringExpensePlan, 'id'>,
@@ -128,7 +127,6 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   initialFundCash,
   duplicateGroups = [],
   onOpenDuplicatesModal,
-  onLoadSampleDuplicates,
   recurringExpenses = [],
   onAddRecurringExpense,
   onDeleteRecurringExpense,
@@ -776,7 +774,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
                     ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border-amber-300 shadow-2xs'
                     : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
                 }`}
-                title="Apri il popup di controllo ed eliminazione movimenti duplicati (stessa persona e stesso importo entro 7 giorni)"
+                title="Apri il popup di controllo ed eliminazione movimenti duplicati (stessa persona e stesso importo entro 10 giorni)"
               >
                 {duplicateGroups.length > 0 ? (
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
@@ -909,19 +907,6 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
                 </a>
               )}
 
-              {duplicateGroups.length === 0 && onLoadSampleDuplicates && (
-                <button
-                  id="btn-cashflow-simulate-duplicates"
-                  type="button"
-                  onClick={onLoadSampleDuplicates}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors"
-                  title="Carica 2 coppie di movimenti simili entro 7 giorni per testare l'alert e il popup di cancellazione duplicati"
-                >
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Simula Duplicati (Test)</span>
-                </button>
-              )}
-
               {onOpenReceiptsRegistry && (
                 <button
                   type="button"
@@ -987,12 +972,12 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
                   {totalExtraDuplicatesCount === 1 ? 'movimento doppio' : 'movimenti doppi'})
                 </span>
                 <span className="px-2 py-0.5 rounded-sm bg-rose-600 text-white font-mono text-[10px] uppercase">
-                  Entro 7 giorni max
+                  Entro 10 giorni max
                 </span>
               </div>
               <p className="text-xs text-amber-900 mt-0.5">
                 Sono presenti movimenti simili riferiti alla <strong>stessa persona</strong> e dello{' '}
-                <strong>stesso importo</strong> a distanza di massimo una settimana:{' '}
+                <strong>stesso importo</strong> a distanza di massimo 10 giorni:{' '}
                 <strong>
                   {duplicateGroups
                     .map((g) => `${g.personName} (${formatEuro(g.amount)})`)
@@ -1526,7 +1511,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
                               <span>
                                 {dupInfo.isSuggestedDuplicate
                                   ? 'Possibile Duplicato (Verifica)'
-                                  : 'Coppia Simile entro 7 gg'}
+                                  : 'Coppia Simile entro 10 gg'}
                               </span>
                             </button>
                           )}

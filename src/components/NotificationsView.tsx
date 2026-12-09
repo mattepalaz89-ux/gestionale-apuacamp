@@ -27,6 +27,7 @@ import {
   AssemblyMeeting,
   GrantItem,
   CashTransaction,
+  DuplicateTransactionGroup,
   StaffMember,
   NotificationCategory,
   NotificationResolutionRecord,
@@ -54,6 +55,7 @@ interface NotificationsViewProps {
   assemblies: AssemblyMeeting[];
   grants: GrantItem[];
   transactions?: CashTransaction[];
+  duplicateGroups?: DuplicateTransactionGroup[];
   staff?: StaffMember[];
   profile: AssociationProfile;
   onUpdateProfile: (profile: AssociationProfile) => void;
@@ -74,6 +76,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   assemblies,
   grants,
   transactions = [],
+  duplicateGroups = [],
   staff = [],
   profile,
   onUpdateProfile,
@@ -135,7 +138,8 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         profile.duplicateDetectionMode || 'strict',
         staff,
         profile.activeYear,
-        profile.staffThresholds
+        profile.staffThresholds,
+        duplicateGroups
       ),
     [
       members,
@@ -146,6 +150,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
       assemblies,
       grants,
       transactions,
+      duplicateGroups,
       ignoredDuplicateSignatures,
       profile.customDeadlines,
       profile.completedDeadlineIds,

@@ -85,7 +85,7 @@ export const PAGE_GUIDES: Record<NavTab, PageGuideContent> = {
       {
         title: '4. Alert Movimenti Duplicati (Entro 7 Giorni) & Giustificativi su Drive',
         description:
-          'Il gestionale rileva automaticamente eventuali movimenti doppi riferiti alla stessa persona e dello stesso importo entro 7 giorni, permettendoti di verificarli o eliminarli da un popup dedicato.',
+          'Il gestionale rileva automaticamente eventuali movimenti doppi riferiti alla stessa persona e dello stesso importo entro 10 giorni dai movimenti appena aggiunti o importati, permettendoti di verificarli o eliminarli da un popup dedicato.',
       },
     ],
     proTips: [

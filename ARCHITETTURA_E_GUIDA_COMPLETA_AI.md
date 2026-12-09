@@ -221,6 +221,11 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 - **Mai dati di un'associazione specifica** (saldi, prezzi, nome dell'ente, numeri di tessera). L'ente si ricava da `profile.affiliation` (`affiliationBodyName`, `membershipReceiptSubtitle`, `pendingCardNumberLabel` in `src/utils/affiliation.ts`). Il prezzo delle tessere viene da `profile.cardTypes[].defaultPrice` (`membershipCardPrice`, 0 se non impostato). I saldi dell'anno precedente si prendono da `archivedYears` dell'associazione.
 - **Mai valori inventati sui documenti.** Un campo mancante si lascia vuoto o con "-" (es. `{{numero_ricevuta}}`), e una data mancante non si sostituisce con una data finta.
 
+### 5.7 Controllo dei movimenti duplicati (`src/utils/duplicates.ts`)
+- **Solo automatico, solo sui movimenti nuovi.** Il controllo parte da solo quando si aggiunge un movimento o se ne importano in blocco (`targetDuplicateTxIds` in `App.tsx`), mai all'avvio, mai su richiesta. Non esistono e non vanno reintrodotti pulsanti di simulazione, movimenti finti di prova o una "scansione di tutto lo storico".
+- **Solo movimenti vicini.** L'app usa SOLO `detectDuplicatesForNewTransactions`: ogni movimento nuovo si confronta solo con i movimenti datati entro ±`DUPLICATE_WINDOW_DAYS` (10) giorni. `detectDuplicateTransactions` confronta tutti con tutti: non va chiamata dall'app (con migliaia di movimenti blocca il browser per minuti).
+- **Notifiche.** `generateSystemNotifications` riceve i gruppi già trovati (ultimo parametro `duplicateGroups`) e non cerca doppioni da sola. Il parametro `transactions` serve per le soglie dei collaboratori e va passato sempre completo.
+
 ---
 
 ## 6. Suite di Test Unitari e Verifica Build (`npm run check`)

@@ -119,7 +119,7 @@ import { calculateCashTotals, formatEuro } from './utils/finance';
 import { generateSystemNotifications } from './utils/notifications';
 import {
   detectDuplicatesForNewTransactions,
-  createSampleDuplicateTransactions,
+  DUPLICATE_WINDOW_DAYS,
 } from './utils/duplicates';
 import {
   generateScheduledOccurrencesForPlan,
@@ -1367,8 +1367,8 @@ export default function App() {
     }
   );
 
-  // Detect potential duplicate movements ONLY for newly imported or newly added transactions (targetDuplicateTxIds)
-  // Does NOT run automatically on app startup or login!
+  // FIX 9: automatic duplicate check ONLY for newly imported or newly added transactions (targetDuplicateTxIds),
+  // each compared only with movements within ±DUPLICATE_WINDOW_DAYS days. Never runs on startup, never on the whole ledger.
   const duplicateGroups = useMemo(
     () =>
       detectDuplicatesForNewTransactions(
@@ -1376,7 +1376,7 @@ export default function App() {
         appState.transactions,
         appState.members,
         appState.staff,
-        7,
+        DUPLICATE_WINDOW_DAYS,
         ignoredDuplicateSignatures,
         duplicateDetectionMode
       ),
@@ -1418,7 +1418,7 @@ export default function App() {
         appState.assemblies,
         new Date(notifMinuteTick * 60_000),
         appState.grants,
-        targetDuplicateTxIds.length > 0 ? appState.transactions : [],
+        appState.transactions,
         ignoredDuplicateSignatures,
         appState.profile.notificationResolutions,
         appState.profile.customDeadlines || [],
@@ -1426,7 +1426,8 @@ export default function App() {
         duplicateDetectionMode,
         appState.staff,
         appState.profile.activeYear,
-        appState.profile.staffThresholds
+        appState.profile.staffThresholds,
+        duplicateGroups
       ),
     [
       appState.members,
@@ -1437,8 +1438,8 @@ export default function App() {
       appState.assemblies,
       notifMinuteTick,
       appState.grants,
-      targetDuplicateTxIds.length,
       appState.transactions,
+      duplicateGroups,
       ignoredDuplicateSignatures,
       appState.profile.notificationResolutions,
       appState.profile.customDeadlines,
@@ -1698,7 +1699,7 @@ export default function App() {
       current.transactions,
       current.members,
       current.staff,
-      7,
+      DUPLICATE_WINDOW_DAYS,
       current.profile.ignoredDuplicateSignatures || [],
       current.profile.duplicateDetectionMode || 'strict'
     );
@@ -1729,24 +1730,6 @@ export default function App() {
     applyAction(`Eliminazione ${ids.length} movimenti`, (prev) =>
       deleteTransactionsFromState(prev, ids)
     );
-  };
-
-  const handleLoadSampleDuplicates = () => {
-    const sampleTxs = createSampleDuplicateTransactions(appStateRef.current.profile.activeYear);
-    setTargetDuplicateTxIds(sampleTxs.map((t) => t.id));
-    applyAction('Simulazione duplicati', (prev) => ({
-      ...prev,
-      profile: {
-        ...prev.profile,
-        ignoredDuplicateSignatures: [],
-        duplicateDetectionMode: 'strict',
-      },
-      transactions: [...sampleTxs, ...prev.transactions],
-    }));
-  };
-
-  const handleRunManualFullDuplicateScan = () => {
-    setTargetDuplicateTxIds(appState.transactions.map((t) => t.id));
   };
 
   const handleImportTransactions = (
@@ -1780,7 +1763,7 @@ export default function App() {
         current.transactions,
         current.members,
         current.staff,
-        7,
+        DUPLICATE_WINDOW_DAYS,
         current.profile.ignoredDuplicateSignatures || [],
         current.profile.duplicateDetectionMode || 'strict'
       );
@@ -2577,7 +2560,7 @@ export default function App() {
                     {totalExtraDuplicatesCount}{' '}
                     {totalExtraDuplicatesCount === 1 ? 'movimento doppio' : 'movimenti doppi'}):
                   </span>{' '}
-                  Rilevati movimenti simili per la stessa persona e stesso importo entro 7 giorni (
+                  Rilevati movimenti simili per la stessa persona e stesso importo entro {DUPLICATE_WINDOW_DAYS} giorni (
                   {duplicateGroups
                     .slice(0, 3)
                     .map((g) => `${g.personName} ${formatEuro(g.amount)}`)
@@ -2644,7 +2627,6 @@ export default function App() {
               initialFundCash={appState.initialFundCash}
               duplicateGroups={duplicateGroups}
               onOpenDuplicatesModal={() => setIsDuplicatesModalOpen(true)}
-              onLoadSampleDuplicates={handleLoadSampleDuplicates}
               recurringExpenses={appState.recurringExpenses}
               onAddRecurringExpense={handleAddRecurringExpense}
               onDeleteRecurringExpense={handleDeleteRecurringExpense}
@@ -2800,6 +2782,7 @@ export default function App() {
               assemblies={appState.assemblies}
               grants={appState.grants}
               transactions={appState.transactions}
+              duplicateGroups={duplicateGroups}
               staff={appState.staff}
               profile={appState.profile}
               onUpdateProfile={handleUpdateProfile}
@@ -3154,10 +3137,8 @@ export default function App() {
             ...appState.profile,
             ignoredDuplicateSignatures: [],
           });
-          setTargetDuplicateTxIds(appState.transactions.map((t) => t.id));
+          // FIX 9: no re-scan of the whole ledger; the check stays limited to this session's new movements.
         }}
-        onLoadSampleDuplicates={handleLoadSampleDuplicates}
-        onRunManualFullScan={handleRunManualFullDuplicateScan}
         duplicateDetectionMode={duplicateDetectionMode}
         onChangeDuplicateDetectionMode={(mode) =>
           handleUpdateProfile({

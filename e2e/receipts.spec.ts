@@ -28,7 +28,7 @@ test.describe('Ricevute', () => {
     // Ristampa della stessa ricevuta (eventuale avviso di duplicato confermato)
     const secondDownload = page.waitForEvent('download');
     await receiptDownloadButton(page).click();
-    const confirmDuplicate = page.getByRole('button', { name: /Scarica comunque|Procedi|Conferma/ });
+    const confirmDuplicate = page.getByRole('button', { name: /Conferma ed Emetti comunque|Scarica comunque/ });
     if (await confirmDuplicate.first().isVisible({ timeout: 1000 }).catch(() => false)) await confirmDuplicate.first().click();
     await secondDownload;
     await expect.poll(async () => (await driveUploads(page)).length, { timeout: 15_000 }).toBe(2);

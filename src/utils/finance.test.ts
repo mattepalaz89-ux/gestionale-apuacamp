@@ -614,6 +614,8 @@ describe('Duplicate Movements Detection (Same Person & Same Amount within 7 Days
   });
 
   it('emits urgent duplicate alerts in generateSystemNotifications and respects ignored signatures', () => {
+    // FIX 9: notifications receive the groups already found by the duplicate check
+    const groups = detectDuplicateTransactions(sampleTxs, [], [], 7);
     const notifs = generateSystemNotifications(
       [],
       [],
@@ -623,14 +625,22 @@ describe('Duplicate Movements Detection (Same Person & Same Amount within 7 Days
       [],
       new Date('2027-03-15'),
       [],
-      sampleTxs
+      [],
+      [],
+      undefined,
+      [],
+      [],
+      'strict',
+      [],
+      undefined,
+      undefined,
+      groups
     );
     const dupNotifs = notifs.filter((n) => n.category === 'duplicati');
     assert.equal(dupNotifs.length, 1);
     assert.equal(dupNotifs[0].targetType, 'duplicate_group');
 
     // When signature is ignored, no duplicate alert is emitted
-    const groups = detectDuplicateTransactions(sampleTxs, [], [], 7);
     const notifsAfterIgnore = generateSystemNotifications(
       [],
       [],
@@ -640,8 +650,16 @@ describe('Duplicate Movements Detection (Same Person & Same Amount within 7 Days
       [],
       new Date('2027-03-15'),
       [],
-      sampleTxs,
-      [groups[0].signature]
+      [],
+      [groups[0].signature],
+      undefined,
+      [],
+      [],
+      'strict',
+      [],
+      undefined,
+      undefined,
+      groups
     );
     assert.equal(
       notifsAfterIgnore.filter((n) => n.category === 'duplicati').length,
