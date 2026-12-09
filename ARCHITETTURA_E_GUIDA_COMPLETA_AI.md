@@ -228,14 +228,23 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 - **Solo movimenti vicini.** L'app usa SOLO `detectDuplicatesForNewTransactions`: ogni movimento nuovo si confronta solo con i movimenti datati entro ±`DUPLICATE_WINDOW_DAYS` (10) giorni. `detectDuplicateTransactions` confronta tutti con tutti: non va chiamata dall'app (con migliaia di movimenti blocca il browser per minuti).
 - **Notifiche.** `generateSystemNotifications` riceve i gruppi già trovati (ultimo parametro `duplicateGroups`) e non cerca doppioni da sola. Il parametro `transactions` serve per le soglie dei collaboratori e va passato sempre completo.
 
+### 5.8 Nuovo stile dell'interfaccia (redesign)
+Il redesign avanza una pagina alla volta. Le basi comuni sono:
+- **Colori, raggi e movimento**: solo in `src/theme/tokens.css` (variabili `--app-*` esposte a Tailwind con `@theme inline`). Classi semantiche: `bg-canvas`, `bg-surface`, `bg-surface-muted`, `border-border` (solo separatori), `border-border-strong` (bordi di campi e controlli), `text-foreground`, `text-muted-foreground`, `bg-primary`/`hover:bg-primary-hover`/`text-on-primary`, `bg-primary-soft`, `bg-primary-soft-strong`, `text-success`/`bg-success-soft`, `text-warning`/`bg-warning-soft`, `text-danger`/`bg-danger-soft`, `text-info`/`bg-info-soft`, `outline-focus`, `rounded-control` (8 px), `rounded-card` (12 px). In `@theme` si aggiungono solo nomi nuovi: mai ridefinire nomi di Tailwind (`--font-sans`, `--font-mono`, `--color-red-500`, `--radius-lg`...), cambierebbero tutte le pagine non ancora convertite.
+- **Icone**: solo Lucide e solo tramite `Icon` (`src/ui/Icon.tsx`): `<Icon icon={Check} />`, dimensioni `sm` 16 px e `md` 20 px, tratto 1.75. Senza `label` è decorativa; un'icona senza testo accanto deve avere `label`. Classi di tono sempre scritte per intero in una mappa (Tailwind non vede `text-${tone}`).
+- **Testi**: in `src/i18n/it.ts`, letti con `t('area.chiave')` e `tPlural(...)` da `src/i18n/index.ts`. Importi con `formatCurrency`, date con `formatDate`. `formatEuro` di `finance.ts` resta per i documenti.
+- **File convertiti**: elencati in `src/ui/convertedFiles.ts`. In questi file solo classi semantiche, `Icon` e testi da `t()`: il test `src/ui/styleGuard.test.ts` blocca colori della tavolozza (`bg-emerald-700`), colori `#hex`, misure tra parentesi quadre (`text-[11px]`), simboli usati come icone (✕ ✓ → ▾...), `font-bold`/`font-extrabold`, spaziature fuori scala (ammesse solo 0, 1, 2, 3, 4, 6, 8, 12, 16) e icone Lucide usate come tag (`<Check />`).
+- Quando una pagina viene convertita, aggiungi i suoi file a `CONVERTED_FILES`. **Non togliere mai un file dall'elenco**: se il test segnala una violazione, correggi il file.
+- Le pagine **non ancora convertite** restano come sono: non applicare loro le regole sopra a pezzi.
+
 ---
 
 ## 6. Suite di Test Unitari e Verifica Build (`npm run check`)
 
-Tutta la logica pura è verificata da **63 test unitari** distribuiti in 7 file di test ed eseguibili con:
+Tutta la logica pura è verificata da test unitari (`*.test.ts` e `*.test.tsx` dentro `src/`), eseguibili con:
 
 ```bash
-npm test          # Esegue tsx --test src/utils/*.test.ts (63 test in 7 suite)
+npm test          # Esegue tsx --test "src/**/*.test.ts" "src/**/*.test.tsx" (tutti i test unitari in src/)
 npm run typecheck # Esegue tsc --noEmit (TypeScript strict mode, noUnusedLocals, noUnusedParameters)
 npm run build     # Esegue vite build con code-splitting multi-chunk
 npm run check     # Esegue in sequenza typecheck + test + build (usato anche dalla CI GitHub Actions)

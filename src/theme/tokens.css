@@ -1,0 +1,71 @@
+/*
+ * Token del nuovo aspetto (redesign). Unica fonte di colori, raggi e regole di movimento.
+ * - Le pagine convertite usano SOLO le classi semantiche generate da @theme
+ *   (bg-primary, text-muted-foreground, border-border-strong, rounded-card, ...).
+ * - Il tema scuro (tappa 3) ridefinirà solo le variabili --app-* qui sotto.
+ * - In @theme si dichiarano solo nomi nuovi: un nome che coincide con uno
+ *   predefinito di Tailwind (es. --font-sans, --color-red-500) cambierebbe le pagine
+ *   non ancora convertite. Il test src/theme/tokens.test.ts lo controlla.
+ */
+
+:root {
+  --app-canvas: #f8fafc;
+  --app-surface: #ffffff;
+  --app-surface-muted: #f1f5f9;
+  --app-border: #e2e8f0; /* solo separatori decorativi */
+  --app-border-strong: #64748b; /* bordi di campi e controlli */
+  --app-foreground: #0f172a;
+  --app-muted-foreground: #475569;
+  --app-primary: #047857;
+  --app-primary-hover: #065f46;
+  --app-primary-soft: #ecfdf5;
+  --app-primary-soft-strong: #d1fae5;
+  --app-on-primary: #ffffff;
+  --app-success: #047857;
+  --app-success-soft: #ecfdf5;
+  --app-warning: #b45309;
+  --app-warning-soft: #fffbeb;
+  --app-danger: #b91c1c;
+  --app-danger-soft: #fef2f2;
+  --app-info: #1d4ed8;
+  --app-info-soft: #eff6ff;
+  --app-focus: #047857;
+}
+
+@theme inline {
+  --color-canvas: var(--app-canvas);
+  --color-surface: var(--app-surface);
+  --color-surface-muted: var(--app-surface-muted);
+  --color-border: var(--app-border);
+  --color-border-strong: var(--app-border-strong);
+  --color-foreground: var(--app-foreground);
+  --color-muted-foreground: var(--app-muted-foreground);
+  --color-primary: var(--app-primary);
+  --color-primary-hover: var(--app-primary-hover);
+  --color-primary-soft: var(--app-primary-soft);
+  --color-primary-soft-strong: var(--app-primary-soft-strong);
+  --color-on-primary: var(--app-on-primary);
+  --color-success: var(--app-success);
+  --color-success-soft: var(--app-success-soft);
+  --color-warning: var(--app-warning);
+  --color-warning-soft: var(--app-warning-soft);
+  --color-danger: var(--app-danger);
+  --color-danger-soft: var(--app-danger-soft);
+  --color-info: var(--app-info);
+  --color-info-soft: var(--app-info-soft);
+  --color-focus: var(--app-focus);
+  --radius-control: 8px;
+  --radius-card: 12px;
+}
+
+/* "Riduci movimento" del sistema: niente transizioni né animazioni. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
