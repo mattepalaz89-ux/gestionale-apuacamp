@@ -8,6 +8,9 @@ import { SidePanel } from '../../src/ui/SidePanel';
 import { ConfirmDialog } from '../../src/ui/ConfirmDialog';
 import { MoreMenu } from '../../src/ui/MoreMenu';
 import { ToastProvider, useToast } from '../../src/ui/Toast';
+import { FunctionSearch } from '../../src/navigation/FunctionSearch';
+import { PageHeader } from '../../src/navigation/PageHeader';
+import { GuidePanel } from '../../src/navigation/GuidePanel';
 
 function ToastDemo() {
   const toast = useToast();
@@ -29,6 +32,39 @@ function ToastDemo() {
         </Button>
       </div>
       <p>annullati: {undone}</p>
+    </section>
+  );
+}
+
+function SearchDemo() {
+  const [picked, setPicked] = useState('nessuna');
+  return (
+    <section data-testid="search" className="flex flex-col gap-2">
+      <FunctionSearch
+        shortcut
+        onSelect={(r) => setPicked(r.actionId ? `${r.sectionId}/${r.actionId}` : r.sectionId)}
+        onOpenSettings={() => setPicked('impostazioni')}
+      />
+      <p>scelta: {picked}</p>
+    </section>
+  );
+}
+
+function HeaderDemo() {
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [manual, setManual] = useState(0);
+  return (
+    <section data-testid="header" className="flex flex-col gap-2">
+      <PageHeader sectionId="cassa" onOpenGuide={() => setGuideOpen(true)}>
+        <Button variant="secondary">Anno 2026</Button>
+      </PageHeader>
+      <GuidePanel
+        open={guideOpen}
+        view="cashflow"
+        onClose={() => setGuideOpen(false)}
+        onOpenFullManual={() => setManual((n) => n + 1)}
+      />
+      <p>manuale: {manual}</p>
     </section>
   );
 }
@@ -95,6 +131,10 @@ function Gallery() {
       </section>
 
       <ToastDemo />
+
+      <SearchDemo />
+
+      <HeaderDemo />
     </main>
   );
 }

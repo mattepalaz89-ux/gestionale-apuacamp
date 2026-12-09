@@ -18,4 +18,11 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/ui/ConfirmDialog.tsx',
   'src/ui/MoreMenu.tsx',
   'src/ui/Toast.tsx',
+  'src/navigation/sections.ts',
+  'src/navigation/search.ts',
+  'src/navigation/SectionNav.tsx',
+  'src/navigation/BottomBar.tsx',
+  'src/navigation/FunctionSearch.tsx',
+  'src/navigation/PageHeader.tsx',
+  'src/navigation/GuidePanel.tsx',
 ];

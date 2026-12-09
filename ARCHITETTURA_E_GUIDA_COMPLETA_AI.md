@@ -241,8 +241,15 @@ Il redesign avanza una pagina alla volta. Le basi comuni sono:
   - `EmptyState`, `ErrorState` (con "Riprova"), `Skeleton` (caricamento);
   - `SidePanel` (pannello a destra), `ConfirmDialog` (il focus parte da "Annulla"), `MoreMenu` (menu "Altro" con tastiera): usano il `<dialog>` nativo tramite `useModalDialog`;
   - `ToastProvider` / `useToast().show({ message, undo })`: un messaggio alla volta, circa 5 secondi (`TOAST_DEFAULT_MS`), "Annulla" agisce solo sul messaggio visibile.
-- **Galleria di prova**: `e2e/gallery/` monta i componenti per i test nel browser (`e2e/ui-components.spec.ts`). Esiste solo nei test: non va importata dall'app e non entra nel sito pubblicato.
+- **Galleria di prova**: `e2e/gallery/` monta i componenti per i test nel browser (`e2e/ui-components.spec.ts`, `e2e/navigation-components.spec.ts`). Esiste solo nei test: non va importata dall'app e non entra nel sito pubblicato.
 - Le pagine **non ancora convertite** restano come sono: non applicare loro le regole sopra a pezzi.
+
+### 5.9 Navigazione (redesign)
+- **Unica fonte**: `src/navigation/sections.ts`. Contiene categorie (`CATEGORIES`), sezioni (`SECTIONS`: id, categoria, titolo, icona Lucide, parole chiave, vista e parte di pagina, numero da mostrare, azioni), la barra in basso del telefono (`BOTTOM_BAR`: Oggi · Eventi · + Incasso · Andamento · Menu) e la corrispondenza con le vecchie schede (`sectionForLegacyTab`).
+- **Per aggiungere una pagina** si aggiunge una voce in `SECTIONS`: titolo in `src/i18n/it.ts` (`nav.sections.*`, azioni in `nav.actions.*`), icona, parole chiave per la ricerca, azioni. Menu, ricerca, barra in basso e intestazione la leggono da lì. **Mai** voci di menu o risultati di ricerca scritti a mano.
+- **Ricerca delle funzioni** (`src/navigation/search.ts`, `searchFunctions`): cerca pagine e azioni per titolo e parole chiave, senza distinguere maiuscole e accenti, al massimo 8 risultati. Non cerca dati. Solo confronti di testo, mai espressioni regolari costruite da ciò che scrive l'utente.
+- **Componenti** (`src/navigation/`): `SectionNav` (menu per categorie, voce attiva con `aria-current="page"`), `BottomBar` (telefono, `no-print`), `FunctionSearch` (casella "Cerca una funzione", schema combobox, Ctrl+K / Cmd+K), `PageHeader` (icona, titolo `h1`, pulsante "?" "Guida della pagina"), `GuidePanel` (guida della pagina in un `SidePanel`, con "Guida completa").
+- Il messaggio "Nessuna funzione trovata" usa una zona `aria-live` **senza** `role="status"`: `role="status"` resta solo dei messaggi `Toast`.
 
 ---
 

@@ -1,0 +1,427 @@
+/**
+ * Elenco centrale delle sezioni (redesign, spec §6.2): UNICA fonte per barra laterale,
+ * menu del telefono, barra in basso, ricerca delle funzioni e titolo della pagina.
+ * Per aggiungere una funzione si aggiunge una voce qui (titolo in src/i18n/it.ts),
+ * mai una voce di menu scritta a mano.
+ */
+import {
+  Archive,
+  Award,
+  Building2,
+  CalendarClock,
+  CalendarDays,
+  FileSpreadsheet,
+  FileText,
+  HardDrive,
+  IdCard,
+  Landmark,
+  ListTodo,
+  Receipt,
+  ShoppingBag,
+  TrendingUp,
+  TriangleAlert,
+  UserCheck,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
+import type { MessageKey } from '../i18n';
+
+/** Le pagine di oggi (prima del redesign). */
+export type NavTab =
+  | 'dashboard'
+  | 'cashflow'
+  | 'members'
+  | 'cards'
+  | 'events'
+  | 'gadgets'
+  | 'grants'
+  | 'staff'
+  | 'governance'
+  | 'receipts_config'
+  | 'notifications'
+  | 'backup';
+
+/** Vista da mostrare: una pagina di oggi o la pagina Scadenze. */
+export type ViewId = NavTab | 'deadlines';
+
+/** Parte di una pagina "contenitore" di oggi (Archivio, Modelli ricevute). */
+export type ViewPart = 'registry' | 'receipt-settings' | 'association' | 'drive' | 'year' | 'import-export' | 'reset';
+
+export type CategoryId = 'oggi' | 'andamento' | 'persone' | 'attivita' | 'soldi' | 'associazione' | 'impostazioni';
+
+export type SectionId =
+  | 'oggi'
+  | 'andamento'
+  | 'soci'
+  | 'tessere'
+  | 'staff'
+  | 'eventi'
+  | 'gadget'
+  | 'cassa'
+  | 'ricevute'
+  | 'scadenze'
+  | 'assemblee'
+  | 'bandi'
+  | 'dati-associazione'
+  | 'ricevute-email'
+  | 'drive-backup'
+  | 'anno-archivio'
+  | 'importa-esporta'
+  | 'azzera';
+
+/** Da dove viene il numero mostrato accanto alla voce. */
+export type BadgeSource = 'notifications' | 'members' | 'activeCards' | 'gadgetOrders' | 'grants';
+
+/** Comandi che l'app sa aprire direttamente quando si sceglie un'azione dalla ricerca. */
+export type AppIntent = 'new-transaction' | 'open-year-picker';
+
+export interface SectionAction {
+  id: string;
+  titleKey: MessageKey;
+  keywords: readonly string[];
+  intent?: AppIntent;
+}
+
+export interface Section {
+  id: SectionId;
+  category: CategoryId;
+  titleKey: MessageKey;
+  icon: LucideIcon;
+  keywords: readonly string[];
+  view: ViewId;
+  part?: ViewPart;
+  badge?: BadgeSource;
+  actions: readonly SectionAction[];
+}
+
+export interface Category {
+  id: CategoryId;
+  /** Oggi e Andamento non hanno un'etichetta di categoria. */
+  titleKey?: MessageKey;
+}
+
+export const CATEGORIES: readonly Category[] = [
+  { id: 'oggi' },
+  { id: 'andamento' },
+  { id: 'persone', titleKey: 'nav.categories.persone' },
+  { id: 'attivita', titleKey: 'nav.categories.attivita' },
+  { id: 'soldi', titleKey: 'nav.categories.soldi' },
+  { id: 'associazione', titleKey: 'nav.categories.associazione' },
+  { id: 'impostazioni', titleKey: 'nav.categories.impostazioni' },
+];
+
+export const SECTIONS: readonly Section[] = [
+  {
+    id: 'oggi',
+    category: 'oggi',
+    titleKey: 'nav.sections.oggi',
+    icon: ListTodo,
+    keywords: ['notifiche', 'avvisi', 'da fare', 'promemoria'],
+    view: 'notifications',
+    badge: 'notifications',
+    actions: [],
+  },
+  {
+    id: 'andamento',
+    category: 'andamento',
+    titleKey: 'nav.sections.andamento',
+    icon: TrendingUp,
+    keywords: ['cruscotto', 'dashboard', 'saldo', 'report', 'statistiche', 'bilancio'],
+    view: 'dashboard',
+    actions: [],
+  },
+  {
+    id: 'soci',
+    category: 'persone',
+    titleKey: 'nav.sections.soci',
+    icon: Users,
+    keywords: ['anagrafica', 'iscritti', 'minori', 'adulti', 'buoni spesa'],
+    view: 'members',
+    badge: 'members',
+    actions: [
+      { id: 'nuovo-socio', titleKey: 'nav.actions.soci.nuovo-socio', keywords: ['iscrivi', 'nuovo socio', 'anagrafica'] },
+      { id: 'modulo-google', titleKey: 'nav.actions.soci.modulo-google', keywords: ['modulo', 'form', 'iscrizione online'] },
+    ],
+  },
+  {
+    id: 'tessere',
+    category: 'persone',
+    titleKey: 'nav.sections.tessere',
+    icon: IdCard,
+    keywords: ['tesseramento', 'coperture', 'assicurazione'],
+    view: 'cards',
+    badge: 'activeCards',
+    actions: [
+      { id: 'rinnova', titleKey: 'nav.actions.tessere.rinnova', keywords: ['rinnovo', 'tessera 365', 'scadute'] },
+      { id: 'tessera-digitale', titleKey: 'nav.actions.tessere.tessera-digitale', keywords: ['wallet', 'tesserino'] },
+    ],
+  },
+  {
+    id: 'staff',
+    category: 'persone',
+    titleKey: 'nav.sections.staff',
+    icon: UserCheck,
+    keywords: ['collaboratori', 'istruttori', 'compensi', 'rimborsi'],
+    view: 'staff',
+    actions: [
+      { id: 'compenso', titleKey: 'nav.actions.staff.compenso', keywords: ['compenso', 'rimborso', 'liquidazione', 'quietanza'] },
+      {
+        id: 'nuovo-collaboratore',
+        titleKey: 'nav.actions.staff.nuovo-collaboratore',
+        keywords: ['istruttore', 'allenatore', 'volontario'],
+      },
+      { id: 'soglie', titleKey: 'nav.actions.staff.soglie', keywords: ['inps', 'irpef', '5000', '15000'] },
+    ],
+  },
+  {
+    id: 'eventi',
+    category: 'attivita',
+    titleKey: 'nav.sections.eventi',
+    icon: CalendarDays,
+    keywords: ['attività', 'uscite', 'campi', 'iscrizioni', 'briefing'],
+    view: 'events',
+    actions: [
+      { id: 'nuovo-evento', titleKey: 'nav.actions.eventi.nuovo-evento', keywords: ['uscita', 'campo', 'gita', 'attività'] },
+      {
+        id: 'iscrizioni',
+        titleKey: 'nav.actions.eventi.iscrizioni',
+        keywords: ['iscritto', 'prenotazione', 'allergie', 'intolleranze'],
+      },
+    ],
+  },
+  {
+    id: 'gadget',
+    category: 'attivita',
+    titleKey: 'nav.sections.gadget',
+    icon: ShoppingBag,
+    keywords: ['magliette', 'ordini', 'giacenze', 'consegne'],
+    view: 'gadgets',
+    badge: 'gadgetOrders',
+    actions: [
+      { id: 'nuovo-ordine', titleKey: 'nav.actions.gadget.nuovo-ordine', keywords: ['maglietta', 'felpa', 'prenotazione'] },
+    ],
+  },
+  {
+    id: 'cassa',
+    category: 'soldi',
+    titleKey: 'nav.sections.cassa',
+    icon: Wallet,
+    keywords: ['movimenti', 'entrate', 'uscite', 'prima nota', 'saldo', 'conti'],
+    view: 'cashflow',
+    actions: [
+      {
+        id: 'registra-incasso',
+        titleKey: 'nav.actions.cassa.registra-incasso',
+        keywords: ['incasso', 'entrata', 'pagamento ricevuto'],
+        intent: 'new-transaction',
+      },
+      {
+        id: 'registra-spesa',
+        titleKey: 'nav.actions.cassa.registra-spesa',
+        keywords: ['spesa', 'uscita', 'pagamento'],
+        intent: 'new-transaction',
+      },
+      { id: 'duplicati', titleKey: 'nav.actions.cassa.duplicati', keywords: ['doppioni', 'duplicati'] },
+    ],
+  },
+  {
+    id: 'ricevute',
+    category: 'soldi',
+    titleKey: 'nav.sections.ricevute',
+    icon: Receipt,
+    keywords: ['registro', 'ricevute emesse', '730'],
+    view: 'receipts_config',
+    part: 'registry',
+    actions: [
+      { id: 'registro', titleKey: 'nav.actions.ricevute.registro', keywords: ['ricevute emesse', '730', 'detrazione'] },
+      { id: 'annulla', titleKey: 'nav.actions.ricevute.annulla', keywords: ['annullare', 'storno'] },
+      { id: 'esporta-registro', titleKey: 'nav.actions.ricevute.esporta-registro', keywords: ['excel', 'xlsx'] },
+    ],
+  },
+  {
+    id: 'scadenze',
+    category: 'associazione',
+    titleKey: 'nav.sections.scadenze',
+    icon: CalendarClock,
+    keywords: ['calendario', 'termini', 'fisco', 'affiliazione'],
+    view: 'deadlines',
+    actions: [
+      { id: 'nuova-scadenza', titleKey: 'nav.actions.scadenze.nuova-scadenza', keywords: ['promemoria', 'termine'] },
+    ],
+  },
+  {
+    id: 'assemblee',
+    category: 'associazione',
+    titleKey: 'nav.sections.assemblee',
+    icon: Landmark,
+    keywords: ['governance', 'verbali', 'cariche', 'direttivo'],
+    view: 'governance',
+    actions: [
+      { id: 'assemblea', titleKey: 'nav.actions.assemblee.assemblea', keywords: ['verbale', 'convocazione', 'rendiconto'] },
+      { id: 'carica', titleKey: 'nav.actions.assemblee.carica', keywords: ['direttivo', 'presidente', 'consigliere'] },
+    ],
+  },
+  {
+    id: 'bandi',
+    category: 'associazione',
+    titleKey: 'nav.sections.bandi',
+    icon: Award,
+    keywords: ['contributi', 'progetti', 'finanziamenti'],
+    view: 'grants',
+    badge: 'grants',
+    actions: [
+      { id: 'nuovo-bando', titleKey: 'nav.actions.bandi.nuovo-bando', keywords: ['contributo', 'finanziamento', 'progetto'] },
+    ],
+  },
+  {
+    id: 'dati-associazione',
+    category: 'impostazioni',
+    titleKey: 'nav.sections.dati-associazione',
+    icon: Building2,
+    keywords: ['profilo', 'ente', 'affiliazione', 'codice fiscale', 'configurazione'],
+    view: 'backup',
+    part: 'association',
+    actions: [
+      {
+        id: 'procedura-guidata',
+        titleKey: 'nav.actions.dati-associazione.procedura-guidata',
+        keywords: ['configura', 'wizard', 'impostazioni iniziali'],
+      },
+      {
+        id: 'dati',
+        titleKey: 'nav.actions.dati-associazione.dati',
+        keywords: ['nome', 'codice fiscale', 'sede', 'ente', 'affiliazione'],
+      },
+    ],
+  },
+  {
+    id: 'ricevute-email',
+    category: 'impostazioni',
+    titleKey: 'nav.sections.ricevute-email',
+    icon: FileText,
+    keywords: ['modelli pdf', 'timbro', 'firma', 'email'],
+    view: 'receipts_config',
+    part: 'receipt-settings',
+    actions: [
+      { id: 'timbro-firma', titleKey: 'nav.actions.ricevute-email.timbro-firma', keywords: ['timbro', 'firma presidente'] },
+      { id: 'email', titleKey: 'nav.actions.ricevute-email.email', keywords: ['gmail', 'messaggio'] },
+      { id: 'testi', titleKey: 'nav.actions.ricevute-email.testi', keywords: ['clausola', 'dicitura', 'intestazione'] },
+    ],
+  },
+  {
+    id: 'drive-backup',
+    category: 'impostazioni',
+    titleKey: 'nav.sections.drive-backup',
+    icon: HardDrive,
+    keywords: ['google drive', 'backup', 'ripristino', 'file locale', 'sincronizzazione'],
+    view: 'backup',
+    part: 'drive',
+    actions: [
+      { id: 'connetti', titleKey: 'nav.actions.drive-backup.connetti', keywords: ['google', 'drive', 'gmail', 'permessi', 'accesso'] },
+      { id: 'ricarica', titleKey: 'nav.actions.drive-backup.ricarica', keywords: ['sincronizza', 'aggiorna'] },
+      { id: 'scarica-backup', titleKey: 'nav.actions.drive-backup.scarica-backup', keywords: ['copia di sicurezza'] },
+      { id: 'ripristina', titleKey: 'nav.actions.drive-backup.ripristina', keywords: ['punto di ripristino', 'recupera'] },
+      { id: 'file-locale', titleKey: 'nav.actions.drive-backup.file-locale', keywords: ['json', 'onedrive', 'dropbox'] },
+    ],
+  },
+  {
+    id: 'anno-archivio',
+    category: 'impostazioni',
+    titleKey: 'nav.sections.anno-archivio',
+    icon: Archive,
+    keywords: ['anno attivo', 'chiusura anno', 'archivi'],
+    view: 'backup',
+    part: 'year',
+    actions: [
+      {
+        id: 'cambia-anno',
+        titleKey: 'nav.actions.anno-archivio.cambia-anno',
+        keywords: ['anno', 'stagione', 'anno sportivo'],
+        intent: 'open-year-picker',
+      },
+      { id: 'chiudi-anno', titleKey: 'nav.actions.anno-archivio.chiudi-anno', keywords: ['chiusura', 'archivia', 'nuovo anno'] },
+      { id: 'anonimizza', titleKey: 'nav.actions.anno-archivio.anonimizza', keywords: ['privacy', 'dati sanitari'] },
+    ],
+  },
+  {
+    id: 'importa-esporta',
+    category: 'impostazioni',
+    titleKey: 'nav.sections.importa-esporta',
+    icon: FileSpreadsheet,
+    keywords: ['excel', 'csv', 'importazione', 'esportazione', 'fogli google', 'moduli google'],
+    view: 'backup',
+    part: 'import-export',
+    actions: [
+      {
+        id: 'esporta-contabilita',
+        titleKey: 'nav.actions.importa-esporta.esporta-contabilita',
+        keywords: ['excel', 'bilancio', 'xlsx', 'rendiconto'],
+      },
+      { id: 'importa', titleKey: 'nav.actions.importa-esporta.importa', keywords: ['importazione', 'csv', 'excel'] },
+      { id: 'modelli-excel', titleKey: 'nav.actions.importa-esporta.modelli-excel', keywords: ['modello vuoto', 'template'] },
+      { id: 'fogli-google', titleKey: 'nav.actions.importa-esporta.fogli-google', keywords: ['sheets', 'foglio'] },
+    ],
+  },
+  {
+    id: 'azzera',
+    category: 'impostazioni',
+    titleKey: 'nav.sections.azzera',
+    icon: TriangleAlert,
+    keywords: ['reset', 'cancella tutto'],
+    view: 'backup',
+    part: 'reset',
+    actions: [{ id: 'azzera', titleKey: 'nav.actions.azzera.azzera', keywords: ['reset', 'cancella tutto', 'ricomincia'] }],
+  },
+];
+
+/** Pagina mostrata all'apertura (oggi è il Cruscotto, ora "Andamento"). */
+export const DEFAULT_SECTION_ID: SectionId = 'andamento';
+/** Dove porta "Vai alle Impostazioni" quando la ricerca non trova nulla. */
+export const SETTINGS_ENTRY_ID: SectionId = 'dati-associazione';
+
+export type BottomBarItem = { kind: 'section'; sectionId: SectionId } | { kind: 'quick-income' } | { kind: 'menu' };
+
+/** Barra in basso del telefono (spec §7.2): Oggi · Eventi · + Incasso · Andamento · Menu. */
+export const BOTTOM_BAR: readonly BottomBarItem[] = [
+  { kind: 'section', sectionId: 'oggi' },
+  { kind: 'section', sectionId: 'eventi' },
+  { kind: 'quick-income' },
+  { kind: 'section', sectionId: 'andamento' },
+  { kind: 'menu' },
+];
+
+const BY_ID = new Map(SECTIONS.map((s) => [s.id, s]));
+
+export function getSection(id: SectionId): Section {
+  const section = BY_ID.get(id);
+  if (!section) throw new Error(`Sezione sconosciuta: ${id}`);
+  return section;
+}
+
+export function sectionsByCategory(): { category: Category; sections: Section[] }[] {
+  return CATEGORIES.map((category) => ({
+    category,
+    sections: SECTIONS.filter((s) => s.category === category.id),
+  })).filter((group) => group.sections.length > 0);
+}
+
+const LEGACY_TAB_SECTION: Record<NavTab, SectionId> = {
+  dashboard: 'andamento',
+  cashflow: 'cassa',
+  members: 'soci',
+  cards: 'tessere',
+  events: 'eventi',
+  gadgets: 'gadget',
+  grants: 'bandi',
+  staff: 'staff',
+  governance: 'assemblee',
+  receipts_config: 'ricevute-email',
+  notifications: 'oggi',
+  backup: 'drive-backup',
+};
+
+/** Le pagine di oggi chiamano ancora onNavigateTab('backup') e simili: qui si traducono in sezioni. */
+export function sectionForLegacyTab(tab: NavTab): SectionId {
+  return LEGACY_TAB_SECTION[tab];
+}
