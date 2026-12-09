@@ -1821,20 +1821,23 @@ export async function generateReceiptPdfBlobWithOverlays(
   return buildPdfBlobFromJpegDataUrl(jpegDataUrl, W, H);
 }
 
-export async function exportReceiptToPdfWithOverlays(
-  params: ReceiptPdfGenerationParams
-): Promise<void> {
-  const pdfBlob = await generateReceiptPdfBlobWithOverlays(params);
+/** Scarica sul dispositivo un PDF già generato (senza rigenerarlo). */
+export function downloadPdfBlob(pdfBlob: Blob, fileName: string): void {
   const url = URL.createObjectURL(pdfBlob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = params.fileName.endsWith('.pdf')
-    ? params.fileName
-    : `${params.fileName}.pdf`;
+  link.download = fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export async function exportReceiptToPdfWithOverlays(
+  params: ReceiptPdfGenerationParams
+): Promise<void> {
+  const pdfBlob = await generateReceiptPdfBlobWithOverlays(params);
+  downloadPdfBlob(pdfBlob, params.fileName);
 }
 
 // ============================================================================

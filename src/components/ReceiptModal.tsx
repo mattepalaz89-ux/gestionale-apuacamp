@@ -55,7 +55,7 @@ import {
   compressImageFileToDataUrl,
   generateDigitalAsdStampDataUrl,
   generateDigitalSignatureDataUrl,
-  exportReceiptToPdfWithOverlays,
+  downloadPdfBlob,
   generateReceiptPdfBlobWithOverlays,
   ReceiptPlaceholderContext,
 } from '../utils/formAndReceiptTemplates';
@@ -89,6 +89,8 @@ interface ReceiptModalProps {
   initialOpenGmailPanel?: boolean;
   receipts?: IssuedReceipt[];
   onIssueReceipt?: (receipt: IssuedReceipt) => void;
+  /** Collega il PDF caricato su Drive alla ricevuta, senza toccare gli altri campi. */
+  onUpdateReceiptDriveLink?: (receiptId: string, driveFileId: string, driveUrl?: string) => void;
   events?: EventItem[];
   gadgets?: GadgetItem[];
   googleUserEmail?: string | null;
@@ -111,6 +113,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   initialOpenGmailPanel = false,
   receipts = [],
   onIssueReceipt,
+  onUpdateReceiptDriveLink,
   events = [],
   gadgets = [],
   googleUserEmail,
@@ -860,18 +863,20 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     setLoadedReceiptId(receiptId);
 
     if (googleUserEmail) {
+      // Ristampa: aggiorna il PDF già presente su Drive invece di crearne una copia.
       void uploadFileToDrive({
         name: pdfFileName,
         content: pdfBlob,
         mimeType: 'application/pdf',
         category: 'contabilita_cassa',
+        existingFileId: issuedRecord.driveFileId || undefined,
       })
         .then((uploaded) => {
-          onIssueReceipt({
-            ...issuedRecord,
-            driveFileId: uploaded.id,
-            driveUrl: uploaded.webViewLink,
-          });
+          // Aggiorna SOLO il collegamento al PDF sulla versione attuale della ricevuta:
+          // se nel frattempo è stata annullata o modificata, quelle modifiche restano.
+          if (uploaded.id !== issuedRecord.driveFileId || uploaded.webViewLink !== issuedRecord.driveUrl) {
+            onUpdateReceiptDriveLink?.(receiptId, uploaded.id, uploaded.webViewLink);
+          }
         })
         .catch((err) => {
           console.warn('Upload PDF ricevuta su Google Drive non riuscito:', err);
@@ -917,28 +922,8 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         signatureDataUrl,
       });
 
-      await exportReceiptToPdfWithOverlays({
-        fileName: pdfFileName,
-        badgeTitle,
-        receiptNumber,
-        docDate,
-        docType,
-        profile,
-        config,
-        placeholderCtx,
-        activityTitle: combinedActivityTitle,
-        amount: finalNetAmount,
-        lineItems: selectedItems,
-        discountLabel: discountLabel.trim() || undefined,
-        discountAmount: receiptTotals.discountAmount,
-        voucherApplied: receiptTotals.voucherApplied,
-        paymentMethod: customPaymentMethod,
-        resolvedHeaderDynamic,
-        resolvedTableDynamic,
-        resolvedFooterDynamic,
-        stampDataUrl,
-        signatureDataUrl,
-      });
+      // Il PDF è già stato generato sopra: si scarica lo stesso file, senza rigenerarlo.
+      downloadPdfBlob(pdfBlob, pdfFileName);
 
       persistIssuedReceiptAndUploadToDrive(pdfBlob, pdfFileName);
       if (docType === 'ricevuta') {

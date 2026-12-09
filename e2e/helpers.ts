@@ -135,3 +135,20 @@ export async function seedLocalCopy(
 }
 
 export const conflictUseDriveButton = (p: Page) => p.getByRole('button', { name: 'Usa Versione Google Drive' });
+
+// --- Ricevute ----------------------------------------------------------------
+
+export const driveReceipts = (p: Page): Promise<any[]> =>
+  p.evaluate(() => JSON.parse((window as any).__drive.content).receipts || []);
+
+export const driveUploads = (p: Page): Promise<{ id: string; name: string; existing: boolean }[]> =>
+  p.evaluate(() => (window as any).__drive.uploads || []);
+
+/** Apre la ricevuta del primo socio dall'anagrafica. */
+export async function openFirstMemberReceipt(p: Page) {
+  await p.getByRole('button', { name: /^Anagrafica Soci \d+$/ }).click();
+  await p.locator('[title="Emetti Ricevuta / Preventivo PDF o invia via Gmail"]').first().click();
+  await expect(receiptDownloadButton(p)).toBeVisible();
+}
+
+export const receiptDownloadButton = (p: Page) => p.getByRole('button', { name: /Scarica PDF con Overlay/ });

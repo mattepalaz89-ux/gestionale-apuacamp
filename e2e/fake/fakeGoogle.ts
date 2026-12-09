@@ -85,9 +85,23 @@ export async function saveLiveDatabaseToDrive(json: string, fileId?: string, opt
     drive.log.push({ t: Date.now(), op: 'save-REJECTED', expected });
     throw new Error('REMOTE_CHANGED');
   }
+  drive.log.push({ t: Date.now(), op: 'save-start' });
+  // ?saveDelay=ms simula un salvataggio lento (le modifiche fatte nel frattempo si accodano)
+  if (params.get('saveDelay')) await sleep(Number(params.get('saveDelay')));
   if (params.get('noDb')) w.__dbCreated = true;
   drive.content = json;
   drive.version++;
   drive.log.push({ t: Date.now(), op: 'SAVE', knownFileId: fileId ?? null, expectedVersion: expected ?? null, members: count(json) });
   return { id: 'db1', name: 'database_gestionale_asd.json', version: String(drive.version) };
+}
+
+// Caricamento di file su Drive (PDF delle ricevute ecc.). ?uploadDelay=ms simula una rete lenta.
+// Con existingFileId aggiorna il file esistente invece di crearne uno nuovo, come Drive.
+export async function uploadFileToDrive(params: { name: string; existingFileId?: string }): Promise<any> {
+  drive.uploads = drive.uploads || [];
+  await sleep(Number(params && (new URLSearchParams(window.location.search).get('uploadDelay') || '100')));
+  const id = params.existingFileId || 'file' + (drive.uploads.length + 1);
+  drive.log.push({ t: Date.now(), op: params.existingFileId ? 'UPLOAD-UPDATE' : 'UPLOAD-NEW', name: params.name });
+  drive.uploads.push({ id, name: params.name, existing: !!params.existingFileId });
+  return { id, name: params.name, webViewLink: 'https://drive.example/' + id };
 }

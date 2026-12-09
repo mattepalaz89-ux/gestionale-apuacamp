@@ -107,3 +107,36 @@ test('createSaveQueue - 5. cancelPending() annulla la scrittura in attesa nel de
   assert.deepEqual(savedStates, []);
 });
 
+
+test('createSaveQueue - regressione dic. 2026: dopo una modifica fatta durante un salvataggio, le modifiche successive vengono ancora salvate', async () => {
+  // Il timer di debounce della modifica fatta durante il salvataggio scatta quando lo stato
+  // è già stato salvato dal ciclo in corso: la coda non deve bloccarsi per sempre.
+  const savedStates: string[] = [];
+  const queue = createSaveQueue<string>(async (state) => {
+    savedStates.push(state);
+    await sleep(20); // salvataggio più breve del debounce, come su Drive con debounce di 2 s
+  }, 60);
+
+  queue.enqueue('A');
+  await sleep(70); // il salvataggio di A è in corso
+  queue.enqueue('B'); // arriva durante il salvataggio: il ciclo la salva subito dopo A
+  await sleep(150); // A e B salvati; il timer di debounce di B scatta quando non c'è più nulla da salvare
+
+  queue.enqueue('C');
+  await sleep(150);
+
+  assert.deepEqual(savedStates, ['A', 'B', 'C']);
+  assert.equal(queue.getStatus(), 'idle');
+});
+
+test('createSaveQueue - flush() senza nulla in attesa non blocca i salvataggi successivi', async () => {
+  const savedStates: string[] = [];
+  const queue = createSaveQueue<string>(async (state) => {
+    savedStates.push(state);
+  }, 10);
+
+  await queue.flush();
+  queue.enqueue('dopo-flush');
+  await sleep(40);
+  assert.deepEqual(savedStates, ['dopo-flush']);
+});

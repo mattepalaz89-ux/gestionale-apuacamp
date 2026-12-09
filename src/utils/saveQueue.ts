@@ -59,9 +59,13 @@ export function createSaveQueue<T>(
     if (activeLoopPromise) {
       return activeLoopPromise;
     }
+    // Niente da salvare (es. il timer di debounce scatta dopo che il ciclo precedente ha già
+    // salvato lo stato): non avviare un ciclo vuoto.
+    if (!hasPendingState) {
+      return Promise.resolve();
+    }
 
-    activeLoopPromise = (async () => {
-      let lastError: unknown = null;
+    const runLoop = async (): Promise<void> => {
       while (hasPendingState) {
         const snapshotToSave = pendingState as T;
         pendingState = null;
@@ -72,25 +76,27 @@ export function createSaveQueue<T>(
           await executeWithOptionalWebLock(async () => {
             await saveFn(snapshotToSave);
           });
-          lastError = null;
         } catch (err) {
-          lastError = err;
           // If no newer state arrived while this save failed, transition to error and stop loop
           if (!hasPendingState) {
             setStatus('error', err);
-            activeLoopPromise = null;
             return;
           }
         }
       }
+      setStatus('idle');
+    };
 
-      if (lastError === null) {
-        setStatus('idle');
+    // Il riferimento al ciclo attivo viene azzerato SOLO dopo che è stato assegnato
+    // (.finally è sempre asincrono): un ciclo concluso non può restare "attivo" per sempre
+    // e bloccare tutti i salvataggi successivi (difetto trovato a dicembre 2026).
+    const loop: Promise<void> = runLoop().finally(() => {
+      if (activeLoopPromise === loop) {
+        activeLoopPromise = null;
       }
-      activeLoopPromise = null;
-    })();
-
-    return activeLoopPromise;
+    });
+    activeLoopPromise = loop;
+    return loop;
   };
 
   const scheduleDrain = () => {

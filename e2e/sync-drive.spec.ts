@@ -93,6 +93,31 @@ test.describe('Salvataggio delle modifiche', () => {
   });
 });
 
+test.describe('Salvataggi ravvicinati', () => {
+  test('una modifica fatta mentre un salvataggio è in corso non blocca i salvataggi successivi', async ({ page }) => {
+    // Difetto trovato a dicembre 2026: dopo una modifica durante un salvataggio, la coda si bloccava
+    // in silenzio e nessuna modifica successiva arrivava più su Drive fino al ricaricamento.
+    await openApp(page, 'saveDelay=700');
+    await login(page);
+    await waitDriveLoaded(page);
+    await page.getByRole('button', { name: /^Anagrafica Soci \d+$/ }).click();
+    const unpaidOnDrive = () =>
+      page.evaluate(() => JSON.parse((window as any).__drive.content).members.filter((m: any) => !m.isPaid).length);
+    const paidToggle = () => page.getByRole('button', { name: /Pagata|Da pagare/ }).first();
+
+    await paidToggle().click(); // 1ª modifica: quota "da pagare"
+    await expect.poll(() => driveOps(page), { timeout: 10_000, intervals: [50] }).toContain('save-start');
+    await paidToggle().click(); // 2ª modifica mentre il salvataggio è in corso: di nuovo "pagata"
+    await expect.poll(() => saves(page).then((l) => l.length), { timeout: 10_000 }).toBe(2);
+    expect(await unpaidOnDrive()).toBe(0);
+    await page.waitForTimeout(2500); // il timer della 2ª modifica scatta quando è già stata salvata
+
+    await paidToggle().click(); // 3ª modifica: deve arrivare su Drive
+    await expect.poll(unpaidOnDrive, { timeout: 10_000 }).toBe(1);
+    await expectDriveIntact(page);
+  });
+});
+
 test.describe('Secondo dispositivo con una copia locale vecchia', () => {
   test('copia locale vecchia senza modifiche: si usano i dati di Drive, nessun conflitto, nessuna scrittura', async ({ page }) => {
     await openApp(page);

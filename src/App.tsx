@@ -1431,11 +1431,12 @@ export default function App() {
   };
 
   const applyAction = useCallback(
-    (label: string, updater: (prev: AppState) => AppState) => {
+    (label: string, updater: (prev: AppState) => AppState, options?: { recordUndo?: boolean }) => {
       if (!guardEdit()) return;
       const prev = appStateRef.current;
       const rawNext = updater(prev);
       if (rawNext === prev) return;
+      const recordUndo = options?.recordUndo !== false;
 
       if ((prev.version || 1) > maxKnownVersionRef.current) {
         maxKnownVersionRef.current = prev.version || 1;
@@ -1449,7 +1450,7 @@ export default function App() {
       const isCompositeSubAction = now - lastActionTimestampRef.current < 50;
       lastActionTimestampRef.current = now;
 
-      if (!isCompositeSubAction) {
+      if (recordUndo && !isCompositeSubAction) {
         const nextUndo = [{ state: prev, label }, ...undoStackRef.current].slice(0, 30);
         undoStackRef.current = nextUndo;
         setUndoStack(nextUndo);
@@ -2204,6 +2205,25 @@ export default function App() {
         transactions: nextTransactions,
       };
     });
+  };
+
+  // Aggiornamento automatico in background (fine caricamento PDF su Drive): tocca solo il
+  // collegamento al file e non crea un passo di "Annulla", così non sovrascrive annullamenti
+  // o modifiche fatte nel frattempo.
+  const handleUpdateReceiptDriveLink = (receiptId: string, driveFileId: string, driveUrl?: string) => {
+    applyAction(
+      'Collegamento PDF ricevuta su Drive',
+      (prev) => {
+        const currentReceipts = Array.isArray(prev.receipts) ? prev.receipts : [];
+        const target = currentReceipts.find((r) => r.id === receiptId);
+        if (!target || (target.driveFileId === driveFileId && target.driveUrl === driveUrl)) return prev;
+        return {
+          ...prev,
+          receipts: currentReceipts.map((r) => (r.id === receiptId ? { ...r, driveFileId, driveUrl } : r)),
+        };
+      },
+      { recordUndo: false }
+    );
   };
 
   const handleCancelReceipt = (receiptId: string, cancelReason: string) => {
@@ -3041,6 +3061,7 @@ export default function App() {
             onUpdateBooking={handleUpdateBooking}
             onUpdateGadgetOrder={handleUpdateGadgetOrder}
             onIssueReceipt={handleIssueReceipt}
+            onUpdateReceiptDriveLink={handleUpdateReceiptDriveLink}
             onOpenFullConfigPanel={() => setActiveTab('receipts_config')}
           />
         </Suspense>

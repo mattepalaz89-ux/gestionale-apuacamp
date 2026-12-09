@@ -236,9 +236,11 @@ A dicembre 2026 l'accesso da due dispositivi ha svuotato il database su Google D
 4. **Una copia locale vecchia non è una modifica.** Solo le azioni reali dell'utente prima del login (`guardEdit`) contano come modifiche; i dati inseriti prima del login non vengono mai uniti a un Drive già pieno, ma salvati come backup `pre-login-local`.
 5. **Applicare i dati di Drive annulla i salvataggi in coda** (`cancelPending` in `applyRemoteStateLocally`).
 6. **Sovrascrivere Drive con una versione più vecchia o più piccola** richiede di digitare `SOVRASCRIVI` in `SyncConflictModal`.
+7. **La coda di salvataggio non deve mai bloccarsi** (`src/utils/saveQueue.ts`): il riferimento al ciclo attivo si azzera solo in `.finally`, e un timer che scatta senza nulla da salvare non avvia cicli. Una modifica fatta durante un salvataggio deve essere salvata, e anche tutte quelle successive.
+8. **Gli aggiornamenti in background** (es. collegamento del PDF di una ricevuta dopo il caricamento su Drive) modificano solo i propri campi sulla versione ATTUALE dei dati (`handleUpdateReceiptDriveLink`), senza creare passi di "Annulla" e senza riscrivere record presi da una copia vecchia.
 
 ### Test automatici (`npm run test:e2e`)
-La cartella `e2e/` contiene 11 test Playwright che avviano l'app vera con un **finto Google Drive in memoria** (`e2e/fake/fakeGoogle.ts`, sostituito solo nei test da `e2e/vite.e2e.config.ts`; non entra mai nella build di produzione). Ogni test riproduce una situazione reale (connessione lenta, caricamento fallito, sessione scaduta, secondo dispositivo con copia vecchia, conflitto, nuova associazione) e verifica che i soci su Drive restino tutti.
+La cartella `e2e/` contiene 14 test Playwright che avviano l'app vera con un **finto Google Drive in memoria** (`e2e/fake/fakeGoogle.ts`, sostituito solo nei test da `e2e/vite.e2e.config.ts`; non entra mai nella build di produzione). Ogni test riproduce una situazione reale (connessione lenta, caricamento fallito, sessione scaduta, secondo dispositivo con copia vecchia, conflitto, nuova associazione, modifiche durante un salvataggio, ricevute: ristampa e annullamento) e verifica che i dati su Drive restino corretti.
 
 GitHub Actions li esegue a ogni modifica (job `sync-e2e` in `.github/workflows/check.yml`).
 
