@@ -73,6 +73,8 @@ import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
 import { TransactionDateSelector } from './TransactionDateSelector';
 import { getInsuranceDisplayLabel } from '../utils/digitalCard';
 import { todayIso as getTodayIso } from '../utils/dates';
+import { pendingCardNumberLabel } from '../utils/affiliation';
+import { newEventFormDefaults } from '../utils/eventDefaults';
 import {
   matchMemberForRegistration,
   calculateStaffAnnualSummary,
@@ -151,14 +153,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
   const [evName, setEvName] = useState('');
   const [evCat, setEvCat] = useState<EventItem['category']>('rifugio');
   const [evDate, setEvDate] = useState(`${profile.activeYear}-05-15`);
-  const [evLoc, setEvLoc] = useState('Alpi Apuane');
-  const [evAgeGroups, setEvAgeGroups] = useState('6-11 anni, 11-14 anni');
-  const [evConditions, setEvConditions] = useState(
-    'Tessera US ACLI in corso di validità, caparra alla prenotazione.'
-  );
-  const [evDepositDefault, setEvDepositDefault] = useState(70);
-  const [evMemberPrice, setEvMemberPrice] = useState(130);
-  const [evNonMemberPrice, setEvNonMemberPrice] = useState(140);
+  // FIX 10: valori proposti solo dai dati dell'associazione (mai luoghi, prezzi o enti scritti nel codice)
+  const [evLoc, setEvLoc] = useState(() => newEventFormDefaults(profile).location);
+  const [evAgeGroups, setEvAgeGroups] = useState(() => newEventFormDefaults(profile).ageGroups);
+  const [evConditions, setEvConditions] = useState(() => newEventFormDefaults(profile).conditions);
+  const [evDepositDefault, setEvDepositDefault] = useState(() => newEventFormDefaults(profile).depositDefault);
+  const [evMemberPrice, setEvMemberPrice] = useState(() => newEventFormDefaults(profile).memberPrice);
+  const [evNonMemberPrice, setEvNonMemberPrice] = useState(() => newEventFormDefaults(profile).nonMemberPrice);
   const [evStaffCount, setEvStaffCount] = useState(3);
   const [evStatus, setEvStatus] = useState<EventItem['status']>('aperto');
   const [evNotes, setEvNotes] = useState('');
@@ -460,7 +461,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
         parentName: syncParentName.trim(),
         parentPhone: syncParentPhone.trim(),
         parentEmail: syncParentEmail.trim(),
-        membershipCardNumber: syncCardNumber.trim() || 'In emissione US ACLI',
+        membershipCardNumber: syncCardNumber.trim() || pendingCardNumberLabel(profile),
         cardIssueDate: syncIssueDate,
         expiryDate: finalExpiry,
         cardValidityType: effectiveValidity,
@@ -484,7 +485,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
         parentFiscalCode: '',
         parentPhone: syncParentPhone.trim(),
         parentEmail: syncParentEmail.trim(),
-        membershipCardNumber: syncCardNumber.trim() || 'In emissione US ACLI',
+        membershipCardNumber: syncCardNumber.trim() || pendingCardNumberLabel(profile),
         isPaid: syncIsCardPaid,
         cardIssueDate: syncIssueDate,
         expiryDate: finalExpiry,
@@ -545,12 +546,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
     setEvName('');
     setEvCat('rifugio');
     setEvDate(`${profile.activeYear}-05-15`);
-    setEvLoc('Alpi Apuane');
-    setEvAgeGroups('6-11 anni, 11-14 anni');
-    setEvConditions('Tessera US ACLI attiva, caparra alla conferma.');
-    setEvDepositDefault(70);
-    setEvMemberPrice(130);
-    setEvNonMemberPrice(140);
+    const defaults = newEventFormDefaults(profile);
+    setEvLoc(defaults.location);
+    setEvAgeGroups(defaults.ageGroups);
+    setEvConditions(defaults.conditions);
+    setEvDepositDefault(defaults.depositDefault);
+    setEvMemberPrice(defaults.memberPrice);
+    setEvNonMemberPrice(defaults.nonMemberPrice);
     setEvStaffCount(3);
     setEvStatus('aperto');
     setEvNotes('');

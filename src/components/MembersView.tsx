@@ -70,7 +70,7 @@ import {
   isMemberFormEmailSent,
 } from '../utils/finance';
 import { todayIso } from '../utils/dates';
-import { membershipCardPrice } from '../utils/affiliation';
+import { membershipCardPrice, pendingCardNumberLabel } from '../utils/affiliation';
 import { newId } from '../utils/ids';
 
 interface MembersViewProps {
@@ -507,7 +507,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
     const updatedMember: Member = {
       ...renewalMember,
-      membershipCardNumber: renewCardNumber.trim() || 'In emissione US ACLI',
+      membershipCardNumber: renewCardNumber.trim() || pendingCardNumberLabel(profile),
       cardIssueDate: renewIssueDate,
       expiryDate: computedExpiry,
       cardValidityType: effectiveValidity,

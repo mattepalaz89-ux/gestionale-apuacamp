@@ -219,6 +219,8 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 ### 5.6 Più associazioni, nessun dato scritto nel codice
 - **Mai anni fissi.** Per l'anno predefinito usa `currentYear()` (`src/utils/dates.ts`). Nei selettori dell'anno usa `buildYearOptions(activeYear)`. Nelle date proposte dai moduli usa `nextOccurrenceIso(mese, giorno)` / `upcomingQuarterEnds()`. Nell'assemblea di approvazione usa `approvalAssemblyTitle` / `approvalAssemblyDates` (`src/utils/assemblies.ts`).
 - **Mai dati di un'associazione specifica** (saldi, prezzi, nome dell'ente, numeri di tessera). L'ente si ricava da `profile.affiliation` (`affiliationBodyName`, `membershipReceiptSubtitle`, `pendingCardNumberLabel` in `src/utils/affiliation.ts`). Il prezzo delle tessere viene da `profile.cardTypes[].defaultPrice` (`membershipCardPrice`, 0 se non impostato). I saldi dell'anno precedente si prendono da `archivedYears` dell'associazione.
+- **Numero tessera non ancora assegnato**: sempre `pendingCardNumberLabel(profile)` (Tessere, rinnovo in Soci, tessera creata da un'iscrizione evento). Mai "In emissione US ACLI" o il nome di un altro ente.
+- **Evento nuovo**: i valori proposti vengono da `newEventFormDefaults(profile)` (`src/utils/eventDefaults.ts`): condizioni con l'ente dell'associazione, fasce d'età configurate, luogo vuoto, prezzi e caparra a 0. Mai luoghi o prezzi di un'associazione specifica.
 - **Mai valori inventati sui documenti.** Un campo mancante si lascia vuoto o con "-" (es. `{{numero_ricevuta}}`), e una data mancante non si sostituisce con una data finta.
 
 ### 5.7 Controllo dei movimenti duplicati (`src/utils/duplicates.ts`)
