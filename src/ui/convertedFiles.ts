@@ -4,4 +4,18 @@
  * vecchi (colori della tavolozza, misure arbitrarie, simboli come icone, ecc.).
  * Ogni pagina convertita aggiunge qui i suoi file. Non togliere mai un file dall'elenco.
  */
-export const CONVERTED_FILES: readonly string[] = ['src/ui/Icon.tsx'];
+export const CONVERTED_FILES: readonly string[] = [
+  'src/ui/Icon.tsx',
+  'src/ui/Button.tsx',
+  'src/ui/Field.tsx',
+  'src/ui/Card.tsx',
+  'src/ui/StatusBadge.tsx',
+  'src/ui/EmptyState.tsx',
+  'src/ui/ErrorState.tsx',
+  'src/ui/Skeleton.tsx',
+  'src/ui/useModalDialog.ts',
+  'src/ui/SidePanel.tsx',
+  'src/ui/ConfirmDialog.tsx',
+  'src/ui/MoreMenu.tsx',
+  'src/ui/Toast.tsx',
+];

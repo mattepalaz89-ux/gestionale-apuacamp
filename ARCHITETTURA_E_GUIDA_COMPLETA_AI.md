@@ -235,6 +235,13 @@ Il redesign avanza una pagina alla volta. Le basi comuni sono:
 - **Testi**: in `src/i18n/it.ts`, letti con `t('area.chiave')` e `tPlural(...)` da `src/i18n/index.ts`. Importi con `formatCurrency`, date con `formatDate`. `formatEuro` di `finance.ts` resta per i documenti.
 - **File convertiti**: elencati in `src/ui/convertedFiles.ts`. In questi file solo classi semantiche, `Icon` e testi da `t()`: il test `src/ui/styleGuard.test.ts` blocca colori della tavolozza (`bg-emerald-700`), colori `#hex`, misure tra parentesi quadre (`text-[11px]`), simboli usati come icone (✕ ✓ → ▾...), `font-bold`/`font-extrabold`, spaziature fuori scala (ammesse solo 0, 1, 2, 3, 4, 6, 8, 12, 16) e icone Lucide usate come tag (`<Check />`).
 - Quando una pagina viene convertita, aggiungi i suoi file a `CONVERTED_FILES`. **Non togliere mai un file dall'elenco**: se il test segnala una violazione, correggi il file.
+- **Componenti comuni** (`src/ui/`). Nelle pagine convertite si usano questi, mai pulsanti, finestre o menu scritti a mano:
+  - `Button` (varianti `primary`, `secondary`, `ghost`, `danger`; `icon`, `loading`) e `IconButton` (solo icona, `label` obbligatoria);
+  - `Field` (etichetta, suggerimento ed errore collegati al controllo), `Card`, `StatusBadge` (colore + icona + testo, mai solo colore);
+  - `EmptyState`, `ErrorState` (con "Riprova"), `Skeleton` (caricamento);
+  - `SidePanel` (pannello a destra), `ConfirmDialog` (il focus parte da "Annulla"), `MoreMenu` (menu "Altro" con tastiera): usano il `<dialog>` nativo tramite `useModalDialog`;
+  - `ToastProvider` / `useToast().show({ message, undo })`: un messaggio alla volta, circa 5 secondi (`TOAST_DEFAULT_MS`), "Annulla" agisce solo sul messaggio visibile.
+- **Galleria di prova**: `e2e/gallery/` monta i componenti per i test nel browser (`e2e/ui-components.spec.ts`). Esiste solo nei test: non va importata dall'app e non entra nel sito pubblicato.
 - Le pagine **non ancora convertite** restano come sono: non applicare loro le regole sopra a pezzi.
 
 ---
