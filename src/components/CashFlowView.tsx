@@ -37,6 +37,7 @@ import {
   AssociationProfile,
   DuplicateTransactionGroup,
   RecurringExpensePlan,
+  ArchivedFiscalYear,
 } from '../types';
 import {
   formatEuro,
@@ -67,6 +68,8 @@ import {
 
 interface CashFlowViewProps {
   transactions: CashTransaction[];
+  /** Archivi degli anni chiusi: servono per proporre i saldi finali dell'anno precedente. */
+  archivedYears?: ArchivedFiscalYear[];
   members: Member[];
   staff?: StaffMember[];
   profile: AssociationProfile;
@@ -112,6 +115,7 @@ interface CashFlowViewProps {
 
 export const CashFlowView: React.FC<CashFlowViewProps> = ({
   transactions,
+  archivedYears = [],
   members,
   staff = [],
   profile,
@@ -840,7 +844,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
 
             <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={() => downloadEmptyExcelTemplate('cassa')}
+                onClick={() => downloadEmptyExcelTemplate('cassa', profile.name, profile.activeYear)}
                 title="Scarica Modello Cassa Vuoto (.xlsx)"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
               >
@@ -2026,17 +2030,27 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
               </div>
 
               <div className="flex items-center justify-between pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditBank('10539.47');
-                    setEditCash('1266.00');
-                    setEditPaypal('0');
-                  }}
-                  className="text-emerald-700 hover:underline font-semibold"
-                >
-                  Usa Saldo Finale 2026 (€ 11.805,47)
-                </button>
+                {(() => {
+                  // Saldi finali dell'anno precedente, presi dall'archivio di QUESTA associazione
+                  const prevYear = profile.activeYear - 1;
+                  const prevArchive = archivedYears.find((a) => a && a.year === prevYear);
+                  if (!prevArchive) return <span />;
+                  const s = prevArchive.summary;
+                  return (
+                    <button
+                      id="btn-use-previous-year-closing"
+                      type="button"
+                      onClick={() => {
+                        setEditBank(String(s.finalBankBalance ?? 0));
+                        setEditCash(String(s.finalCashBalance ?? 0));
+                        setEditPaypal(String(s.finalPaypalBalance ?? 0));
+                      }}
+                      className="text-emerald-700 hover:underline font-semibold"
+                    >
+                      Usa Saldo Finale {prevYear} ({formatEuro(s.finalTotalBalance ?? 0)})
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => {

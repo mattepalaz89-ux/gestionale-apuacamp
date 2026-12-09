@@ -12,7 +12,7 @@ import {
   PaymentAccountsMap,
   CustomPaymentAccount,
 } from '../types';
-import { compareIsoDates } from './dates';
+import { compareIsoDates, currentYear } from './dates';
 
 export const DEFAULT_PAYMENT_ACCOUNTS: Record<PaymentMethod, BuiltInPaymentAccountId> = {
   Bonifico: 'banca',
@@ -304,17 +304,17 @@ export function calculateMonthlyCashFlow(transactions: CashTransaction[]): Month
   for (const t of transactions) {
     if (!t.date) continue;
     // Normalize date: support "YYYY-MM-DD" or "DD/MM/YYYY" or "DD mes/YY"
-    let year = 2026;
+    let year = currentYear();
     let monthIndex = 0;
 
     if (t.date.includes('-')) {
       const parts = t.date.split('-');
-      year = parseInt(parts[0], 10) || 2026;
+      year = parseInt(parts[0], 10) || currentYear();
       monthIndex = (parseInt(parts[1], 10) || 1) - 1;
     } else if (t.date.includes('/')) {
       const parts = t.date.split('/');
       monthIndex = (parseInt(parts[1], 10) || 1) - 1;
-      year = parts[2] ? (parseInt(parts[2], 10) < 100 ? 2000 + parseInt(parts[2], 10) : parseInt(parts[2], 10)) : 2026;
+      year = parts[2] ? (parseInt(parts[2], 10) < 100 ? 2000 + parseInt(parts[2], 10) : parseInt(parts[2], 10)) : currentYear();
     } else {
       // Fallback
       monthIndex = 0;

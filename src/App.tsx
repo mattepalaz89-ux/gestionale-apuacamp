@@ -88,7 +88,7 @@ import { anonymizeArchivedHealthData } from './utils/sanitize';
 import { decideSyncAction, decideSaveAction } from './utils/syncOrder';
 import { createSaveQueue, SaveQueue } from './utils/saveQueue';
 import { newId } from './utils/ids';
-import { todayIso } from './utils/dates';
+import { currentYear, todayIso } from './utils/dates';
 import {
   isFileSystemAccessSupported,
   openLocalDatabaseFileWithPicker,
@@ -881,7 +881,7 @@ export default function App() {
               isHydratingFromDriveRef.current = true;
               const restoredLocal = hydrateAppState(
                 localRecord.state,
-                localRecord.state.profile?.activeYear || 2027
+                localRecord.state.profile?.activeYear || currentYear()
               );
               if ((restoredLocal.version || 1) > maxKnownVersionRef.current) {
                 maxKnownVersionRef.current = restoredLocal.version || 1;
@@ -2633,6 +2633,7 @@ export default function App() {
           {activeTab === 'cashflow' && (
             <CashFlowView
               transactions={appState.transactions}
+              archivedYears={appState.archivedYears}
               members={appState.members}
               staff={appState.staff}
               profile={appState.profile}

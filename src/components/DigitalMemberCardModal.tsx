@@ -123,7 +123,7 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
 
   // Per-card quick editable fields
   const [overrideCardNumber, setOverrideCardNumber] = useState<string>(
-    activeMember.membershipCardNumber || `USACLI-${profile.activeYear}-001`
+    activeMember.membershipCardNumber || ''
   );
   const [overrideInsuranceLabel, setOverrideInsuranceLabel] = useState<string>('');
   const [overrideExpiryDate, setOverrideExpiryDate] = useState<string>(
@@ -132,7 +132,7 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
 
   useEffect(() => {
     setOverrideCardNumber(
-      activeMember.membershipCardNumber || `USACLI-${profile.activeYear}-001`
+      activeMember.membershipCardNumber || ''
     );
     setOverrideInsuranceLabel('');
     setOverrideExpiryDate(activeMember.expiryDate || `31/12/${profile.activeYear}`);

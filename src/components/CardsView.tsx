@@ -42,6 +42,7 @@ import {
   sortMembersList,
 } from '../utils/finance';
 import { newId } from '../utils/ids';
+import { membershipCardPrice, pendingCardNumberLabel } from '../utils/affiliation';
 
 interface CardsViewProps {
   members: Member[];
@@ -227,7 +228,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
     setIsPaid(asRenewal ? true : m.isPaid);
     setArchivePreviousCard(asRenewal && !!m.membershipCardNumber);
     setRecordInCashFlow(asRenewal);
-    setCashAmount(m.insuranceType === 'Platinum' ? 25 : 20);
+    setCashAmount(membershipCardPrice(profile, m.insuranceType));
     setCashMethod('Bonifico');
     setCashTxDate(today);
   };
@@ -260,7 +261,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
 
     const updatedMember: Member = {
       ...editingCardMember,
-      membershipCardNumber: cardNumber.trim() || 'In emissione US ACLI',
+      membershipCardNumber: cardNumber.trim() || pendingCardNumberLabel(profile),
       insuranceType,
       cardValidityType: effectiveValidity,
       cardIssueDate: issueDate,
@@ -314,7 +315,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
       parentFiscalCode: '',
       parentPhone: newParentPhone.trim(),
       parentEmail: newParentEmail.trim(),
-      membershipCardNumber: newCardNum.trim() || 'In emissione US ACLI',
+      membershipCardNumber: newCardNum.trim() || pendingCardNumberLabel(profile),
       isPaid: newIsPaid,
       cardIssueDate: newIssueDate,
       expiryDate: computedExp,
@@ -379,7 +380,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
               Sezione Autonoma Sincronizzata
             </span>
             <h3 className="font-bold text-slate-900 text-base">
-              Gestione Tessere US ACLI, Coperture Assicurative & Tessere Digitali ({profile.activeYear})
+              Gestione Tessere Ente, Coperture Assicurative & Tessere Digitali ({profile.activeYear})
             </h3>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
@@ -532,7 +533,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
                   onClick={() => handleToggleSort('membershipCardNumber')}
                   className="py-3 px-4 cursor-pointer hover:bg-slate-100 hover:text-slate-900 select-none transition-colors"
                 >
-                  N° Tessera US ACLI {renderSortIcon('membershipCardNumber')}
+                  N° Tessera Ente {renderSortIcon('membershipCardNumber')}
                 </th>
                 <th className="py-2.5 px-4 select-none">
                   <div className="flex flex-wrap items-center gap-1">
@@ -787,7 +788,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-medium mb-1">
-                    Numero Tessera US ACLI
+                    Numero Tessera Ente
                   </label>
                   <input
                     type="text"
@@ -1053,7 +1054,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
                 <div>
-                  <label className="block text-slate-700 font-medium mb-1">N° Tessera US ACLI</label>
+                  <label className="block text-slate-700 font-medium mb-1">N° Tessera Ente</label>
                   <input
                     type="text"
                     placeholder="Es. 26ACLI0099"

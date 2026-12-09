@@ -8,6 +8,7 @@ import {
 import { parseAnyDate, diffDays } from './notifications';
 import { formatEuro } from './finance';
 import { newId } from './ids';
+import { currentYear } from './dates';
 
 const ASD_BOILERPLATE_STOPWORDS = new Set([
   'quota',
@@ -707,7 +708,7 @@ export function detectDuplicatesForNewTransactions(
  * Generates realistic sample duplicate transactions so the user can test and verify
  * the duplicate alert & popup deletion workflow on demand.
  */
-export function createSampleDuplicateTransactions(activeYear: number = 2027): CashTransaction[] {
+export function createSampleDuplicateTransactions(activeYear: number = currentYear()): CashTransaction[] {
   return [
     {
       id: newId('tx-dup-demo-1a'),

@@ -163,7 +163,7 @@ describe('Financial & Reconciliation Engine', () => {
 
 describe('Fiscal Year Archiving & New Year Transition', () => {
   it('archives all current year data and carries over the closing balance into the new year', () => {
-    const baseState = resetToEmpty2027();
+    const baseState = resetToEmpty2027(null, 2027);
     const stateWith2027Data = {
       ...baseState,
       initialFund: 1000,
@@ -210,7 +210,7 @@ describe('Fiscal Year Archiving & New Year Transition', () => {
   });
 
   it('retains all members in registry when archiving a year, expiring solar cards while keeping Tessera 365 cards valid into the new year', () => {
-    const baseState = resetToEmpty2027();
+    const baseState = resetToEmpty2027(null, 2027);
     const state2026 = {
       ...baseState,
       profile: {

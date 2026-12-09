@@ -26,7 +26,8 @@ import {
 import { calculateCashTotals } from './finance';
 import { saveLocalSnapshot } from './localDb';
 import { newId } from './ids';
-import { todayIso } from './dates';
+import { currentYear, todayIso } from './dates';
+import { approvalAssemblyDates, approvalAssemblyTitle } from './assemblies';
 import {
   CURRENT_SCHEMA_VERSION,
   DEFAULT_ASSOCIATION_ID,
@@ -38,7 +39,7 @@ import {
 export type { AppState };
 export { CURRENT_SCHEMA_VERSION, DEFAULT_ASSOCIATION_ID, deriveAssociationId, migrateState };
 
-export function createDefaultAppState(activeYear = 2027): AppState {
+export function createDefaultAppState(activeYear = currentYear()): AppState {
   const profile: AssociationProfile = {
     ...INITIAL_ASSOCIATION_PROFILE,
     activeYear,
@@ -76,7 +77,7 @@ export function createDefaultAppState(activeYear = 2027): AppState {
 
 export function resetToEmpty2027(
   _userEmail?: string | null,
-  activeYear = 2027
+  activeYear = currentYear()
 ): AppState {
   return createDefaultAppState(activeYear);
 }
@@ -86,7 +87,7 @@ export function hydrateAppState(
     governanceRoles?: AssociationRole[];
     recurringPlans?: RecurringExpensePlan[];
   } | null,
-  fallbackYear = 2027
+  fallbackYear = currentYear()
 ): AppState {
   if (!parsed || typeof parsed !== 'object') {
     return createDefaultAppState(fallbackYear);
@@ -134,7 +135,7 @@ export function bumpStateVersion(
  */
 export function loadAppState(
   _userEmail?: string | null,
-  activeYear = 2027
+  activeYear = currentYear()
 ): AppState {
   return createDefaultAppState(activeYear);
 }
@@ -316,10 +317,9 @@ export function archiveFiscalYearState(
         {
           id: newId(`asm-${closingYear}-rendiconto`),
           fiscalYear: closingYear,
-          title: `Assemblea Ordinaria Soci - Approvazione Rendiconto Economico-Finanziario ${closingYear}`,
+          title: approvalAssemblyTitle(closingYear),
           type: 'ordinaria_rendiconto',
-          scheduledDate: `${targetNewYear}-04-15`,
-          approvalDeadline: `${targetNewYear}-04-30`,
+          ...approvalAssemblyDates(closingYear),
           status: 'da_convocare',
           minutesSummary: `Approvazione del rendiconto economico-finanziario dell'esercizio chiuso al 31/12/${closingYear} (saldo riportato al ${targetNewYear}: € ${totals.currentTotal.toFixed(2)}).`,
         },
@@ -540,7 +540,7 @@ export function parseBackupJSON(jsonString: string): AppState | null {
     if (!parsed.profile && !Array.isArray(parsed.transactions) && !Array.isArray(parsed.members)) {
       return null;
     }
-    return migrateState(parsed, parsed.profile?.activeYear || 2027);
+    return migrateState(parsed, parsed.profile?.activeYear || currentYear());
   } catch {
     return null;
   }

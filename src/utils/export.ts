@@ -467,7 +467,7 @@ export function generateReceiptEmailLink(params: {
 
   if (type === 'ricevuta') {
     subject = `[${association.name}] Ricevuta di Pagamento n. ${
-      receiptNumber || '2027-X'
+      receiptNumber || '-'
     } - ${childName}`;
     body =
       `Gentile ${parentName},\n\n` +

@@ -66,6 +66,7 @@ import {
   sortMembersList,
 } from '../utils/finance';
 import { todayIso } from '../utils/dates';
+import { membershipCardPrice } from '../utils/affiliation';
 import { newId } from '../utils/ids';
 
 interface MembersViewProps {
@@ -423,7 +424,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
     setRenewCardNumber('');
     setRenewInsurance(member.insuranceType || 'Gold');
     setRenewIsPaid(true);
-    setRenewAmount(member.insuranceType === 'Platinum' ? 25 : 20);
+    setRenewAmount(membershipCardPrice(profile, member.insuranceType));
     setRenewMethod('Bonifico');
     setRenewRecordCash(true);
     setRenewCashDateMode('today');
@@ -686,7 +687,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const newMemberEligible365 = isTessera365Eligible(formData.cardIssueDate);
   const renewEligible365 = isTessera365Eligible(renewIssueDate);
   const editEligible365 = editingMember
-    ? isTessera365Eligible(editingMember.cardIssueDate || '2027-09-01')
+    ? isTessera365Eligible(editingMember.cardIssueDate || todayIso())
     : false;
 
   return (
@@ -808,7 +809,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
-                  onClick={() => downloadEmptyExcelTemplate('soci', profile.name)}
+                  onClick={() => downloadEmptyExcelTemplate('soci', profile.name, profile.activeYear)}
                   title="Scarica Modello Excel Vuoto (.xlsx) per Anagrafica Soci"
                   className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-white hover:bg-emerald-50 border border-emerald-200 rounded-lg transition-colors"
                 >
@@ -1779,7 +1780,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                     </label>
                     <input
                       type="date"
-                      value={editingMember.cardIssueDate || '2027-01-15'}
+                      value={editingMember.cardIssueDate || ''}
                       onChange={(e) => {
                         const newIssue = e.target.value;
                         const can365 = isTessera365Eligible(newIssue);
@@ -1806,9 +1807,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       value={editingMember.cardValidityType || 'solare'}
                       onChange={(e) => {
                         const val = e.target.value as CardValidityType;
-                        const issue = editingMember.cardIssueDate || '2027-09-01';
+                        // Senza data di emissione si usa oggi, e la si salva: la scadenza
+                        // non deve mai essere calcolata da una data che non compare nella scheda.
+                        const issue = editingMember.cardIssueDate || todayIso();
                         setEditingMember({
                           ...editingMember,
+                          cardIssueDate: issue,
                           cardValidityType: val,
                           expiryDate: calculateCardExpiryDate(issue, val),
                         });

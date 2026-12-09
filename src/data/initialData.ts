@@ -23,7 +23,7 @@ export const INITIAL_ASSOCIATION_PROFILE: AssociationProfile = {
   affiliation: 'Ente di Promozione Sportiva riconosciuto dal CONI / RASD',
   email: '',
   phone: '',
-  activeYear: 2027,
+  activeYear: new Date().getFullYear(),
 };
 
 export const INITIAL_MEMBERS: Member[] = [];

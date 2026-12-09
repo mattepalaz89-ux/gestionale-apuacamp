@@ -37,7 +37,8 @@ import {
   exportArchivedYearToExcel,
 } from '../utils/export';
 import { formatEuro, calculateCashTotals } from '../utils/finance';
-import { todayIso } from '../utils/dates';
+import { buildYearOptions, todayIso } from '../utils/dates';
+import { affiliationBodyName } from '../utils/affiliation';
 import {
   AssociationProfile,
   Member,
@@ -742,7 +743,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
           `Modulo Tesseramento Annuale ${appState.profile.activeYear} - ${appState.profile.name}`,
         description:
           customParams?.description ||
-          `Richiesta di iscrizione e tesseramento US ACLI ${appState.profile.activeYear} per le attività di ${appState.profile.name}.`,
+          `Richiesta di iscrizione e tesseramento${affiliationBodyName(appState.profile) ? ` ${affiliationBodyName(appState.profile)}` : ''} ${appState.profile.activeYear} per le attività di ${appState.profile.name}.`,
         formType: 'tesseramento',
         customFields: customParams?.fields,
       });
@@ -1224,7 +1225,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
           </div>
         </div>
 
-        {/* Quick Direct Year Selector (2026, 2027, 2028, 2029) without archiving if user just wants to set active year */}
+        {/* Quick Direct Year Selector (anno scorso → due anni avanti, più l'anno attivo) without archiving */}
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -1238,7 +1239,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {[2026, 2027, 2028, 2029].map((yr) => (
+            {buildYearOptions(appState.profile.activeYear).map((yr) => (
               <button
                 key={yr}
                 id={`btn-quick-year-${yr}`}
@@ -1653,7 +1654,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
                 <p className="text-[11px] text-slate-500 mt-1">{tpl.desc}</p>
               </div>
               <button
-                onClick={() => downloadEmptyExcelTemplate(tpl.type, appState.profile.name)}
+                onClick={() => downloadEmptyExcelTemplate(tpl.type, appState.profile.name, appState.profile.activeYear)}
                 className="w-full flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />

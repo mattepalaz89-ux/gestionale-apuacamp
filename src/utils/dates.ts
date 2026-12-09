@@ -84,6 +84,68 @@ function expandTwoDigitYear(yy: number): number {
  * Returns the local calendar date in `'YYYY-MM-DD'` format without UTC shift.
  * Ensures actions performed between 00:00 and 02:00 Italian time have the right local date.
  */
+/** Anno solare in corso secondo l'orologio del dispositivo. Usalo al posto di anni scritti nel codice. */
+export function currentYear(now: Date = new Date()): number {
+  return now.getFullYear();
+}
+
+/**
+ * Anni proposti nei selettori dell'anno attivo: dall'anno scorso a due anni avanti rispetto ad oggi,
+ * più l'anno attivo (anche se fuori da questo intervallo). Ordinati dal più vecchio.
+ */
+export function buildYearOptions(activeYear?: number, now: Date = new Date()): number[] {
+  const y = currentYear(now);
+  const years = new Set<number>([y - 1, y, y + 1, y + 2]);
+  if (typeof activeYear === 'number' && Number.isFinite(activeYear)) years.add(Math.trunc(activeYear));
+  return [...years].sort((a, b) => a - b);
+}
+
+/**
+ * Prossima data (oggi compreso) con il mese/giorno indicati, in formato YYYY-MM-DD.
+ * Es. il 9/12/2026: (5, 31) → "2027-05-31"; (12, 31) → "2026-12-31".
+ */
+export function nextOccurrenceIso(month: number, day: number, now: Date = new Date()): string {
+  const today = todayIso(now);
+  const y = currentYear(now);
+  const mmdd = `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return `${y}-${mmdd}` >= today ? `${y}-${mmdd}` : `${y + 1}-${mmdd}`;
+}
+
+/** Stessa data spostata di N anni (29/02 → 28/02 se l'anno di arrivo non è bisestile). */
+export function addYearsIso(iso: string, years: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return iso;
+  const y = Number(m[1]) + years;
+  let d = Number(m[3]);
+  const mo = Number(m[2]);
+  const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  if (d > lastDay) d = lastDay;
+  return `${y}-${m[2]}-${String(d).padStart(2, '0')}`;
+}
+
+const QUARTER_ENDS: { month: number; day: number; label: string }[] = [
+  { month: 3, day: 31, label: 'Marzo' },
+  { month: 6, day: 30, label: 'Giugno' },
+  { month: 9, day: 30, label: 'Settembre' },
+  { month: 12, day: 31, label: 'Dicembre' },
+];
+
+/** Le prossime `count` fine-trimestre a partire da oggi (per le scorciatoie delle scadenze). */
+export function upcomingQuarterEnds(
+  count = 6,
+  now: Date = new Date()
+): { label: string; date: string }[] {
+  const today = todayIso(now);
+  const out: { label: string; date: string }[] = [];
+  for (let y = currentYear(now); out.length < count; y++) {
+    for (const q of QUARTER_ENDS) {
+      const date = `${y}-${String(q.month).padStart(2, '0')}-${String(q.day).padStart(2, '0')}`;
+      if (date >= today && out.length < count) out.push({ label: `${q.label} ${y}`, date });
+    }
+  }
+  return out;
+}
+
 export function todayIso(now: Date = new Date()): string {
   const yyyy = now.getFullYear();
   const mm = String(now.getMonth() + 1).padStart(2, '0');

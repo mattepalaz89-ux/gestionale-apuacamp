@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { currentYear } from '../utils/dates';
 import {
   Building2,
   Award,
@@ -330,7 +331,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                     type="number"
                     value={draft.activeYear}
                     onChange={(e) =>
-                      setDraft({ ...draft, activeYear: Number(e.target.value) || 2027 })
+                      setDraft({ ...draft, activeYear: Number(e.target.value) || currentYear() })
                     }
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
                   />

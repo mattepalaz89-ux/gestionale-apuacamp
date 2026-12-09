@@ -20,7 +20,7 @@ import {
   PaymentAccountId,
 } from '../types';
 import { formatEuro } from '../utils/finance';
-import { todayIso } from '../utils/dates';
+import { currentYear, todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
 import {
   calculateStaffAnnualSummary,
@@ -57,7 +57,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
   onUpdateProfile,
   onLinkLegacyStaffPayments,
 }) => {
-  const activeYear = profile.activeYear || 2027;
+  const activeYear = profile.activeYear || currentYear();
   const thresholds = useMemo(
     () => ({
       ...DEFAULT_STAFF_THRESHOLDS,

@@ -65,6 +65,7 @@ import {
   uploadFileToDrive,
 } from '../services/googleWorkspace';
 import { todayIso } from '../utils/dates';
+import { membershipCardPrice, membershipReceiptSubtitle } from '../utils/affiliation';
 import { newId } from '../utils/ids';
 import {
   nextReceiptProgressive,
@@ -254,7 +255,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
       }
 
       const ins = member?.insuranceType || 'Gold';
-      const cardAmount = ins === 'Platinum' ? 35 : ins === 'Gold' ? 20 : 10;
+      const cardAmount = membershipCardPrice(profile, ins);
 
       if (matchedExisting && matchedExisting.lineItems && matchedExisting.lineItems.length > 0) {
         setLineItems(matchedExisting.lineItems.map((li) => ({ ...li })));
@@ -356,7 +357,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             id: newId('li-card'),
             category: 'tessera',
             title: `Quota Associativa e Tesseramento ${profile.activeYear} (Copertura ${ins})`,
-            subtitle: `Iscrizione libro soci e copertura assicurativa US ACLI`,
+            subtitle: membershipReceiptSubtitle(profile),
             amount: cardAmount,
             enabled: true,
           },
@@ -467,8 +468,8 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
       title =
         customTitle ||
         `Quota Associativa e Tesseramento ${profile.activeYear} (${ins})`;
-      subtitle = 'Iscrizione annuale libro soci e copertura assicurativa US ACLI';
-      amount = customAmt ?? (ins === 'Platinum' ? 35 : ins === 'Gold' ? 20 : 10);
+      subtitle = membershipReceiptSubtitle(profile, true);
+      amount = customAmt ?? membershipCardPrice(profile, ins);
     } else if (category === 'doposcuola') {
       const currentMonthName = new Date().toLocaleDateString('it-IT', {
         month: 'long',

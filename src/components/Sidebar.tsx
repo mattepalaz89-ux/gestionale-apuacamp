@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { buildYearOptions, currentYear } from '../utils/dates';
 import {
   LayoutDashboard,
   Wallet,
@@ -76,9 +77,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeCardsCount,
   gadgetOrdersCount,
   grantsCount,
-  activeYear = 2027,
-  associationName = 'ASD Apuacamp',
-  affiliation = 'Affiliata US ACLI',
+  activeYear = currentYear(),
+  associationName = '',
+  affiliation = '',
   profile,
   onUpdateProfile,
   isMobileOpen = false,
@@ -109,9 +110,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (profile && onUpdateProfile) {
       onUpdateProfile({
         ...profile,
-        name: draftName.trim() || 'ASD Apuacamp',
-        affiliation: draftAffiliation.trim() || 'Affiliata US ACLI',
-        activeYear: Number(draftYear) || 2026,
+        // Campi lasciati vuoti: si tengono i valori già salvati (mai quelli di un'altra associazione)
+        name: draftName.trim() || profile.name,
+        affiliation: draftAffiliation.trim() || profile.affiliation,
+        activeYear: Number(draftYear) || profile.activeYear,
       });
     }
     setIsEditingBrand(false);
@@ -344,7 +346,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   Anno Sportivo Attivo (o Consulta Archivio)
                 </label>
                 <div className="flex items-center gap-1 mb-1.5">
-                  {[2026, 2027, 2028, 2029].map((yr) => (
+                  {buildYearOptions(Number(draftYear) || profile?.activeYear || activeYear).map((yr) => (
                     <button
                       key={yr}
                       type="button"

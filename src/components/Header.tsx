@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { buildYearOptions, currentYear } from '../utils/dates';
 import {
   Search,
   Plus,
@@ -74,7 +75,7 @@ export const Header: React.FC<HeaderProps> = ({
   notificationCount,
   googleUserEmail,
   associationName = 'Associazione',
-  activeYear = 2027,
+  activeYear = currentYear(),
   onChangeActiveYear,
   driveSyncState = 'idle',
   lastDriveSavedAt,
@@ -159,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
                     Anno Sportivo Attivo ({associationName})
                   </div>
                   <div className="grid grid-cols-4 gap-1">
-                    {[2026, 2027, 2028, 2029].map((yr) => (
+                    {buildYearOptions(activeYear).map((yr) => (
                       <button
                         key={yr}
                         id={`btn-header-select-year-${yr}`}

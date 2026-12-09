@@ -35,7 +35,7 @@ import {
   INITIAL_ASSEMBLIES,
   INITIAL_GRANTS,
 } from '../data/initialData';
-import { parseToIsoDate } from './dates';
+import { currentYear, parseToIsoDate } from './dates';
 import { newId } from './ids';
 
 export const CURRENT_SCHEMA_VERSION = 2;
@@ -213,7 +213,7 @@ function normalizeOptionalDatePreservingOriginal(
  * - Initializes `version`, `updatedAt`, `updatedBy`, `receipts: []`, and `schemaVersion: 2`.
  */
 function migrateV1ToV2(state: AppState): AppState {
-  const activeYear = state.profile?.activeYear || 2027;
+  const activeYear = state.profile?.activeYear || currentYear();
 
   const members: Member[] = (state.members || []).map((m) => ({
     ...m,
@@ -316,7 +316,7 @@ export function isFutureSchemaVersion(raw: unknown): boolean {
  * Accepts any raw JSON object (v1 without `schemaVersion` or v2+) and upgrades it to at least `CURRENT_SCHEMA_VERSION`
  * without ever downgrading a future `schemaVersion`, discarding unknown fields, or silently corrupting unparseable dates.
  */
-export function migrateState(raw: unknown, fallbackYear = 2027): AppState {
+export function migrateState(raw: unknown, fallbackYear = currentYear()): AppState {
   const parsed =
     raw && typeof raw === 'object'
       ? (raw as Partial<AppState> & {

@@ -12,7 +12,7 @@ import {
   ReceiptTemplateConfig,
 } from '../types';
 import { formatEuro } from './finance';
-import { todayIso } from './dates';
+import { currentYear, todayIso } from './dates';
 
 /**
  * Libreria predefinita di campi per la generazione dei Moduli Google (Google Forms).
@@ -483,8 +483,8 @@ export function resolveDynamicTextPlaceholders(
     '{{cf_socio}}': ctx.cf_socio || 'Registrato agli atti',
     '{{indirizzo_socio}}': ctx.indirizzo_socio || '-',
     '{{tessera}}': ctx.tessera || 'In corso di rilascio',
-    '{{scadenza_tessera}}': ctx.scadenza_tessera || '31/12/' + String(ctx.anno || 2027),
-    '{{assicurazione}}': ctx.assicurazione || 'Gold',
+    '{{scadenza_tessera}}': ctx.scadenza_tessera || '31/12/' + String(ctx.anno || currentYear()),
+    '{{assicurazione}}': ctx.assicurazione || '-',
     '{{attivita}}': ctx.attivita || 'Quota Associativa Istituzionale',
     '{{importo}}': formattedAmount,
     '{{totale_lordo}}': ctx.totale_lordo || formattedAmount,
@@ -493,8 +493,9 @@ export function resolveDynamicTextPlaceholders(
     '{{buono_importo}}': ctx.buono_importo || '€ 0,00',
     '{{metodo_pagamento}}': ctx.metodo_pagamento || 'Bonifico',
     '{{data}}': ctx.data || todayIso(),
-    '{{numero_ricevuta}}': ctx.numero_ricevuta || '2027/R-001',
-    '{{anno}}': String(ctx.anno || 2027),
+    // Mai un numero di ricevuta inventato su un documento fiscale
+    '{{numero_ricevuta}}': ctx.numero_ricevuta || '-',
+    '{{anno}}': String(ctx.anno || currentYear()),
     '{{asd_nome}}': ctx.asd_nome || 'Associazione Sportiva Dilettantistica',
     '{{asd_cf}}': ctx.asd_cf || '',
     '{{asd_iban}}': ctx.asd_iban || '',

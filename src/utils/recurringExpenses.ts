@@ -5,6 +5,7 @@ import {
   RecurringExpensePlan,
 } from '../types';
 import { parseAnyDate } from './notifications';
+import { currentYear } from './dates';
 
 export interface RecurringExpenseOccurrence {
   planId: string;
@@ -95,7 +96,7 @@ export function addMonthsClamped(
  */
 export function generateScheduledOccurrencesForPlan(
   plan: RecurringExpensePlan,
-  activeYear: number = 2027
+  activeYear: number = currentYear()
 ): Omit<RecurringExpenseOccurrence, 'isPaidInCashFlow' | 'matchedTransactionId'>[] {
   const startParsed = parseAnyDate(plan.startDate);
   if (!startParsed) return [];
@@ -163,7 +164,7 @@ export function generateScheduledOccurrencesForPlan(
 export function evaluateRecurringExpensePlans(
   plans: RecurringExpensePlan[],
   transactions: CashTransaction[],
-  activeYear: number = 2027
+  activeYear: number = currentYear()
 ): EvaluatedRecurringExpensePlan[] {
   return plans.map((plan) => {
     const rawOccurrences = generateScheduledOccurrencesForPlan(plan, activeYear);

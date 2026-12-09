@@ -17,7 +17,7 @@ import {
 import { GrantItem, GrantStatus, GrantDocument } from '../types';
 import { formatEuro } from '../utils/finance';
 import { parseAnyDate, diffDays } from '../utils/notifications';
-import { todayIso } from '../utils/dates';
+import { nextOccurrenceIso, todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
 import {
   uploadFileToDrive,
@@ -64,8 +64,8 @@ export const GrantsView: React.FC<GrantsViewProps> = ({
   const [editingGrant, setEditingGrant] = useState<GrantItem | null>(null);
   const [title, setTitle] = useState('');
   const [promoter, setPromoter] = useState('');
-  const [submissionDeadline, setSubmissionDeadline] = useState('2027-05-31');
-  const [reportingDeadline, setReportingDeadline] = useState('2027-12-15');
+  const [submissionDeadline, setSubmissionDeadline] = useState(() => nextOccurrenceIso(5, 31));
+  const [reportingDeadline, setReportingDeadline] = useState(() => nextOccurrenceIso(12, 15));
   const [status, setStatus] = useState<GrantStatus>('in_preparazione');
   const [requestedAmount, setRequestedAmount] = useState('5000');
   const [approvedAmount, setApprovedAmount] = useState('0');
@@ -94,8 +94,8 @@ export const GrantsView: React.FC<GrantsViewProps> = ({
     setEditingGrant(null);
     setTitle('');
     setPromoter('');
-    setSubmissionDeadline('2027-05-31');
-    setReportingDeadline('2027-12-15');
+    setSubmissionDeadline(nextOccurrenceIso(5, 31));
+    setReportingDeadline(nextOccurrenceIso(12, 15));
     setStatus('in_preparazione');
     setRequestedAmount('5000');
     setApprovedAmount('0');

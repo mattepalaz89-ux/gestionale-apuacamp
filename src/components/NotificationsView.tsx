@@ -41,7 +41,7 @@ import {
   diffDays,
 } from '../utils/notifications';
 import { formatEuro } from '../utils/finance';
-import { todayIso } from '../utils/dates';
+import { nextOccurrenceIso, todayIso, upcomingQuarterEnds } from '../utils/dates';
 import { newId } from '../utils/ids';
 import { NavTab } from './Sidebar';
 
@@ -93,7 +93,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   const [editingCustomId, setEditingCustomId] = useState<string | null>(null);
   const [manualTitle, setManualTitle] = useState('');
   const [manualDesc, setManualDesc] = useState('');
-  const [manualDate, setManualDate] = useState('2027-12-31');
+  const [manualDate, setManualDate] = useState(() => nextOccurrenceIso(12, 31));
   const [manualCategory, setManualCategory] =
     useState<CriticalDeadlineCategory>('bandi_contributi');
   const [manualRecurrence, setManualRecurrence] = useState('Bando / Scadenza Fissa');
@@ -235,7 +235,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     setEditingCustomId(null);
     setManualTitle('');
     setManualDesc('');
-    setManualDate('2027-12-31');
+    setManualDate(nextOccurrenceIso(12, 31));
     setManualCategory('bandi_contributi');
     setManualRecurrence('Bando / Scadenza Fissa');
     setAlsoCreateGrant(true);
@@ -1110,14 +1110,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   <span className="text-[10px] font-bold text-slate-500">Scelta rapida data:</span>
-                  {[
-                    { label: 'Dicembre 2026', date: '2026-12-31' },
-                    { label: 'Marzo 2027', date: '2027-03-31' },
-                    { label: 'Giugno 2027', date: '2027-06-30' },
-                    { label: 'Settembre 2027', date: '2027-09-30' },
-                    { label: 'Dicembre 2027', date: '2027-12-31' },
-                    { label: 'Dicembre 2028', date: '2028-12-31' },
-                  ].map((preset) => (
+                  {upcomingQuarterEnds(6).map((preset) => (
                     <button
                       key={preset.date}
                       type="button"

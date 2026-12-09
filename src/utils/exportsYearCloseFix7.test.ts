@@ -26,7 +26,7 @@ const DESC = '- Rimborso spese trasferta';
 // Helper: esegue un export .xlsx in una cartella temporanea e rilegge il file
 // ---------------------------------------------------------------------------
 async function runXlsxExport(fn: () => Promise<void>): Promise<XLSX.WorkBook> {
-  XLSX.set_fs(fs);
+  if (typeof (XLSX as any).set_fs === 'function') (XLSX as any).set_fs(fs); // xlsx 0.20.x in Node; la 0.18.x non lo espone
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fix7-'));
   const prev = process.cwd();
   process.chdir(dir);

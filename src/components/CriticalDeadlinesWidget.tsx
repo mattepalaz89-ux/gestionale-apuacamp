@@ -27,7 +27,7 @@ import {
   formatRemainingTimeHuman,
   getVisualAlertMeta,
 } from '../utils/criticalDeadlines';
-import { todayIso } from '../utils/dates';
+import { nextOccurrenceIso, todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
 import { NavTab } from './Sidebar';
 
@@ -107,7 +107,7 @@ export const CriticalDeadlinesWidget: React.FC<CriticalDeadlinesWidgetProps> = (
   const [editingProposedId, setEditingProposedId] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
-  const [newDate, setNewDate] = useState('2027-12-31');
+  const [newDate, setNewDate] = useState(() => nextOccurrenceIso(12, 31));
   const [newCategory, setNewCategory] = useState<CriticalDeadlineCategory>('bandi_contributi');
   const [newRecurrenceLabel, setNewRecurrenceLabel] = useState('Bando / Scadenza Fissa');
   const [alsoCreateGrant, setAlsoCreateGrant] = useState<boolean>(true);
@@ -274,7 +274,7 @@ export const CriticalDeadlinesWidget: React.FC<CriticalDeadlinesWidgetProps> = (
     setEditingProposedId(null);
     setNewTitle('');
     setNewDesc('');
-    setNewDate('2027-12-31');
+    setNewDate(nextOccurrenceIso(12, 31));
     setNewCategory('bandi_contributi');
     setNewRecurrenceLabel('Bando / Scadenza Fissa');
     setAlsoCreateGrant(true);

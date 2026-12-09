@@ -1,5 +1,5 @@
 import { IssuedReceipt, PaymentMethod, TaxDeductionRules } from '../types';
-import { parseToIsoDate } from './dates';
+import { currentYear, parseToIsoDate } from './dates';
 
 export const DEFAULT_RECEIPT_NUMBER_FORMAT = '{n}/{anno}';
 
@@ -194,7 +194,7 @@ export function isPlaceholderFiscalCode(cf?: string): boolean {
  */
 export function extractReceiptYearFromDate(
   dateStr?: string,
-  fallbackYear = 2027
+  fallbackYear = currentYear()
 ): number {
   const iso = parseToIsoDate(dateStr);
   if (iso) {

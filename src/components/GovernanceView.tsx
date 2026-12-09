@@ -33,6 +33,8 @@ import {
 } from '../services/googleWorkspace';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { parseAnyDate, diffDays } from '../utils/notifications';
+import { addYearsIso, currentYear, todayIso } from '../utils/dates';
+import { approvalAssemblyDates, approvalAssemblyTitle } from '../utils/assemblies';
 
 interface GovernanceViewProps {
   roles: AssociationRole[];
@@ -79,19 +81,36 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
   const [personName, setPersonName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [appointmentDate, setAppointmentDate] = useState('2027-01-10');
-  const [expiryDate, setExpiryDate] = useState('2028-01-10');
+  const [appointmentDate, setAppointmentDate] = useState(() => todayIso());
+  const [expiryDate, setExpiryDate] = useState(() => addYearsIso(todayIso(), 1));
   const [notes, setNotes] = useState('');
 
   // Assembly modal state
   const [isAsmModalOpen, setIsAsmModalOpen] = useState(false);
-  const [asmYear, setAsmYear] = useState(2027);
-  const [asmTitle, setAsmTitle] = useState(
-    'Assemblea Ordinaria Soci - Approvazione Rendiconto Economico-Finanziario 2027'
-  );
+  // Esercizio proposto: l'anno attivo (il rendiconto si approva entro il 30/04 dell'anno dopo)
+  const defaultAsmYear = profile.activeYear || currentYear();
+  const [asmYear, setAsmYear] = useState(defaultAsmYear);
+  const [asmTitle, setAsmTitle] = useState(() => approvalAssemblyTitle(defaultAsmYear));
   const [asmType, setAsmType] = useState<AssemblyMeeting['type']>('ordinaria_rendiconto');
-  const [asmScheduled, setAsmScheduled] = useState('2028-04-15');
-  const [asmDeadline, setAsmDeadline] = useState('2028-04-30');
+  const [asmScheduled, setAsmScheduled] = useState(
+    () => approvalAssemblyDates(defaultAsmYear).scheduledDate
+  );
+  const [asmDeadline, setAsmDeadline] = useState(
+    () => approvalAssemblyDates(defaultAsmYear).approvalDeadline
+  );
+
+  // Cambiando l'esercizio, titolo e date seguono solo se non sono stati modificati a mano
+  const handleAsmYearChange = (nextYear: number) => {
+    const prevDates = approvalAssemblyDates(asmYear);
+    if (asmTitle === approvalAssemblyTitle(asmYear)) setAsmTitle(approvalAssemblyTitle(nextYear));
+    if (asmScheduled === prevDates.scheduledDate) {
+      setAsmScheduled(approvalAssemblyDates(nextYear).scheduledDate);
+    }
+    if (asmDeadline === prevDates.approvalDeadline) {
+      setAsmDeadline(approvalAssemblyDates(nextYear).approvalDeadline);
+    }
+    setAsmYear(nextYear);
+  };
   const [asmSummary, setAsmSummary] = useState('');
 
   // Load Drive folder and files when connected
@@ -141,8 +160,8 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
       setPersonName('');
       setPhone('');
       setEmail('');
-      setAppointmentDate('2027-01-10');
-      setExpiryDate('2028-01-10');
+      setAppointmentDate(todayIso());
+      setExpiryDate(addYearsIso(todayIso(), 1));
       setNotes('');
     }
     setIsRoleModalOpen(true);
@@ -955,7 +974,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
                     type="number"
                     required
                     value={asmYear}
-                    onChange={(e) => setAsmYear(Number(e.target.value))}
+                    onChange={(e) => handleAsmYearChange(Number(e.target.value))}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
                   />
                 </div>

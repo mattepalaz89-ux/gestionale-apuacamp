@@ -216,6 +216,11 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 - **Apostrofo anti-formula solo nel CSV.** `sanitizeSpreadsheetRows` / `sanitizeSpreadsheetCellString` (apostrofo davanti a `= + - @`) si usano **solo** per i file `.csv`, e nel CSV ogni campo di testo passa da `escapeCsvCell` (tra virgolette). Per Excel (`.xlsx`, SheetJS) e Google Sheets (`valueInputOption: 'RAW'`) si usa `normalizeSpreadsheetRows`: lì il testo è già salvato come testo e l'apostrofo resterebbe visibile (`'+39 349 …`). MAI rimettere `sanitizeSpreadsheetRows` negli export Excel o Sheets.
 - **Chiusura dell'anno (`archiveFiscalYearState`).** Crea l'assemblea `ordinaria_rendiconto` "Approvazione Rendiconto Economico-Finanziario <anno chiuso>" con scadenza 30/04 dell'anno nuovo, solo se non ne esiste già una per quell'anno (quella esistente non si tocca). Sposta `accountingGoogleSheetId/Url` nell'archivio dell'anno chiuso e li azzera nel profilo: il Foglio Google dell'anno chiuso non deve mai essere svuotato e riscritto con i dati dell'anno nuovo.
 
+### 5.6 Più associazioni, nessun dato scritto nel codice
+- **Mai anni fissi.** Per l'anno predefinito usa `currentYear()` (`src/utils/dates.ts`). Nei selettori dell'anno usa `buildYearOptions(activeYear)`. Nelle date proposte dai moduli usa `nextOccurrenceIso(mese, giorno)` / `upcomingQuarterEnds()`. Nell'assemblea di approvazione usa `approvalAssemblyTitle` / `approvalAssemblyDates` (`src/utils/assemblies.ts`).
+- **Mai dati di un'associazione specifica** (saldi, prezzi, nome dell'ente, numeri di tessera). L'ente si ricava da `profile.affiliation` (`affiliationBodyName`, `membershipReceiptSubtitle`, `pendingCardNumberLabel` in `src/utils/affiliation.ts`). Il prezzo delle tessere viene da `profile.cardTypes[].defaultPrice` (`membershipCardPrice`, 0 se non impostato). I saldi dell'anno precedente si prendono da `archivedYears` dell'associazione.
+- **Mai valori inventati sui documenti.** Un campo mancante si lascia vuoto o con "-" (es. `{{numero_ricevuta}}`), e una data mancante non si sostituisce con una data finta.
+
 ---
 
 ## 6. Suite di Test Unitari e Verifica Build (`npm run check`)

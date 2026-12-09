@@ -14,6 +14,7 @@ import {
 import { parseAmount } from './finance';
 import { newId } from './ids';
 import {
+  currentYear,
   todayIso,
   parseToIsoDate,
   excelSerialToIsoDate,
@@ -78,12 +79,12 @@ export function excelSerialToISODate(serial: number): string | null {
  */
 export function tryParseTransactionDate(
   raw: string | number | Date | undefined | null,
-  fallbackYear: number = 2027
+  fallbackYear: number = currentYear()
 ): string | null {
   return parseToIsoDate(raw, fallbackYear);
 }
 
-export function normalizeTransactionDate(raw: string, fallbackYear: number = 2027): string {
+export function normalizeTransactionDate(raw: string, fallbackYear: number = currentYear()): string {
   const iso = parseToIsoDate(raw, fallbackYear);
   if (iso) return iso;
   return (raw || '').trim();
@@ -586,7 +587,7 @@ export function parseMembersFromGoogleFormResponses(
  */
 export function parseTransactionsFromRows(
   rows: string[][],
-  defaultYear: number = 2027
+  defaultYear: number = currentYear()
 ): CashTransaction[] {
   if (!rows || rows.length === 0) return [];
 
@@ -822,7 +823,8 @@ export function parseTransactionsFromRows(
  */
 export async function downloadEmptyExcelTemplate(
   type: 'soci' | 'cassa' | 'eventi' | 'gadget',
-  associationName?: string
+  associationName?: string,
+  year: number = currentYear()
 ): Promise<void> {
   const XLSX = await import('xlsx');
   const safeSlug =
@@ -836,8 +838,8 @@ export async function downloadEmptyExcelTemplate(
   let sheetName = '';
 
   if (type === 'soci') {
-    sheetName = 'Modello_Soci_2027';
-    filename = `Modello_Vuoto_Soci_${safeSlug}_2027.xlsx`;
+    sheetName = `Modello_Soci_${year}`;
+    filename = `Modello_Vuoto_Soci_${safeSlug}_${year}.xlsx`;
     headers = [
       'Nome Bimbo/a',
       'Data Nascita (GG/MM/AAAA)',
@@ -872,7 +874,7 @@ export async function downloadEmptyExcelTemplate(
       'laura.bianchi@example.com',
       '27PC00001',
       'SI',
-      '31/12/2027',
+      `31/12/${year}`,
       'Gold',
       'SI',
       'Nessuna',
@@ -881,8 +883,8 @@ export async function downloadEmptyExcelTemplate(
       'Solare',
     ];
   } else if (type === 'cassa') {
-    sheetName = 'Modello_Cassa_2027';
-    filename = `Modello_Vuoto_Cassa_${safeSlug}_2027.xlsx`;
+    sheetName = `Modello_Cassa_${year}`;
+    filename = `Modello_Vuoto_Cassa_${safeSlug}_${year}.xlsx`;
     headers = [
       'Data (AAAA-MM-GG o GG/MM/AAAA)',
       'Categoria (Evento / SummerCamp / Selva / Tessere / Staff / Tasse e Formalità / Servizi esterni / Acquisto Strumenti / Gadget / Marketing / Bandi e Fondi Pubbl / Donazioni enti)',
@@ -892,7 +894,7 @@ export async function downloadEmptyExcelTemplate(
       'Dettagli / Causale',
     ];
     sampleRow = [
-      '2027-01-15',
+      `${year}-01-15`,
       'Tessere',
       '20,00',
       '',
@@ -901,7 +903,7 @@ export async function downloadEmptyExcelTemplate(
     ];
   } else if (type === 'eventi') {
     sheetName = 'Modello_Iscritti_Evento';
-    filename = `Modello_Vuoto_Iscritti_Evento_${safeSlug}_2027.xlsx`;
+    filename = `Modello_Vuoto_Iscritti_Evento_${safeSlug}_${year}.xlsx`;
     headers = [
       'Nome Bimbo/a',
       'Genitore / Tutore',
@@ -930,7 +932,7 @@ export async function downloadEmptyExcelTemplate(
     ];
   } else {
     sheetName = 'Modello_Prenotazioni_Gadget';
-    filename = `Modello_Vuoto_Gadget_${safeSlug}_2027.xlsx`;
+    filename = `Modello_Vuoto_Gadget_${safeSlug}_${year}.xlsx`;
     headers = [
       'Data',
       'Nome Bimbo/a',
@@ -947,7 +949,7 @@ export async function downloadEmptyExcelTemplate(
       'Note',
     ];
     sampleRow = [
-      '2027-02-01',
+      `${year}-02-01`,
       'Mario Rossi (Esempio)',
       'Laura Bianchi',
       'laura@example.com',
