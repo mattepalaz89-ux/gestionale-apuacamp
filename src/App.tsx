@@ -82,6 +82,7 @@ import {
   setLastDailyBackupDate,
   migrateLegacyLocalStorageSnapshots,
   clearLocalAccountData,
+  subscribeLocalDbWriteStatus,
 } from './utils/localDb';
 import { anonymizeArchivedHealthData } from './utils/sanitize';
 import { decideSyncAction, decideSaveAction } from './utils/syncOrder';
@@ -150,6 +151,11 @@ function detectLegalRouteFromLocation(): LegalPageType | null {
   }
   return null;
 }
+
+
+// FIX 6: ruolo della scheda del browser (una sola scheda può modificare i dati)
+type TabRole = 'pending' | 'writer' | 'reader';
+const WRITER_TAB_LOCK_NAME = 'gestionale-asd-writer';
 
 export default function App() {
   const [googleUserEmail, setGoogleUserEmail] = useState<string | null>(null);
@@ -237,6 +243,30 @@ export default function App() {
     driveReadyRef.current = ready;
     setIsDriveReady(ready);
   };
+  // FIX 6: una sola scheda del browser alla volta può modificare i dati (Web Locks).
+  // 'pending' = in attesa del lock, 'writer' = questa scheda modifica, 'reader' = sola lettura.
+  const supportsTabLock =
+    typeof navigator !== 'undefined' && !!navigator.locks && typeof navigator.locks.request === 'function';
+  const tabRoleRef = useRef<TabRole>(supportsTabLock ? 'pending' : 'writer');
+  const [tabRole, setTabRole] = useState<TabRole>(tabRoleRef.current);
+  // true appena un'altra scheda ha preso il controllo: blocca subito le modifiche
+  const writerLockLostRef = useRef<boolean>(false);
+  const tabRoleDecidedRef = useRef<{ promise: Promise<TabRole>; resolve: (role: TabRole) => void } | null>(null);
+  if (!tabRoleDecidedRef.current) {
+    let resolveRole: (role: TabRole) => void = () => {};
+    const promise = new Promise<TabRole>((resolve) => {
+      resolveRole = resolve;
+    });
+    tabRoleDecidedRef.current = { promise, resolve: resolveRole };
+    if (!supportsTabLock) resolveRole('writer');
+  }
+  const markTabRole = (role: TabRole) => {
+    tabRoleRef.current = role;
+    setTabRole(role);
+    tabRoleDecidedRef.current?.resolve(role);
+  };
+  const isReadOnlyTab = () => tabRoleRef.current !== 'writer' || writerLockLostRef.current;
+
   // FIX 2: true when logged in with Google but the Drive database has not been loaded yet (or failed to load)
   const isEditingBlocked = () => !!googleUserEmailRef.current && !driveReadyRef.current;
   // FIX anti-wipe: number of records last seen on Drive (to refuse uploading an empty/shrunk state)
@@ -368,6 +398,10 @@ export default function App() {
 
   // Push current state to Google Drive immediately (and trigger daily automatic backup if not yet done today)
   const pushStateToGoogleDriveNow = useCallback(async (stateToPush: AppState, email: string) => {
+    // FIX 6: una scheda in sola lettura non scrive mai su Drive
+    if (tabRoleRef.current !== 'writer') {
+      throw new Error('READ_ONLY_TAB');
+    }
     // FIX anti-wipe (1): never write before the remote DB was read in this session
     if (!driveReadyRef.current) {
       throw new Error('DRIVE_NOT_READY');
@@ -516,6 +550,9 @@ export default function App() {
   // using optimistic concurrency (decideSyncAction) and per-account IndexedDB snapshot
   const pullStateFromGoogleDrive = useCallback(
     async (email: string) => {
+      // FIX 6: decide prima se questa scheda può modificare i dati; in sola lettura non carica né scrive nulla
+      const role = await tabRoleDecidedRef.current!.promise;
+      if (role !== 'writer' || writerLockLostRef.current) return;
       setDriveSyncState('loading');
       try {
         // Ensure the "Gestionale ASD" folder structure exists on Drive (serialized under module lock)
@@ -884,6 +921,8 @@ export default function App() {
 
   // Auto-save in real time on every change to Local IndexedDB, Local PC File, and Google Drive (via SaveQueue)
   useEffect(() => {
+    // FIX 6: una scheda in sola lettura non scrive nulla (né IndexedDB, né file, né Drive)
+    if (isReadOnlyTab()) return;
     // Blocco 1.3: Do not write anything until startup resolution has finished loading Drive or snapshot:local
     if (!isStartupResolved || isHydratingFromDriveRef.current || syncConflictModal.isOpen) return;
 
@@ -955,6 +994,7 @@ export default function App() {
 
   // Blocco 1.1: Check remote Drive file version on periodic 60s poll and when tab returns to foreground
   const checkRemoteDriveUpdates = useCallback(async () => {
+    if (isReadOnlyTab()) return; // FIX 6
     const email = googleUserEmailRef.current;
     const fileId = liveDriveFileIdRef.current;
     if (
@@ -1080,6 +1120,7 @@ export default function App() {
   useEffect(() => {
     if (!googleUserEmail) return;
     const interval = setInterval(async () => {
+      if (isReadOnlyTab()) return; // FIX 6
       if (!driveReadyRef.current || isHydratingFromDriveRef.current || syncConflictModal.isOpen) return;
       if (liveDriveFileIdRef.current) {
         await checkRemoteDriveUpdates();
@@ -1416,8 +1457,76 @@ export default function App() {
   const redoStackRef = useRef<{ state: AppState; label: string }[]>([]);
   const lastActionTimestampRef = useRef<number>(0);
 
+  // FIX 6: all'avvio questa scheda prova a diventare l'unica che modifica i dati.
+  // Se un'altra scheda lo è già, questa resta in sola lettura con il pulsante "Usa questa scheda".
+  useEffect(() => {
+    if (!supportsTabLock) return;
+    let releaseWriterLock: () => void = () => {};
+    const heldUntilClose = new Promise<void>((resolve) => {
+      releaseWriterLock = resolve;
+    });
+    // Attende fino a 2 s: dopo un ricaricamento la pagina precedente libera il controllo con un
+    // piccolo ritardo, e la scheda non deve finire in sola lettura per questo.
+    const giveUp = new AbortController();
+    const giveUpTimer = setTimeout(() => giveUp.abort(), 2000);
+    let acquired = false;
+    navigator.locks
+      .request(WRITER_TAB_LOCK_NAME, { signal: giveUp.signal }, async () => {
+        clearTimeout(giveUpTimer);
+        acquired = true;
+        markTabRole('writer');
+        await heldUntilClose;
+      })
+      .catch(async () => {
+        clearTimeout(giveUpTimer);
+        if (!acquired) {
+          // Un'altra scheda sta già modificando i dati
+          markTabRole('reader');
+          return;
+        }
+        // Un'altra scheda ha premuto "Usa questa scheda": niente più modifiche qui.
+        // Si salva su Drive solo quello che era già in attesa, poi sola lettura.
+        writerLockLostRef.current = true;
+        try {
+          await driveSaveQueueRef.current?.flush();
+        } catch {
+          // il salvataggio in attesa è fallito: la nuova scheda ricarica comunque da Drive
+        }
+        markTabRole('reader');
+      });
+    return () => {
+      clearTimeout(giveUpTimer);
+      giveUp.abort();
+      releaseWriterLock();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // FIX 6: "Usa questa scheda": prende il controllo dalla scheda che lo aveva e ricarica i dati
+  const handleUseThisTab = async () => {
+    if (supportsTabLock) {
+      await new Promise<void>((resolve) => {
+        navigator.locks
+          .request(WRITER_TAB_LOCK_NAME, { steal: true }, () => {
+            resolve();
+            return new Promise<void>(() => {}); // tenuto fino al ricaricamento della pagina
+          })
+          .catch(() => resolve());
+      });
+    }
+    window.location.reload();
+  };
+
+  // FIX 6: avviso persistente se il browser non riesce a salvare i dati sul dispositivo
+  const [localDbWriteFailed, setLocalDbWriteFailed] = useState<boolean>(false);
+  useEffect(() => subscribeLocalDbWriteStatus((ok) => setLocalDbWriteFailed(!ok)), []);
+
   // FIX 2: refuses edits while the Drive database is not loaded; records genuine pre-login edits
   const guardEdit = (): boolean => {
+    if (isReadOnlyTab()) {
+      setRemoteUpdatedNotice('Modifica NON salvata: il gestionale è aperto in un\'altra scheda.');
+      return false;
+    }
     if (isEditingBlocked()) {
       setRemoteUpdatedNotice(
         'Modifica NON salvata: il database non è ancora stato caricato da Google Drive.'
@@ -2398,6 +2507,20 @@ export default function App() {
             onCloseFullManual={() => setIsFullManualOpen(false)}
           />
 
+          {/* FIX 6: il browser non riesce a salvare i dati sul dispositivo */}
+          {localDbWriteFailed && (
+            <div
+              id="local-db-error-banner"
+              role="alert"
+              className="no-print mb-4 bg-rose-50 border border-rose-300 rounded-xl px-4 py-3 text-sm text-rose-950"
+            >
+              <strong>Il browser non riesce a salvare i dati su questo dispositivo.</strong>{' '}
+              {googleUserEmail
+                ? 'Le modifiche vengono salvate solo su Google Drive.'
+                : 'Collega Google Drive o scarica un backup prima di chiudere la pagina.'}
+            </div>
+          )}
+
           {/* Banner if remote database was updated from another device and auto-pulled (Blocco 1.1) */}
           {remoteUpdatedNotice && (
             <div className="no-print mb-4 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-950 shadow-2xs">
@@ -3097,7 +3220,32 @@ export default function App() {
 
       {/* FIX 2: read-only overlay while the Drive database is loading or failed to load.
           Sits above everything (z-60), including the sidebar (z-50): while it is shown no modal can be opened. */}
-      {googleUserEmail && !isDriveReady && (
+      {/* FIX 6: scheda in sola lettura perché il gestionale è aperto in un'altra scheda */}
+      {tabRole === 'reader' && (
+        <div
+          id="other-tab-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="other-tab-overlay-title"
+          className="no-print fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4 text-sm text-slate-800">
+            <h2 id="other-tab-overlay-title" className="font-bold text-slate-900 text-base">
+              Il gestionale è aperto in un&apos;altra scheda
+            </h2>
+            <p>Si lavora in una scheda alla volta, così i dati non si sovrascrivono.</p>
+            <button
+              type="button"
+              onClick={() => void handleUseThisTab()}
+              className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg"
+            >
+              Usa questa scheda
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tabRole !== 'reader' && googleUserEmail && !isDriveReady && (
         <div
           id="drive-loading-overlay"
           className="no-print fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"

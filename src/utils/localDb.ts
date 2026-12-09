@@ -49,6 +49,28 @@ export interface LocalSnapshotRecord {
 // Fallback in-memory store for Node test environment or strict private browsing without IndexedDB
 const memoryStore = new Map<string, LocalSnapshotRecord>();
 
+// FIX 6: l'app deve sapere se il browser NON riesce a salvare i dati sul dispositivo
+// (memoria piena, navigazione privata, IndexedDB bloccato): in quel caso i dati restano solo in memoria.
+type LocalDbWriteListener = (ok: boolean, error?: unknown) => void;
+const localDbWriteListeners = new Set<LocalDbWriteListener>();
+
+export function subscribeLocalDbWriteStatus(listener: LocalDbWriteListener): () => void {
+  localDbWriteListeners.add(listener);
+  return () => {
+    localDbWriteListeners.delete(listener);
+  };
+}
+
+function notifyLocalDbWrite(ok: boolean, error?: unknown) {
+  for (const listener of localDbWriteListeners) {
+    try {
+      listener(ok, error);
+    } catch {
+      // un listener difettoso non deve bloccare il salvataggio
+    }
+  }
+}
+
 export function normalizeAccountKey(email?: string | null): string {
   const clean = (email || '').trim().toLowerCase();
   return clean || 'local';
@@ -107,6 +129,7 @@ async function idbGetRecord(key: string): Promise<LocalSnapshotRecord | null> {
 async function idbPutRecord(record: LocalSnapshotRecord): Promise<void> {
   memoryStore.set(record.key, record);
   if (!hasIndexedDB()) {
+    notifyLocalDbWrite(false, new Error('IndexedDB non disponibile'));
     return;
   }
   try {
@@ -124,8 +147,10 @@ async function idbPutRecord(record: LocalSnapshotRecord): Promise<void> {
         reject(req.error);
       };
     });
+    notifyLocalDbWrite(true);
   } catch (err) {
     console.warn('Salvataggio IndexedDB non riuscito, usato fallback in memoria:', err);
+    notifyLocalDbWrite(false, err);
   }
 }
 
@@ -384,7 +409,26 @@ export async function updateLastSyncedVersion(
   await idbPutRecord(record);
 }
 
+// FIX 6: la data dell'ultimo backup giornaliero NON sta più dentro la copia locale dei dati:
+// l'autosave riscriveva quella copia in contemporanea e la data andava persa (backup giornaliero doppio).
+// Ora è salvata a parte, in modo sincrono (memoria + localStorage).
+const dailyBackupMemory = new Map<string, string>();
+const dailyBackupKey = (email: string) => `gestionale_asd_last_daily_backup:${normalizeAccountKey(email)}`;
+
 export async function getLastDailyBackupDate(email: string): Promise<string | null> {
+  const key = dailyBackupKey(email);
+  const inMemory = dailyBackupMemory.get(key);
+  if (inMemory) return inMemory;
+  try {
+    const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    if (stored) {
+      dailyBackupMemory.set(key, stored);
+      return stored;
+    }
+  } catch {
+    // localStorage non disponibile: si usa il valore legacy qui sotto
+  }
+  // Valore scritto dalle versioni precedenti dentro la copia locale
   const record = await loadLocalSnapshotRecord(email);
   return record?.lastDailyBackupDate || null;
 }
@@ -393,10 +437,13 @@ export async function setLastDailyBackupDate(
   email: string,
   isoDateYYYYMMDD: string
 ): Promise<void> {
-  const record = await loadLocalSnapshotRecord(email);
-  if (!record) return;
-  record.lastDailyBackupDate = isoDateYYYYMMDD;
-  await idbPutRecord(record);
+  const key = dailyBackupKey(email);
+  dailyBackupMemory.set(key, isoDateYYYYMMDD);
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, isoDateYYYYMMDD);
+  } catch {
+    // resta in memoria per questa sessione
+  }
 }
 
 export async function deleteLocalSnapshot(email: string): Promise<void> {
@@ -412,6 +459,7 @@ export async function deleteLocalSnapshot(email: string): Promise<void> {
  */
 export async function clearLocalAccountData(email?: string | null): Promise<void> {
   const norm = normalizeAccountKey(email);
+  dailyBackupMemory.delete(dailyBackupKey(norm));
   await idbDeleteRecord(makeStoreKey(norm));
   if (norm !== 'local') {
     await idbDeleteRecord(makeStoreKey('local'));
@@ -426,6 +474,7 @@ export async function clearLocalAccountData(email?: string | null): Promise<void
       localStorage.removeItem(`${LEGACY_V4_KEY_PREFIX}${norm}`);
       localStorage.removeItem(`driveDbFileId:${norm}`);
       localStorage.removeItem(`lastDailyBackup:${norm}`);
+      localStorage.removeItem(dailyBackupKey(norm));
 
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -484,6 +533,7 @@ export async function listStoredAccounts(): Promise<string[]> {
 
 export function clearMemoryStoreForTests(): void {
   memoryStore.clear();
+  dailyBackupMemory.clear();
 }
 
 
