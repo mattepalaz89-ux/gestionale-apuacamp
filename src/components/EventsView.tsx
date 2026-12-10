@@ -1,13 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-  Send,
-  Printer,
   AlertTriangle,
   ShieldAlert,
   CameraOff,
   HeartPulse,
-  CheckCircle2,
-  Edit3,
   Trash2,
   CreditCard,
   UserCheck,
@@ -60,6 +56,12 @@ import {
 } from '../services/googleWorkspace';
 import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
 import { EventHeader } from '../events/EventHeader';
+import { ParticipantsSection } from '../events/ParticipantsSection';
+import { ParticipantPanel } from '../events/ParticipantPanel';
+import { WithdrawBookingDialog } from '../events/WithdrawBookingDialog';
+import type { ParticipantHandlers, ParticipantView } from '../events/participantBadges';
+import { findBookingMember, participantNeeds, paymentState } from '../events/participants';
+import { DESKTOP_QUERY, useMediaQuery } from '../navigation/useMediaQuery';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { t, tPlural } from '../i18n';
 import { TransactionDateSelector } from './TransactionDateSelector';
@@ -132,8 +134,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     method: PaymentMethod;
     date: string;
   } | null>(null);
-  const [confirmDeleteBookingTarget, setConfirmDeleteBookingTarget] =
-    useState<EventBooking | null>(null);
+  const [withdrawTarget, setWithdrawTarget] = useState<{ booking: EventBooking; linkedCount: number } | null>(null);
   const [ambiguousBookingDisambiguations, setAmbiguousBookingDisambiguations] = useState<
     { bookingId: string; childName: string; candidates: Member[] }[]
   >([]);
@@ -372,6 +373,33 @@ export const EventsView: React.FC<EventsViewProps> = ({
     const all = generatePreEventBriefings([currentEvent], bookings, members);
     return all[0];
   }, [currentEvent, bookings, members]);
+
+  // Iscritti (redesign 2b-1b): righe già calcolate per tabella, lista e scheda.
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const [openBookingId, setOpenBookingId] = useState<string | null>(null);
+  const participantRows = useMemo<ParticipantView[]>(
+    () =>
+      eventBookings.map((bk) => {
+        const member = findBookingMember(bk, members);
+        const alert = currentBriefing?.allParticipants.find((a) => a.bookingId === bk.id);
+        return {
+          booking: bk,
+          member,
+          needs: participantNeeds(bk, member),
+          payment: paymentState(bk),
+          cardNeedsAction: Boolean(alert && alert.cardStatus !== 'ok'),
+          cardDetails: alert?.cardDetails ?? '',
+        };
+      }),
+    // eventBookings deriva da bookings e dall'evento scelto.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bookings, currentEvent?.id, members, currentBriefing],
+  );
+  const openParticipant = participantRows.find((r) => r.booking.id === openBookingId) ?? null;
+  // La scheda si chiude quando l'iscrizione aperta non c'è più (ritirata o evento cambiato).
+  useEffect(() => {
+    if (openBookingId && !openParticipant) setOpenBookingId(null);
+  }, [openBookingId, openParticipant]);
 
   // Open the Popup that coordinates Event Participant <-> Anagrafica Soci & Tessere
   const openSyncMemberModalForBooking = (bk: EventBooking) => {
@@ -1244,9 +1272,82 @@ export const EventsView: React.FC<EventsViewProps> = ({
   };
 
   const [isBriefingExpanded, setIsBriefingExpanded] = useState(false);
-  const [expandedBookingId, setExpandedBookingId] = useState<string | null>(null);
 
   const syncEligible365 = isTessera365Eligible(syncIssueDate);
+
+  // Caparra e saldo: segna pagato e propone la registrazione in cassa (logica di prima, ora in funzioni).
+  const toggleDepositPaid = (bk: EventBooking) => {
+    const nextPaid = !bk.isDepositPaid;
+    onUpdateBooking({ ...bk, isDepositPaid: nextPaid });
+    if (nextPaid && bk.depositAmount > 0) {
+      setPendingPaymentTxPrompt({
+        booking: { ...bk, isDepositPaid: true },
+        kind: 'deposit',
+        amount: bk.depositAmount,
+        method: bk.paymentMethod || 'Bonifico',
+        date: getTodayIso(),
+      });
+    }
+  };
+
+  const toggleBalancePaid = (bk: EventBooking) => {
+    const nextPaid = !bk.isBalancePaid;
+    onUpdateBooking({ ...bk, isBalancePaid: nextPaid });
+    if (nextPaid && bk.balanceAmount > 0) {
+      setPendingPaymentTxPrompt({
+        booking: { ...bk, isBalancePaid: true },
+        kind: 'balance',
+        amount: bk.balanceAmount,
+        method: bk.paymentMethod || 'Bonifico',
+        date: getTodayIso(),
+      });
+    }
+  };
+
+  // La scheda è un <dialog> modale: sta sopra a tutto e rende inerte il resto della pagina. Mentre è aperta
+  // una finestra nello stile di oggi (cassa, sconto, tessera) la scheda si fa da parte e poi ricompare.
+  const oldStyleWindowOpen = Boolean(pendingPaymentTxPrompt || discountModalBooking || syncBookingTarget);
+
+  const participantHandlers: ParticipantHandlers = {
+    onOpen: (bookingId) => setOpenBookingId(bookingId),
+    onToggleConfirmed: (bk) => onUpdateBooking({ ...bk, confirmed: !bk.confirmed }),
+    onToggleDeposit: toggleDepositPaid,
+    onToggleBalance: toggleBalancePaid,
+    onToggleEmail: (bk) => onUpdateBooking({ ...bk, confirmationEmailSent: !bk.confirmationEmailSent }),
+    onOpenCard: (bk) => openSyncMemberModalForBooking(bk),
+    onOpenDiscount: (bk) => openDiscountBookingModal(bk),
+    onReceipt: (bk) => {
+      // La finestra della ricevuta è dell'App: la scheda si chiude per non coprirla.
+      setOpenBookingId(null);
+      onUpdateBooking({ ...bk, confirmationEmailSent: true });
+      onOpenReceiptModalForBooking(bk, findBookingMember(bk, members));
+    },
+    emailHref: (bk) =>
+      bk.parentEmail && currentEvent
+        ? generateReceiptEmailLink({
+            toEmail: bk.parentEmail,
+            parentName: bk.parentName,
+            childName: bk.childName,
+            activityName: currentEvent.name,
+            amount: bk.isBalancePaid ? bk.totalPrice : bk.depositAmount,
+            type: bk.isBalancePaid ? 'ricevuta' : 'preventivo',
+            association: profile,
+          })
+        : null,
+    onSendEmail: (bk) => onUpdateBooking({ ...bk, confirmationEmailSent: true }),
+    onWithdraw: (bk) => {
+      // Senza movimenti si ritira subito (con Annulla); con movimenti prima si sceglie cosa farne.
+      const linkedCount = transactions.filter((tx) => tx.bookingId === bk.id).length;
+      if (linkedCount === 0) onDeleteBooking(bk.id, false);
+      else setWithdrawTarget({ booking: bk, linkedCount });
+    },
+  };
+
+  const finishWithdraw = (alsoDeleteLinkedTransactions: boolean) => {
+    if (!withdrawTarget) return;
+    onDeleteBooking(withdrawTarget.booking.id, alsoDeleteLinkedTransactions);
+    setWithdrawTarget(null);
+  };
 
   return (
     <div className="space-y-5">
@@ -2016,321 +2117,21 @@ export const EventsView: React.FC<EventsViewProps> = ({
             </div>
           )}
 
-          {/* Bookings / Registrations Table */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-bold text-slate-900 text-sm">
-                Elenco Iscritti ({eventBookings.length} partecipanti)
-              </h4>
-              <div className="text-xs text-slate-500 flex items-center gap-3">
-                <span className="text-emerald-700 font-semibold font-mono">
-                  Incassati: {formatEuro(economics.totalCollected)}
-                </span>
-                <span>·</span>
-                <span className="text-rose-700 font-semibold font-mono">
-                  In Sospeso: {formatEuro(economics.totalPending)}
-                </span>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                    <th className="py-3 px-4">Bimbo/a</th>
-                    <th className="py-3 px-4">Genitore / Contatto</th>
-                    <th className="py-3 px-4 text-center">Stato</th>
-                    <th className="py-3 px-4 text-right">Caparra (€)</th>
-                    <th className="py-3 px-4 text-right">Saldo (€)</th>
-                    <th className="py-3 px-4 text-center">Tessera & Anagrafica (Clicca)</th>
-                    <th className="py-3 px-4 text-center">Stato Email</th>
-                    <th className="py-3 px-4 text-center">Azioni</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {eventBookings.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-12 text-center text-slate-400">
-                        Nessuna prenotazione inserita per "{currentEvent.name}". Clicca su "Aggiungi
-                        Iscritto", carica un file Excel o sincronizza le risposte dal Google Form.
-                      </td>
-                    </tr>
-                  ) : (
-                    eventBookings.map((bk) => {
-                      const member = members.find(
-                        (m) =>
-                          (bk.memberId && m.id === bk.memberId) ||
-                          m.childName.trim().toLowerCase() === bk.childName.trim().toLowerCase()
-                      );
-                      const participantAlert = currentBriefing?.allParticipants.find(
-                        (a) => a.bookingId === bk.id
-                      );
-                      const isEmailSent = !!bk.confirmationEmailSent;
-
-                      const isRowExpanded = expandedBookingId === bk.id;
-                      const hasExtraDetails = Boolean(
-                        bk.notes ||
-                          bk.parentEmail ||
-                          bk.parentPhone ||
-                          (bk.discountAmount && bk.discountAmount > 0) ||
-                          (bk.voucherApplied && bk.voucherApplied > 0)
-                      );
-
-                      return (
-                        <tr key={bk.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td
-                            className="py-2.5 px-4 cursor-pointer select-none"
-                            onClick={() =>
-                              setExpandedBookingId((prev) => (prev === bk.id ? null : bk.id))
-                            }
-                            title="Clicca per mostrare o nascondere note, contatti e sconti"
-                          >
-                            <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
-                              <span>{bk.childName}</span>
-                              {!member && (
-                                <span
-                                  className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold"
-                                  title="Non ancora presente in Anagrafica Soci: clicca sul pulsante Tessera per inserirlo automaticamente"
-                                >
-                                  Nuovo
-                                </span>
-                              )}
-                              {hasExtraDetails && (
-                                <span className="text-[10px] text-slate-400 font-normal">
-                                  {isRowExpanded ? '▴' : '▾'}
-                                </span>
-                              )}
-                            </div>
-
-                            {isRowExpanded && (
-                              <div className="mt-1.5 space-y-1 text-[11px] text-slate-600">
-                                {((bk.discountAmount && bk.discountAmount > 0) ||
-                                  (bk.voucherApplied && bk.voucherApplied > 0)) && (
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    {bk.discountAmount && bk.discountAmount > 0 ? (
-                                      <span
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          openDiscountBookingModal(bk);
-                                        }}
-                                        className="cursor-pointer inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[9px] font-bold hover:bg-indigo-100"
-                                      >
-                                        <Tag className="w-2.5 h-2.5 text-indigo-600" />
-                                        Sconto -{formatEuro(bk.discountAmount)}
-                                        {bk.discountLabel ? ` (${bk.discountLabel})` : ''}
-                                      </span>
-                                    ) : null}
-                                    {bk.voucherApplied && bk.voucherApplied > 0 ? (
-                                      <span
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          openDiscountBookingModal(bk);
-                                        }}
-                                        className="cursor-pointer inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200 text-[9px] font-bold hover:bg-violet-100"
-                                      >
-                                        <Ticket className="w-2.5 h-2.5 text-violet-600" />
-                                        Buono -{formatEuro(bk.voucherApplied)}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                )}
-                                {bk.notes && (
-                                  <div className="text-[10px] text-slate-500">{bk.notes}</div>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-4 text-slate-700">
-                            <div className="truncate max-w-[160px]">{bk.parentName || '-'}</div>
-                            {isRowExpanded && (bk.parentEmail || bk.parentPhone) && (
-                              <div className="text-[10px] text-slate-400 mt-0.5">
-                                {bk.parentEmail} {bk.parentPhone ? `· ${bk.parentPhone}` : ''}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-4 text-center">
-                            <button
-                              onClick={() => onUpdateBooking({ ...bk, confirmed: !bk.confirmed })}
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
-                                bk.confirmed
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                              }`}
-                            >
-                              {bk.confirmed ? 'Confermato' : 'In attesa'}
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono tabular-nums">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nextPaid = !bk.isDepositPaid;
-                                onUpdateBooking({ ...bk, isDepositPaid: nextPaid });
-                                if (nextPaid && bk.depositAmount > 0) {
-                                  setPendingPaymentTxPrompt({
-                                    booking: { ...bk, isDepositPaid: true },
-                                    kind: 'deposit',
-                                    amount: bk.depositAmount,
-                                    method: bk.paymentMethod || 'Bonifico',
-                                    date: getTodayIso(),
-                                  });
-                                }
-                              }}
-                              className={`font-semibold hover:underline ${
-                                bk.isDepositPaid ? 'text-emerald-700' : 'text-slate-400'
-                              }`}
-                            >
-                              {bk.depositAmount > 0 ? formatEuro(bk.depositAmount) : '-'}
-                              {bk.isDepositPaid && bk.depositAmount > 0 ? ' ✓' : ''}
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono tabular-nums">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nextPaid = !bk.isBalancePaid;
-                                onUpdateBooking({ ...bk, isBalancePaid: nextPaid });
-                                if (nextPaid && bk.balanceAmount > 0) {
-                                  setPendingPaymentTxPrompt({
-                                    booking: { ...bk, isBalancePaid: true },
-                                    kind: 'balance',
-                                    amount: bk.balanceAmount,
-                                    method: bk.paymentMethod || 'Bonifico',
-                                    date: getTodayIso(),
-                                  });
-                                }
-                              }}
-                              className={`font-semibold hover:underline ${
-                                bk.isBalancePaid ? 'text-emerald-700' : 'text-rose-600'
-                              }`}
-                            >
-                              {bk.balanceAmount > 0 ? formatEuro(bk.balanceAmount) : '-'}
-                              {bk.isBalancePaid && bk.balanceAmount > 0 ? ' ✓' : ''}
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-4 text-center">
-                            {participantAlert && participantAlert.cardStatus !== 'ok' ? (
-                              <button
-                                id={`btn-event-sync-card-${bk.id}`}
-                                type="button"
-                                onClick={() => openSyncMemberModalForBooking(bk)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-bold transition-colors shadow-2xs"
-                                title={`${participantAlert.cardDetails} — Clicca per aprire il popup con i dati attuali e inserire/rinnovare direttamente in Anagrafica e Tessere`}
-                              >
-                                <CreditCard className="w-3 h-3 text-rose-600" />
-                                <span>Inserisci / Rinnova Tessera</span>
-                              </button>
-                            ) : (
-                              <button
-                                id={`btn-event-sync-card-${bk.id}`}
-                                type="button"
-                                onClick={() => openSyncMemberModalForBooking(bk)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold text-[10px] transition-colors"
-                                title="Clicca per vedere e modificare i dati attuali del socio in Anagrafica e la sua Tessera"
-                              >
-                                <UserCheck className="w-3 h-3 text-emerald-600" />
-                                <span>Tessera OK · Vedi Scheda</span>
-                              </button>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-4 text-center">
-                            <button
-                              onClick={() =>
-                                onUpdateBooking({
-                                  ...bk,
-                                  confirmationEmailSent: !isEmailSent,
-                                })
-                              }
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                                isEmailSent
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  : 'bg-amber-50 text-amber-800 border-amber-300'
-                              }`}
-                            >
-                              {isEmailSent ? (
-                                <>
-                                  <CheckCircle2 className="w-3 h-3" /> Inviata
-                                </>
-                              ) : (
-                                <>
-                                  <Send className="w-2.5 h-2.5" /> Da Inviare !
-                                </>
-                              )}
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-4 text-center whitespace-nowrap">
-                            <div className="flex items-center justify-center gap-1">
-                              <button
-                                onClick={() => openDiscountBookingModal(bk)}
-                                className={`p-1.5 rounded-md transition-colors ${
-                                  (bk.discountAmount && bk.discountAmount > 0) ||
-                                  (bk.voucherApplied && bk.voucherApplied > 0)
-                                    ? 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
-                                    : 'text-slate-500 hover:text-indigo-700 hover:bg-slate-100'
-                                }`}
-                                title="Applica o modifica Sconto per questo Evento (Quota Fissa € / %) o Buono Spesa"
-                              >
-                                <Tag className="w-3.5 h-3.5" />
-                              </button>
-
-                              <button
-                                onClick={() => openSyncMemberModalForBooking(bk)}
-                                className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-slate-100 rounded-md transition-colors"
-                                title="Vedi / Modifica dati in Anagrafica Soci e Tessera"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  onUpdateBooking({ ...bk, confirmationEmailSent: true });
-                                  onOpenReceiptModalForBooking(bk, member);
-                                }}
-                                className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-slate-100 rounded-md transition-colors"
-                                title="Genera preventivo / ricevuta PDF e Invia via Gmail"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </button>
-
-                              {bk.parentEmail && (
-                                <a
-                                  href={generateReceiptEmailLink({
-                                    toEmail: bk.parentEmail,
-                                    parentName: bk.parentName,
-                                    childName: bk.childName,
-                                    activityName: currentEvent.name,
-                                    amount: bk.isBalancePaid ? bk.totalPrice : bk.depositAmount,
-                                    type: bk.isBalancePaid ? 'ricevuta' : 'preventivo',
-                                    association: profile,
-                                  })}
-                                  onClick={() =>
-                                    onUpdateBooking({ ...bk, confirmationEmailSent: true })
-                                  }
-                                  className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-md transition-colors"
-                                  title="Invia email precompilata e segna come inviata"
-                                >
-                                  <Send className="w-3.5 h-3.5" />
-                                </a>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteBookingTarget(bk)}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded-md transition-colors"
-                                title="Rimuovi iscritto"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          {/* Iscritti: tabella su computer, lista su telefono, scheda dell'iscritto (redesign 2b-1b) */}
+          <ParticipantsSection
+            rows={participantRows}
+            isDesktop={isDesktop}
+            collected={economics.totalCollected}
+            pending={economics.totalPending}
+            handlers={participantHandlers}
+            onAddBooking={handleOpenAddBooking}
+          />
+          <ParticipantPanel
+            row={oldStyleWindowOpen ? null : openParticipant}
+            eventName={currentEvent.name}
+            handlers={participantHandlers}
+            onClose={() => setOpenBookingId(null)}
+          />
         </>
       )}
 
@@ -3651,97 +3452,15 @@ export const EventsView: React.FC<EventsViewProps> = ({
         </div>
       )}
 
-      {/* Modal Phase 4.2: Conferma eliminazione iscrizione con richiesta "Eliminare anche i N movimenti collegati?" */}
-      {confirmDeleteBookingTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4 text-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">
-                Conferma Eliminazione Iscrizione
-              </h3>
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteBookingTarget(null)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
-            {(() => {
-              const linkedTxs = transactions.filter(
-                (t) => t.bookingId === confirmDeleteBookingTarget.id
-              );
-              return (
-                <>
-                  <p className="text-slate-700 leading-relaxed">
-                    Stai eliminando l&apos;iscrizione di{' '}
-                    <strong>{confirmDeleteBookingTarget.childName}</strong> dall&apos;evento{' '}
-                    <strong>{confirmDeleteBookingTarget.eventName}</strong>.
-                  </p>
-                  {linkedTxs.length > 0 ? (
-                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2">
-                      <div className="font-bold">
-                        Eliminare anche i {linkedTxs.length} movimenti contabili collegati?
-                      </div>
-                      <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
-                        {linkedTxs.map((t) => (
-                          <li key={t.id}>
-                            {t.date} — {t.description} ({formatEuro(t.income || t.expense)})
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteBookingTarget(null)}
-                      className="px-3 py-2 rounded-lg bg-slate-100 text-slate-700 font-semibold"
-                    >
-                      Annulla
-                    </button>
-                    {linkedTxs.length > 0 ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDeleteBooking(confirmDeleteBookingTarget.id, false);
-                            setConfirmDeleteBookingTarget(null);
-                          }}
-                          className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-800 font-semibold"
-                        >
-                          No, mantieni movimenti in Cassa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDeleteBooking(confirmDeleteBookingTarget.id, true);
-                            setConfirmDeleteBookingTarget(null);
-                          }}
-                          className="px-3.5 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold"
-                        >
-                          Sì, elimina anche i {linkedTxs.length} movimenti
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onDeleteBooking(confirmDeleteBookingTarget.id, false);
-                          setConfirmDeleteBookingTarget(null);
-                        }}
-                        className="px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold"
-                      >
-                        Conferma Eliminazione
-                      </button>
-                    )}
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        </div>
-      )}
+      {/* Ritiro di un'iscrizione con movimenti collegati: scelta sui movimenti (redesign 2b-1b) */}
+      <WithdrawBookingDialog
+        open={withdrawTarget !== null}
+        childName={withdrawTarget?.booking.childName ?? ''}
+        linkedCount={withdrawTarget?.linkedCount ?? 0}
+        onKeepTransactions={() => finishWithdraw(false)}
+        onDeleteTransactions={() => finishWithdraw(true)}
+        onCancel={() => setWithdrawTarget(null)}
+      />
 
       {/* Modal Phase 4.2: Disambiguazione omonimi in importazione iscrizioni / Google Form */}
       {ambiguousBookingDisambiguations.length > 0 && (

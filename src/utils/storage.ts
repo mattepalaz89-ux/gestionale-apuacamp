@@ -7,6 +7,9 @@ import {
   MemberCardRecord,
   RecurringExpensePlan,
   ArchivedFiscalYear,
+  CashTransaction,
+  EventBooking,
+  IssuedReceipt,
 } from '../types';
 import {
   INITIAL_ASSOCIATION_PROFILE,
@@ -457,6 +460,78 @@ export function deleteBookingFromState(
       };
     }),
   };
+}
+
+/** Quello che serve per annullare il ritiro di un'iscrizione (redesign 2b-1b, "Annulla" per 5 secondi). */
+export interface BookingRemoval {
+  booking: EventBooking;
+  /** Posizione dell'iscrizione nell'elenco. */
+  index: number;
+  /** Movimenti collegati all'iscrizione (`bookingId`), com'erano. */
+  transactions: CashTransaction[];
+  /** Posizione di ciascuno di quei movimenti nell'elenco, nello stesso ordine. */
+  transactionIndexes: number[];
+  /** Ricevute che puntano all'iscrizione o a quei movimenti, com'erano. */
+  receipts: IssuedReceipt[];
+}
+
+/** Copia da `original` i campi di collegamento indicati, compresa la loro assenza. */
+function withLinksOf<T extends object>(current: T, original: T, keys: (keyof T)[]): T {
+  const next = { ...current };
+  for (const key of keys) {
+    if (key in original) next[key] = original[key];
+    else delete next[key];
+  }
+  return next;
+}
+
+/** Fotografa un'iscrizione prima del ritiro; `null` se non esiste. */
+export function captureBookingRemoval(state: AppState, bookingId: string): BookingRemoval | null {
+  const index = state.bookings.findIndex((b) => b.id === bookingId);
+  if (index < 0) return null;
+  const transactions: CashTransaction[] = [];
+  const transactionIndexes: number[] = [];
+  state.transactions.forEach((t, i) => {
+    if (t.bookingId === bookingId) {
+      transactions.push(t);
+      transactionIndexes.push(i);
+    }
+  });
+  const txIds = new Set(transactions.map((t) => t.id));
+  const receipts = (state.receipts || []).filter(
+    (r) => r.bookingId === bookingId || Boolean(r.transactionId && txIds.has(r.transactionId))
+  );
+  return { booking: state.bookings[index], index, transactions, transactionIndexes, receipts };
+}
+
+/**
+ * Annulla il ritiro: rimette l'iscrizione al suo posto (al massimo in fondo), reinserisce i movimenti
+ * eliminati alla loro posizione e ricollega quelli tenuti, ricollega le ricevute. Tocca solo i collegamenti
+ * (`bookingId`, `transactionId`) di movimenti e ricevute ancora presenti, così le altre modifiche restano.
+ * Se l'iscrizione c'è già restituisce lo stato invariato.
+ */
+export function restoreBookingRemoval(state: AppState, removal: BookingRemoval): AppState {
+  if (state.bookings.some((b) => b.id === removal.booking.id)) return state;
+  const bookings = [...state.bookings];
+  bookings.splice(Math.min(removal.index, bookings.length), 0, removal.booking);
+
+  const transactions = [...state.transactions];
+  removal.transactions.forEach((original, k) => {
+    const at = transactions.findIndex((t) => t.id === original.id);
+    if (at >= 0) {
+      transactions[at] = withLinksOf(transactions[at], original, ['bookingId']);
+    } else {
+      transactions.splice(Math.min(removal.transactionIndexes[k], transactions.length), 0, original);
+    }
+  });
+
+  const byId = new Map(removal.receipts.map((r) => [r.id, r]));
+  const receipts = (state.receipts || []).map((r) => {
+    const original = byId.get(r.id);
+    return original ? withLinksOf(r, original, ['bookingId', 'transactionId']) : r;
+  });
+
+  return { ...state, bookings, transactions, receipts };
 }
 
 /**

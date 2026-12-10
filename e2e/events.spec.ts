@@ -12,15 +12,32 @@ const header = (p: Page) => p.getByTestId('events-header');
 const chooser = (p: Page) => p.getByRole('group', { name: 'Scegli evento' });
 const driveEvents = (p: Page): Promise<{ id: string; name: string }[]> =>
   p.evaluate(() => JSON.parse((window as any).__drive.content).events || []);
+const driveIds = (p: Page, key: 'bookings' | 'transactions'): Promise<string[]> =>
+  p.evaluate((k) => (JSON.parse((window as any).__drive.content)[k] || []).map((x: { id: string }) => x.id), key);
+const driveTxBooking = (p: Page): Promise<Record<string, string | undefined>> =>
+  p.evaluate(() =>
+    Object.fromEntries(
+      (JSON.parse((window as any).__drive.content).transactions || []).map((t: { id: string; bookingId?: string }) => [t.id, t.bookingId]),
+    ),
+  );
 
 interface SeedOptions {
   events?: number;
   firstName?: string;
   withForm?: boolean;
+  /** Movimenti in cassa collegati all'iscrizione bk-1. */
+  linkedTransactions?: number;
+  /** Iscrizioni dell'evento ev-1 al posto di quella predefinita. */
+  bookings?: object[];
+  /** Soci che prendono il posto dei primi dell'anagrafica (il totale resta quello del finto Drive). */
+  members?: object[];
 }
 
 /** Apre l'app con N eventi (il primo con un iscritto) e va in Eventi. */
-async function startOnEvents(page: Page, { events = 2, firstName = 'Uscita al rifugio', withForm = false }: SeedOptions = {}) {
+async function startOnEvents(
+  page: Page,
+  { events = 2, firstName = 'Uscita al rifugio', withForm = false, linkedTransactions = 0, bookings, members = [] }: SeedOptions = {},
+) {
   await openApp(page);
   await setDriveDb(
     page,
@@ -39,8 +56,9 @@ async function startOnEvents(page: Page, { events = 2, firstName = 'Uscita al ri
           ...(withForm && i === 0 ? { googleFormUrl: 'https://forms.example.org/modulo' } : {}),
         })),
       )};
+      db.members = [...${JSON.stringify(members)}, ...(db.members || []).slice(${members.length})];
       db.bookings = ${JSON.stringify(
-        events > 0
+        bookings ?? (events > 0
           ? [
               {
                 id: 'bk-1', eventId: 'ev-1', eventName: firstName, childName: 'Zeno Prova', parentName: 'Ada Prova',
@@ -48,8 +66,14 @@ async function startOnEvents(page: Page, { events = 2, firstName = 'Uscita al ri
                 totalPrice: 100, annualCardValid: false, extraInsurancePaid: false, paymentMethod: 'Bonifico',
               },
             ]
-          : [],
-      )};`,
+          : []),
+      )};
+      db.transactions = [...(db.transactions || []), ...${JSON.stringify(
+        Array.from({ length: linkedTransactions }, (_, i) => ({
+          id: `tx-bk-${i + 1}`, date: '2027-04-0' + (i + 1), category: 'Evento', income: 30, expense: null,
+          method: 'Bonifico', description: `Quota ${i + 1} Zeno Prova`, bookingId: 'bk-1',
+        })),
+      )}];`,
     ) as (db: any) => void,
   );
   await login(page);
@@ -144,5 +168,190 @@ test.describe('Testata di Eventi (telefono)', () => {
     await expect(header(page).getByRole('heading', { level: 2 })).toHaveText(LONG_NAME);
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(width).toBeLessThanOrEqual(PHONE.width);
+  });
+});
+
+test.describe('Ritiro di un iscritto (computer)', () => {
+  const withdraw = async (page: Page) => {
+    await page.getByRole('button', { name: 'Altre azioni per Zeno Prova' }).click();
+    await page.getByRole('menuitem', { name: 'Ritira iscrizione' }).click();
+  };
+  const participants = (p: Page) => p.getByTestId('events-participants');
+  const toast = (p: Page) => p.getByRole('status').filter({ hasText: 'Iscrizione di Zeno Prova ritirata' });
+
+  test('senza movimenti si ritira subito; Annulla lo rimette, anche su Drive', async ({ page }) => {
+    await startOnEvents(page);
+    await expect(participants(page).getByRole('button', { name: 'Zeno Prova', exact: true })).toBeVisible();
+    await withdraw(page);
+    await expect(toast(page)).toBeVisible();
+    await expect(participants(page)).toContainText('Nessun iscritto');
+    await expect.poll(() => driveIds(page, 'bookings'), { timeout: 15_000 }).toEqual([]);
+
+    await toast(page).getByRole('button', { name: 'Annulla' }).click();
+    await expect(participants(page).getByRole('button', { name: 'Zeno Prova', exact: true })).toBeVisible();
+    await expect.poll(() => driveIds(page, 'bookings'), { timeout: 15_000 }).toEqual(['bk-1']);
+  });
+
+  test('con 2 movimenti: "Eliminali dalla cassa" toglie tutto; Annulla rimette iscrizione e movimenti collegati', async ({ page }) => {
+    await startOnEvents(page, { linkedTransactions: 2 });
+    await withdraw(page);
+    const dialog = page.getByRole('dialog', { name: "Ritirare l'iscrizione di Zeno Prova?" });
+    await expect(dialog).toContainText('Ci sono 2 movimenti in cassa collegati');
+    await expect(dialog.getByRole('button', { name: 'Tienili in cassa' })).toBeFocused();
+    await dialog.getByRole('button', { name: 'Eliminali dalla cassa' }).click();
+    await expect(toast(page)).toBeVisible();
+    await expect.poll(() => driveIds(page, 'bookings'), { timeout: 15_000 }).toEqual([]);
+    await expect.poll(async () => (await driveIds(page, 'transactions')).filter((id) => id.startsWith('tx-bk-'))).toEqual([]);
+
+    await toast(page).getByRole('button', { name: 'Annulla' }).click();
+    await expect.poll(() => driveIds(page, 'bookings'), { timeout: 15_000 }).toEqual(['bk-1']);
+    await expect
+      .poll(async () => {
+        const links = await driveTxBooking(page);
+        return [links['tx-bk-1'], links['tx-bk-2']];
+      })
+      .toEqual(['bk-1', 'bk-1']);
+  });
+
+  test('con la scheda in sola lettura il ritiro non avviene', async ({ context }) => {
+    const first = await context.newPage();
+    await startOnEvents(first);
+    const second = await context.newPage();
+    await second.goto('/');
+    await second.locator('#other-tab-overlay').getByRole('button', { name: 'Usa questa scheda' }).click();
+    await expect(first.locator('#other-tab-overlay')).toBeVisible({ timeout: 10_000 });
+
+    // L'overlay blocca i clic: si chiama il pulsante direttamente, per provare che anche l'app rifiuta.
+    await first.getByRole('button', { name: 'Altre azioni per Zeno Prova' }).dispatchEvent('click');
+    await first.getByRole('menuitem', { name: 'Ritira iscrizione' }).dispatchEvent('click');
+    await expect(first.getByText('Modifica NON salvata')).toBeVisible();
+    // Controllo in negativo: si lascia all'app il tempo di mostrare un eventuale messaggio, poi si conta.
+    // Cercato per testo (non per ruolo): l'overlay nasconde il resto della pagina ai lettori di schermo.
+    await first.waitForTimeout(500);
+    expect(await first.getByText('Iscrizione di Zeno Prova ritirata').count()).toBe(0);
+    await expect(participants(first).getByRole('button', { name: 'Zeno Prova', exact: true })).toBeVisible();
+  });
+});
+
+// --- Iscritti (redesign 2b-1b) ---------------------------------------------------------------
+
+const member = (id: string, childName: string, extra: object = {}) => ({
+  id, childName, birthDate: '2016-03-10', birthPlace: 'Massa', group: '6-11', childFiscalCode: '', childAddress: '',
+  parentName: 'Genitore ' + childName, parentFiscalCode: '', parentPhone: '', parentEmail: '', membershipCardNumber: '',
+  isPaid: true, expiryDate: '2027-12-31', insuranceType: 'Base', photoConsent: true, allergies: '', notesConditions: '',
+  formSignedAndArchived: true, ...extra,
+});
+const booking = (id: string, childName: string, extra: object = {}) => ({
+  id, eventId: 'ev-1', eventName: 'Uscita al rifugio', childName, parentName: 'Genitore ' + childName,
+  confirmed: true, depositAmount: 30, balanceAmount: 70, isDepositPaid: false, isBalancePaid: false,
+  totalPrice: 100, annualCardValid: false, extraInsurancePaid: false, paymentMethod: 'Bonifico', ...extra,
+});
+const THREE = {
+  members: [
+    member('m-al', 'Bianca Allergica', { allergies: 'Arachidi' }),
+    member('m-nf', 'Carlo Senzafoto', { photoConsent: false }),
+  ],
+  bookings: [
+    booking('bk-a', 'Bianca Allergica', { memberId: 'm-al', confirmed: false, parentPhone: '+39 333 123 4567' }),
+    booking('bk-b', 'Carlo Senzafoto', { memberId: 'm-nf' }),
+    booking('bk-c', 'Dario Caparra', { isDepositPaid: true }),
+  ],
+};
+
+const participantsBlock = (p: Page) => p.getByTestId('events-participants');
+const panel = (p: Page, name: string) => p.getByRole('dialog', { name });
+
+async function startOnPhoneWithThree(page: Page) {
+  await startOnEvents(page, THREE);
+  await page.setViewportSize(PHONE);
+  await expect(participantsBlock(page).getByRole('button', { name: /^Bianca Allergica/ })).toBeVisible();
+}
+
+test.describe('Iscritti (telefono)', () => {
+  test('la lista mostra allergie, senza foto e caparra versata', async ({ page }) => {
+    await startOnPhoneWithThree(page);
+    const list = participantsBlock(page);
+    await expect(list.getByRole('button', { name: /^Bianca Allergica/ })).toContainText('Allergie');
+    await expect(list.getByRole('button', { name: /^Carlo Senzafoto/ })).toContainText('No foto');
+    await expect(list.getByRole('button', { name: /^Dario Caparra/ })).toContainText('Caparra versata');
+    await expect(page.locator('[id^="btn-event-sync-card-"]')).toHaveCount(0);
+  });
+
+  test("la scheda dell'iscritto allergico mostra le allergie e \"Chiama\"", async ({ page }) => {
+    await startOnPhoneWithThree(page);
+    await participantsBlock(page).getByRole('button', { name: /^Bianca Allergica/ }).click();
+    const card = panel(page, 'Bianca Allergica');
+    await expect(card).toContainText('Arachidi');
+    await expect(card.getByRole('link', { name: 'Chiama' })).toHaveAttribute('href', 'tel:+393331234567');
+  });
+
+  test('"Segna saldo pagato" propone la cassa; "No, solo stato iscrizione" e la scheda dice "Saldo pagato"', async ({ page }) => {
+    await startOnPhoneWithThree(page);
+    await participantsBlock(page).getByRole('button', { name: /^Dario Caparra/ }).click();
+    const card = panel(page, 'Dario Caparra');
+    await card.getByRole('button', { name: /Segna saldo pagato/ }).click();
+    await page.getByRole('button', { name: 'No, solo stato iscrizione' }).click({ timeout: 5_000 });
+    await expect(card.getByRole('button', { name: /Saldo pagato/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('"Cambia quota o sconto" apre la finestra dello sconto', async ({ page }) => {
+    await startOnPhoneWithThree(page);
+    await participantsBlock(page).getByRole('button', { name: /^Carlo Senzafoto/ }).click();
+    await panel(page, 'Carlo Senzafoto').getByRole('button', { name: 'Cambia quota o sconto' }).click();
+    await expect(page.getByText('Sconto Evento & Buono Spesa')).toBeVisible();
+    // La finestra dev'essere usabile (non dietro la scheda): "Annulla" la chiude e la scheda torna.
+    await page.getByRole('button', { name: 'Annulla', exact: true }).click({ timeout: 5_000 });
+    await expect(page.getByText('Sconto Evento & Buono Spesa')).toBeHidden();
+    await expect(panel(page, 'Carlo Senzafoto')).toBeVisible();
+  });
+
+  test('dalla scheda la finestra della tessera si apre ed è usabile', async ({ page }) => {
+    await startOnPhoneWithThree(page);
+    await participantsBlock(page).getByRole('button', { name: /^Carlo Senzafoto/ }).click();
+    await panel(page, 'Carlo Senzafoto').getByRole('button', { name: /Vedi scheda socio|Inserisci o rinnova tessera/ }).click();
+    await expect(page.locator('#btn-confirm-event-member-sync')).toBeVisible();
+    await page.getByRole('button', { name: 'Annulla', exact: true }).click({ timeout: 5_000 });
+    await expect(page.locator('#btn-confirm-event-member-sync')).toHaveCount(0);
+    await expect(panel(page, 'Carlo Senzafoto')).toBeVisible();
+  });
+
+  test('con 60 iscritti e un nome lunghissimo la pagina non scorre in orizzontale', async ({ page }) => {
+    const many = Array.from({ length: 60 }, (_, i) => booking(`bk-${i}`, i === 0 ? LONG_NAME : `Iscritto numero ${i + 1}`));
+    await startOnEvents(page, { firstName: LONG_NAME, bookings: many });
+    await page.setViewportSize(PHONE);
+    await expect(participantsBlock(page)).toContainText('Iscritti (60)');
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width).toBeLessThanOrEqual(PHONE.width);
+  });
+
+  test('accessibilità della lista e della scheda (axe)', async ({ page }) => {
+    await startOnPhoneWithThree(page);
+    await expectNoAxeViolations(page, '[data-testid="events-participants"]');
+    await participantsBlock(page).getByRole('button', { name: /^Bianca Allergica/ }).click();
+    await expect(panel(page, 'Bianca Allergica')).toBeVisible();
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
+test.describe('Iscritti (computer)', () => {
+  test('il menu delle azioni di ogni riga si vede senza scorrere la tabella', async ({ page }) => {
+    await startOnEvents(page, THREE);
+    // Si porta la tabella sullo schermo scorrendo solo la pagina: il pulsante dev'essere visibile senza
+    // scorrere la tabella in orizzontale.
+    // Ultima riga: il menu si apre sotto la tabella e non dev'essere tagliato dal suo riquadro.
+    await participantsBlock(page).getByRole('button', { name: 'Dario Caparra', exact: true }).scrollIntoViewIfNeeded();
+    const more = page.getByRole('button', { name: 'Altre azioni per Dario Caparra' });
+    await expect(more).toBeInViewport({ ratio: 1 });
+    await more.click();
+    await expect(page.getByRole('menuitem', { name: 'Ritira iscrizione' })).toBeInViewport({ ratio: 1 });
+  });
+
+  test('accessibilità della tabella e della scheda (axe)', async ({ page }) => {
+    await startOnEvents(page, THREE);
+    await expect(participantsBlock(page).locator('table')).toBeVisible();
+    await expectNoAxeViolations(page, '[data-testid="events-participants"]');
+    await participantsBlock(page).getByRole('button', { name: 'Bianca Allergica', exact: true }).click();
+    await expect(panel(page, 'Bianca Allergica')).toBeVisible();
+    await expectNoAxeViolations(page, 'dialog[open]');
   });
 });

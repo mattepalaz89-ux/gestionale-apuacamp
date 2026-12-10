@@ -32,4 +32,11 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/navigation/guides.ts',
   'src/events/format.ts',
   'src/events/EventHeader.tsx',
+  'src/events/participants.ts',
+  'src/events/participantBadges.tsx',
+  'src/events/ParticipantsTable.tsx',
+  'src/events/ParticipantList.tsx',
+  'src/events/ParticipantPanel.tsx',
+  'src/events/ParticipantsSection.tsx',
+  'src/events/WithdrawBookingDialog.tsx',
 ];

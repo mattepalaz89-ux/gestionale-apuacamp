@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from 'react';
 import { MoreHorizontal, type LucideIcon } from 'lucide-react';
-import { Button } from './Button';
+import { Button, IconButton } from './Button';
 import { Icon } from './Icon';
 import { t } from '../i18n';
 
@@ -14,9 +14,13 @@ export interface MoreMenuItem {
 }
 
 export interface MoreMenuProps {
-  /** Testo del pulsante; predefinito "Altro". */
+  /** Testo del pulsante; predefinito "Altro". Con `iconOnly` è il nome per i lettori di schermo. */
   label?: string;
   items: MoreMenuItem[];
+  /** Pulsante a sola icona "···" (righe delle tabelle): serve un `label` per esteso. */
+  iconOnly?: boolean;
+  /** md = 44 px (predefinito); sm = 36 px, solo nelle tabelle su computer. */
+  size?: 'md' | 'sm';
 }
 
 const ITEM_BASE =
@@ -24,13 +28,27 @@ const ITEM_BASE =
   'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus';
 
 /** Menu "Altro" con le azioni secondarie. Tastiera: frecce, Home/End, Invio/Spazio, Esc. */
-export function MoreMenu({ label, items }: MoreMenuProps): JSX.Element {
+export function MoreMenu({ label, items, iconOnly = false, size = 'md' }: MoreMenuProps): JSX.Element {
   const [open, setOpen] = useState(false);
+  // Il menu è "fixed": nessun contenitore che scorre (es. una tabella) può tagliarlo.
+  const [position, setPosition] = useState<CSSProperties>({});
   const menuId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const enabled = items.map((item, i) => (item.disabled ? -1 : i)).filter((i) => i >= 0);
+
+  // Posizione del menu rispetto alla finestra, sotto il pulsante e allineato a destra.
+  // Altezza stimata: una voce è alta 44 px, più il margine interno. Se sotto non c'è posto, si apre in su.
+  const menuPosition = (): CSSProperties => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return {};
+    const estimated = items.length * 44 + 8;
+    const right = Math.max(window.innerWidth - rect.right, 0);
+    return rect.bottom + 4 + estimated > window.innerHeight && rect.top > estimated
+      ? { bottom: window.innerHeight - rect.top + 4, right }
+      : { top: rect.bottom + 4, right };
+  };
 
   const focusItem = (index: number | undefined) => {
     if (index !== undefined) itemRefs.current[index]?.focus();
@@ -48,8 +66,16 @@ export function MoreMenu({ label, items }: MoreMenuProps): JSX.Element {
     const handlePointerDown = (e: PointerEvent) => {
       if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
     };
+    // Scorrendo la pagina o la tabella il menu segue il pulsante.
+    const handleScroll = () => setPosition(menuPosition());
     document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleScroll);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleScroll);
+    };
     // Il focus iniziale si decide solo all'apertura, non a ogni cambio di `items`.
   }, [open]);
 
@@ -84,6 +110,11 @@ export function MoreMenu({ label, items }: MoreMenuProps): JSX.Element {
     }
   };
 
+  const toggle = () => {
+    if (!open) setPosition(menuPosition());
+    setOpen((o) => !o);
+  };
+
   const select = (item: MoreMenuItem) => {
     if (item.disabled) return;
     close(true);
@@ -92,23 +123,38 @@ export function MoreMenu({ label, items }: MoreMenuProps): JSX.Element {
 
   return (
     <div ref={wrapperRef} className="relative inline-block">
-      <Button
-        ref={triggerRef}
-        variant="secondary"
-        icon={MoreHorizontal}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {label ?? t('common.actions.more')}
-      </Button>
+      {iconOnly ? (
+        <IconButton
+          ref={triggerRef}
+          icon={MoreHorizontal}
+          label={label ?? t('common.actions.more')}
+          size={size}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onClick={toggle}
+        />
+      ) : (
+        <Button
+          ref={triggerRef}
+          variant="secondary"
+          size={size}
+          icon={MoreHorizontal}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onClick={toggle}
+        >
+          {label ?? t('common.actions.more')}
+        </Button>
+      )}
       {open && (
         <div
           id={menuId}
           role="menu"
           onKeyDown={handleKeyDown}
-          className="absolute right-0 z-50 mt-1 min-w-48 rounded-control border border-border bg-surface py-1 shadow-sm"
+          style={position}
+          className="fixed z-50 min-w-48 rounded-control border border-border bg-surface py-1 shadow-sm"
         >
           {items.map((item, i) => (
             <button

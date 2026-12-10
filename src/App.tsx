@@ -83,6 +83,8 @@ import {
   deleteMemberFromState,
   deleteEventFromState,
   deleteBookingFromState,
+  captureBookingRemoval,
+  restoreBookingRemoval,
   deleteGadgetOrderFromState,
   deleteTransactionsFromState,
   deleteStaffMemberFromState,
@@ -130,6 +132,8 @@ import {
   IssuedReceipt,
 } from './types';
 import { formatEuro } from './utils/finance';
+import { useToast } from './ui/Toast';
+import { t } from './i18n';
 import { generateSystemNotifications } from './utils/notifications';
 import {
   detectDuplicatesForNewTransactions,
@@ -172,6 +176,7 @@ type TabRole = 'pending' | 'writer' | 'reader';
 const WRITER_TAB_LOCK_NAME = 'gestionale-asd-writer';
 
 export default function App() {
+  const toast = useToast();
   const [googleUserEmail, setGoogleUserEmail] = useState<string | null>(null);
   const [appState, setAppState] = useState<AppState>(() => loadAppState(null));
   // Blocco 1.3: Block autosave from overwriting snapshot:local until initial auth & local snapshot loading finishes
@@ -1552,11 +1557,11 @@ export default function App() {
   };
 
   const applyAction = useCallback(
-    (label: string, updater: (prev: AppState) => AppState, options?: { recordUndo?: boolean }) => {
-      if (!guardEdit()) return;
+    (label: string, updater: (prev: AppState) => AppState, options?: { recordUndo?: boolean }): boolean => {
+      if (!guardEdit()) return false;
       const prev = appStateRef.current;
       const rawNext = updater(prev);
-      if (rawNext === prev) return;
+      if (rawNext === prev) return false;
       const recordUndo = options?.recordUndo !== false;
 
       if ((prev.version || 1) > maxKnownVersionRef.current) {
@@ -1592,6 +1597,7 @@ export default function App() {
       lastBusinessSignatureRef.current = getBusinessPayloadSignature(bumpedNext);
       appStateRef.current = bumpedNext;
       setAppState(bumpedNext);
+      return true;
     },
     [getBusinessPayloadSignature]
   );
@@ -1939,9 +1945,20 @@ export default function App() {
     bookingId: string,
     alsoDeleteLinkedTransactions: boolean = false
   ) => {
-    applyAction('Eliminazione iscrizione evento', (prev) =>
+    // Redesign 2b-1b: ritiro subito, con "Annulla" per 5 secondi che rimette esattamente
+    // iscrizione, movimenti e collegamenti delle ricevute (non l'Annulla globale).
+    const removal = captureBookingRemoval(appStateRef.current, bookingId);
+    const applied = applyAction('Eliminazione iscrizione evento', (prev) =>
       deleteBookingFromState(prev, bookingId, alsoDeleteLinkedTransactions)
     );
+    if (!applied || !removal) return;
+    toast.show({
+      message: t('events.withdraw.done', { name: removal.booking.childName }),
+      tone: 'success',
+      undo: () => {
+        applyAction('Ripristino iscrizione evento', (prev) => restoreBookingRemoval(prev, removal));
+      },
+    });
   };
 
   // --- Handlers for Grants (Bandi & Progetti) ---
