@@ -181,9 +181,14 @@ export default function App() {
   const [isGuidePanelOpen, setIsGuidePanelOpen] = useState<boolean>(false);
   const [isNavMenuOpen, setIsNavMenuOpen] = useState<boolean>(false);
   const [isYearPickerOpen, setIsYearPickerOpen] = useState<boolean>(false);
-  // "Nuovo movimento" chiesto dalla ricerca o da "+ Incasso": il numero cambia a ogni richiesta;
-  // armed torna falso a ogni cambio pagina normale, così tornando in Cassa il modulo non si riapre.
-  const [newTransactionRequest, setNewTransactionRequest] = useState({ seq: 0, armed: false });
+  // Comando chiesto dalla ricerca, dalla guida o da "+ Incasso" (nuovo movimento, nuovo evento, nuova
+  // iscrizione): il numero cambia a ogni richiesta; armed torna falso a ogni cambio pagina normale,
+  // così tornando nella pagina la finestra non si riapre.
+  const [pageRequest, setPageRequest] = useState<{ intent: AppIntent; seq: number; armed: boolean }>({
+    intent: 'new-transaction',
+    seq: 0,
+    armed: false,
+  });
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [isFullManualOpen, setIsFullManualOpen] = useState<boolean>(false);
   const [isDuplicatesModalOpen, setIsDuplicatesModalOpen] = useState<boolean>(false);
@@ -2401,7 +2406,7 @@ export default function App() {
     setIsNavMenuOpen(false);
     setIsGuidePanelOpen(false);
     setIsYearPickerOpen(false);
-    setNewTransactionRequest((prev) => (prev.armed ? { ...prev, armed: false } : prev));
+    setPageRequest((prev) => (prev.armed ? { ...prev, armed: false } : prev));
   };
 
   /** Le pagine di prima chiedono ancora una scheda (es. 'backup'): si traduce nella sezione giusta. */
@@ -2409,8 +2414,8 @@ export default function App() {
 
   /** Comandi delle azioni della ricerca e di "+ Incasso" (dopo navigateToSection). */
   const runIntent = (intent: AppIntent) => {
-    if (intent === 'new-transaction') {
-      setNewTransactionRequest((prev) => ({ seq: prev.seq + 1, armed: true }));
+    if (intent === 'new-transaction' || intent === 'new-event' || intent === 'new-booking') {
+      setPageRequest((prev) => ({ intent, seq: prev.seq + 1, armed: true }));
     } else if (intent === 'open-year-picker') {
       setIsYearPickerOpen(true);
       // Sul telefono il menu dell'anno sta in cima al menu.
@@ -2499,9 +2504,11 @@ export default function App() {
           />
           <GuidePanel
             open={isGuidePanelOpen}
+            sectionId={activeSectionId}
             view={activeSection.view}
             onClose={() => setIsGuidePanelOpen(false)}
             onOpenFullManual={() => setIsFullManualOpen(true)}
+            onRunIntent={runIntent}
           />
 
           {/* FIX 6: il browser non riesce a salvare i dati sul dispositivo */}
@@ -2670,7 +2677,9 @@ export default function App() {
               onNavigateToArchive={() => navigateToSection('anno-archivio')}
               onOpenReceiptsRegistry={() => navigateToSection('ricevute')}
               receiptsCount={(appState.receipts || []).length}
-              openNewTransactionSignal={newTransactionRequest.armed ? newTransactionRequest.seq : 0}
+              openNewTransactionSignal={
+                pageRequest.armed && pageRequest.intent === 'new-transaction' ? pageRequest.seq : 0
+              }
             />
           )}
 
@@ -2718,6 +2727,11 @@ export default function App() {
 
           {view === 'events' && (
             <EventsView
+              openRequest={
+                pageRequest.armed && (pageRequest.intent === 'new-event' || pageRequest.intent === 'new-booking')
+                  ? { intent: pageRequest.intent, seq: pageRequest.seq }
+                  : null
+              }
               events={appState.events}
               bookings={appState.bookings}
               members={appState.members}

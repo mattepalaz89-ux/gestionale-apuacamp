@@ -29,4 +29,7 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/navigation/AccountBox.tsx',
   'src/navigation/AppShell.tsx',
   'src/navigation/useMediaQuery.ts',
+  'src/navigation/guides.ts',
+  'src/events/format.ts',
+  'src/events/EventHeader.tsx',
 ];

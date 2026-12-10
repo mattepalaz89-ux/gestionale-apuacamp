@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { SectionNav } from './SectionNav';
 import { BottomBar } from './BottomBar';
 import { PageHeader } from './PageHeader';
+import { GuidePanel } from './GuidePanel';
+import { getPageGuide } from '../utils/pageGuides';
 import { t } from '../i18n';
 
 // Redesign tappa 2a — Menu delle sezioni e barra in basso.
@@ -107,5 +109,29 @@ describe('PageHeader', () => {
   it('pulsante "?" con etichetta Guida della pagina, e i controlli passati', () => {
     assert.match(html, /<button[^>]*aria-label="Guida della pagina"/);
     assert.match(html, /<span>controlli<\/span>/);
+  });
+});
+
+const decoded = (html: string): string =>
+  html.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+
+describe('GuidePanel', () => {
+  it('Eventi: "Cosa puoi fare qui", 5 righe, due con un pulsante', () => {
+    const html = renderToStaticMarkup(
+      <GuidePanel open sectionId="eventi" view="events" onClose={noop} onOpenFullManual={noop} onRunIntent={noop} />,
+    );
+    assert.match(html, />Cosa puoi fare qui</);
+    assert.equal((html.match(/<li/g) ?? []).length, 5);
+    const rowButtons = buttons(html).filter((b) => /Crea un nuovo evento|Aggiungi un iscritto/.test(text(b)));
+    assert.equal(rowButtons.length, 2);
+    assert.ok(!decoded(html).includes(getPageGuide('events').overview.slice(0, 40)));
+  });
+
+  it('una pagina non ancora convertita mostra la guida di oggi', () => {
+    const html = renderToStaticMarkup(
+      <GuidePanel open sectionId="cassa" view="cashflow" onClose={noop} onOpenFullManual={noop} onRunIntent={noop} />,
+    );
+    assert.doesNotMatch(html, /Cosa puoi fare qui/);
+    assert.ok(decoded(html).includes(getPageGuide('cashflow').title));
   });
 });

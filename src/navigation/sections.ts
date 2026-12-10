@@ -74,7 +74,7 @@ export type SectionId =
 export type BadgeSource = 'notifications' | 'members' | 'activeCards' | 'gadgetOrders' | 'grants';
 
 /** Comandi che l'app sa aprire direttamente quando si sceglie un'azione dalla ricerca. */
-export type AppIntent = 'new-transaction' | 'open-year-picker';
+export type AppIntent = 'new-transaction' | 'open-year-picker' | 'new-event' | 'new-booking';
 
 export interface SectionAction {
   id: string;
@@ -182,7 +182,18 @@ export const SECTIONS: readonly Section[] = [
     keywords: ['attività', 'uscite', 'campi', 'iscrizioni', 'briefing'],
     view: 'events',
     actions: [
-      { id: 'nuovo-evento', titleKey: 'nav.actions.eventi.nuovo-evento', keywords: ['uscita', 'campo', 'gita', 'attività'] },
+      {
+        id: 'nuovo-evento',
+        titleKey: 'nav.actions.eventi.nuovo-evento',
+        keywords: ['nuovo evento', 'uscita', 'campo', 'gita', 'attività'],
+        intent: 'new-event',
+      },
+      {
+        id: 'nuova-iscrizione',
+        titleKey: 'nav.actions.eventi.nuova-iscrizione',
+        keywords: ['nuova iscrizione', 'iscrivi', 'prenotazione'],
+        intent: 'new-booking',
+      },
       {
         id: 'iscrizioni',
         titleKey: 'nav.actions.eventi.iscrizioni',

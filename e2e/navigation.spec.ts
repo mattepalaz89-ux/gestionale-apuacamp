@@ -2,7 +2,7 @@
 // SE UN TEST FALLISCE: una pagina non è più raggiungibile, un comando non si apre o un id
 // conservato compare due volte. Correggi la modifica, non il test.
 import { expect, test, type Page } from '@playwright/test';
-import { login, openApp, waitDriveLoaded } from './helpers';
+import { login, openApp, setDriveDb, waitDriveLoaded } from './helpers';
 import { SECTIONS } from '../src/navigation/sections';
 import { t } from '../src/i18n';
 
@@ -23,6 +23,22 @@ const phoneMenu = (p: Page) => p.getByRole('dialog', { name: 'Menu' });
 
 async function start(page: Page) {
   await openApp(page);
+  await login(page);
+  await waitDriveLoaded(page);
+}
+
+/** Come start, con un evento nei dati. */
+async function startWithEvent(page: Page) {
+  await openApp(page);
+  await setDriveDb(page, (db) => {
+    db.events = [
+      {
+        id: 'ev-e2e', name: 'Uscita di prova', category: 'rifugio', date: '2027-05-15', location: 'Rifugio',
+        memberPrice: 100, nonMemberPrice: 110, status: 'aperto',
+      },
+    ];
+    db.bookings = [];
+  });
   await login(page);
   await waitDriveLoaded(page);
 }
@@ -134,6 +150,49 @@ test.describe('Computer (1280 px)', () => {
   test('la vecchia casella "Cerca socio, tessera…" non c\'è più', async ({ page }) => {
     await start(page);
     await expect(page.getByPlaceholder(/Cerca socio, tessera/)).toHaveCount(0);
+  });
+  test('la ricerca "nuova iscrizione" apre la nuova iscrizione dell\'evento', async ({ page }) => {
+    await startWithEvent(page);
+    await searchBox(page).fill('nuova iscrizione');
+    await searchBox(page).press('Enter');
+    await expect(pageTitle(page, 'Eventi e iscrizioni')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Iscrivi Partecipante a Uscita di prova' })).toBeVisible();
+  });
+
+  test('la ricerca "nuovo evento" apre il modulo del nuovo evento', async ({ page }) => {
+    await start(page);
+    await searchBox(page).fill('nuovo evento');
+    await searchBox(page).press('Enter');
+    await expect(page.locator('form').filter({ hasText: /Crea Evento/ })).toBeVisible();
+  });
+
+  test('tornando in Eventi senza la ricerca il modulo del nuovo evento non si riapre', async ({ page }) => {
+    await startWithEvent(page);
+    await searchBox(page).fill('nuovo evento');
+    await searchBox(page).press('Enter');
+    const form = page.locator('form').filter({ hasText: /Crea Evento/ });
+    await expect(form).toBeVisible();
+    // "Annulla" del modulo evento.
+    await form.getByRole('button', { name: 'Annulla', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await sidebar(page).getByRole('button', { name: itemName('Cassa') }).click();
+    // La pagina Eventi deve sparire davvero prima di tornarci.
+    await expect(page.locator('#btn-events-add-participant')).toHaveCount(0);
+    await sidebar(page).getByRole('button', { name: itemName('Eventi e iscrizioni') }).click();
+    await expect(page.locator('#btn-events-add-participant')).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(form).toHaveCount(0);
+  });
+
+  test('"?" in Eventi: "Crea un nuovo evento" apre il modulo e chiude la guida', async ({ page }) => {
+    await startWithEvent(page);
+    await sidebar(page).getByRole('button', { name: itemName('Eventi e iscrizioni') }).click();
+    await page.getByRole('button', { name: 'Guida della pagina' }).click();
+    const guide = page.getByRole('dialog', { name: 'Guida della pagina' });
+    await expect(guide.getByRole('heading', { name: 'Cosa puoi fare qui' })).toBeVisible();
+    await guide.getByRole('button', { name: 'Crea un nuovo evento' }).click();
+    await expect(page.locator('form').filter({ hasText: /Crea Evento/ })).toBeVisible();
+    await expect(guide).toBeHidden();
   });
 });
 

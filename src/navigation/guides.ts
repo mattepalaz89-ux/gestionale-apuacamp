@@ -1,0 +1,22 @@
+import type { MessageKey } from '../i18n';
+import type { AppIntent, SectionId } from './sections';
+
+/** Una riga della guida "Cosa puoi fare qui" (spec §12); con `intent` la riga apre il comando. */
+export interface GuideItem {
+  textKey: MessageKey;
+  intent?: AppIntent;
+}
+
+/**
+ * Guide nel formato nuovo, al massimo 5 righe per pagina. Le pagine non ancora convertite
+ * non sono qui e mostrano la guida di oggi (`getPageGuide`).
+ */
+export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
+  eventi: [
+    { textKey: 'events.guide.addBooking', intent: 'new-booking' },
+    { textKey: 'events.guide.newEvent', intent: 'new-event' },
+    { textKey: 'events.guide.openParticipant' },
+    { textKey: 'events.guide.payments' },
+    { textKey: 'events.guide.import' },
+  ],
+};

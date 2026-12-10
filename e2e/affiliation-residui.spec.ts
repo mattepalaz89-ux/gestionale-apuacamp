@@ -2,17 +2,7 @@
 // SE UN TEST FALLISCE: un'associazione CSEN/UISP potrebbe ritrovarsi "In emissione US ACLI" come numero
 // tessera, o eventi nuovi con luogo e prezzi di Apuacamp. Non disattivare il test: correggi la modifica.
 import { expect, test, type Page } from '@playwright/test';
-import { SEED_MEMBERS, driveMembers, expectDriveIntact, login, openApp, saves, waitDriveLoaded } from './helpers';
-
-async function setDriveDb(p: Page, patch: (db: any) => void) {
-  await p.evaluate((fnSrc) => {
-    const w = window as any;
-    const db = JSON.parse(w.__drive.content);
-    // eslint-disable-next-line no-new-func
-    new Function('db', fnSrc)(db);
-    w.__drive.content = JSON.stringify(db);
-  }, `(${patch.toString()})(db)`);
-}
+import { SEED_MEMBERS, driveMembers, expectDriveIntact, login, openApp, saves, setDriveDb, waitDriveLoaded } from './helpers';
 
 const driveCardNumbers = (p: Page): Promise<string[]> =>
   p.evaluate(() =>
@@ -79,7 +69,7 @@ test.describe('Nessun dato di un\'altra associazione in Soci ed Eventi', () => {
     await waitDriveLoaded(page);
 
     await page.getByRole('button', { name: 'Eventi e iscrizioni' }).first().click();
-    await page.getByRole('button', { name: /Nuovo Evento|Crea Primo Evento/ }).first().click();
+    await page.getByRole('button', { name: /^(Nuovo evento|Crea evento)$/ }).first().click();
 
     const form = page.locator('form').filter({ hasText: /Crea Evento/ });
     await expect(form).toBeVisible();

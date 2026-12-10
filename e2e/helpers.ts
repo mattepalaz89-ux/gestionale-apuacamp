@@ -49,6 +49,17 @@ export async function expectDriveIntact(p: Page) {
 
 // --- Azioni ------------------------------------------------------------------
 
+/** Modifica il database sul finto Drive prima dell'accesso (la funzione gira nel browser). */
+export async function setDriveDb(p: Page, patch: (db: any) => void) {
+  await p.evaluate((fnSrc) => {
+    const w = window as any;
+    const db = JSON.parse(w.__drive.content);
+    // eslint-disable-next-line no-new-func
+    new Function('db', fnSrc)(db);
+    w.__drive.content = JSON.stringify(db);
+  }, `(${patch.toString()})(db)`);
+}
+
 export async function openApp(p: Page, query = '') {
   await p.goto('/' + (query ? '?' + query : ''));
   await waitStartup(p);

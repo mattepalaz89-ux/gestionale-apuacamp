@@ -1,25 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
-  Calendar,
-  MapPin,
-  Plus,
   Send,
   Printer,
   AlertTriangle,
   ShieldAlert,
   CameraOff,
   HeartPulse,
-  Download,
-  Upload,
-  FileText,
-  RefreshCw,
-  ExternalLink,
   CheckCircle2,
   Edit3,
   Trash2,
-  Users,
-  Info,
-  HardDrive,
   CreditCard,
   UserCheck,
   UserPlus,
@@ -70,6 +59,9 @@ import {
   DRIVE_CATEGORY_FOLDERS,
 } from '../services/googleWorkspace';
 import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
+import { EventHeader } from '../events/EventHeader';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { t, tPlural } from '../i18n';
 import { TransactionDateSelector } from './TransactionDateSelector';
 import { getInsuranceDisplayLabel } from '../utils/digitalCard';
 import { todayIso as getTodayIso } from '../utils/dates';
@@ -101,6 +93,8 @@ interface EventsViewProps {
   onDeleteTransaction?: (id: string) => void;
   onUpdateProfile?: (profile: AssociationProfile) => void;
   onOpenReceiptModalForBooking: (booking: EventBooking, member?: Member) => void;
+  /** Comando chiesto dalla ricerca o dalla guida: cambia `seq` a ogni richiesta. */
+  openRequest?: { intent: 'new-event' | 'new-booking'; seq: number } | null;
 }
 
 export const EventsView: React.FC<EventsViewProps> = ({
@@ -124,6 +118,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onDeleteTransaction,
   onUpdateProfile,
   onOpenReceiptModalForBooking,
+  openRequest = null,
 }) => {
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
   const [isAddBookingOpen, setIsAddBookingOpen] = useState(false);
@@ -246,6 +241,11 @@ export const EventsView: React.FC<EventsViewProps> = ({
   const [syncCardCashDate, setSyncCardCashDate] = useState<string>(todayIso);
 
   const currentEvent = events.find((e) => e.id === selectedEventId) || events[0] || null;
+  const bookingCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const b of bookings) counts[b.eventId] = (counts[b.eventId] ?? 0) + 1;
+    return counts;
+  }, [bookings]);
   const eventBookings = currentEvent
     ? bookings.filter((b) => b.eventId === currentEvent.id)
     : [];
@@ -637,15 +637,12 @@ export const EventsView: React.FC<EventsViewProps> = ({
     setIsEventModalOpen(false);
   };
 
-  const handleDeleteCurrentEvent = (ev: EventItem) => {
-    const count = bookings.filter((b) => b.eventId === ev.id).length;
-    const confirmed = confirm(
-      `Confermi l'eliminazione dell'evento "${ev.name}"${
-        count > 0 ? ` e delle relative ${count} prenotazioni` : ''
-      }?`
-    );
-    if (!confirmed) return;
+  // Eliminare un evento cancella anche le sue iscrizioni: si chiede conferma (ConfirmDialog in fondo).
+  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<EventItem | null>(null);
+  const handleDeleteCurrentEvent = (ev: EventItem) => setConfirmDeleteEvent(ev);
 
+  const performDeleteEvent = (ev: EventItem) => {
+    setConfirmDeleteEvent(null);
     onDeleteEvent(ev.id);
     const remaining = events.filter((item) => item.id !== ev.id);
     setSelectedEventId(remaining[0]?.id || '');
@@ -716,6 +713,17 @@ export const EventsView: React.FC<EventsViewProps> = ({
     setBookingCashDate(getTodayIso());
     setIsAddBookingOpen(true);
   };
+
+  // Ricerca e guida "?": "Nuovo evento" apre il modulo evento; "Nuova iscrizione" apre l'iscrizione
+  // all'evento scelto, oppure il modulo evento se non ce n'è ancora uno.
+  const openRequestSeq = openRequest?.seq ?? 0;
+  useEffect(() => {
+    if (!openRequest || openRequestSeq === 0) return;
+    if (openRequest.intent === 'new-booking' && currentEvent) handleOpenAddBooking();
+    else openCreateEventModal();
+    // Solo al cambio di richiesta, non a ogni modifica dei dati.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequestSeq]);
 
   const handleCreateBooking = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1235,288 +1243,37 @@ export const EventsView: React.FC<EventsViewProps> = ({
     }
   };
 
-  const [isImportDrawerOpen, setIsImportDrawerOpen] = useState(false);
   const [isBriefingExpanded, setIsBriefingExpanded] = useState(false);
-  const [isConditionsExpanded, setIsConditionsExpanded] = useState(false);
   const [expandedBookingId, setExpandedBookingId] = useState<string | null>(null);
 
   const syncEligible365 = isTessera365Eligible(syncIssueDate);
 
   return (
     <div className="space-y-5">
-      {/* Event Selection Tabs + New Event Button */}
-      <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between gap-2 overflow-x-auto">
-        <div className="flex items-center gap-1.5 min-w-max">
-          {events.length === 0 ? (
-            <span className="text-xs text-slate-400 px-3 py-1.5">
-              Nessun evento in archivio — clicca su &quot;Nuovo Evento&quot; per crearne uno.
-            </span>
-          ) : (
-            events.map((ev) => {
-              const isSelected = currentEvent?.id === ev.id;
-              const count = bookings.filter((b) => b.eventId === ev.id).length;
-              return (
-                <button
-                  key={ev.id}
-                  onClick={() => setSelectedEventId(ev.id)}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                  }`}
-                >
-                  <span>{ev.name}</span>
-                  <span
-                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                      isSelected ? 'bg-emerald-800 text-emerald-100' : 'bg-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {count}
-                  </span>
-                </button>
-              );
-            })
-          )}
-        </div>
+      <EventHeader
+        events={events}
+        bookingCounts={bookingCounts}
+        currentEvent={currentEvent}
+        profile={profile}
+        busy={isSyncingForm}
+        status={statusMsg}
+        onDismissStatus={() => setStatusMsg(null)}
+        onSelectEvent={setSelectedEventId}
+        onAddBooking={handleOpenAddBooking}
+        onNewEvent={openCreateEventModal}
+        onEditEvent={() => currentEvent && openEditEventModal(currentEvent)}
+        onDeleteEvent={() => currentEvent && handleDeleteCurrentEvent(currentEvent)}
+        onDownloadTemplate={() => downloadEmptyExcelTemplate('eventi')}
+        onImportFile={handleImportBookingsExcel}
+        onSaveSheetToDrive={handleSaveEventSheetToDrive}
+        onOpenFormBuilder={() => setIsFormBuilderOpen(true)}
+        onSyncFormResponses={handleSyncGoogleFormResponses}
+      />
 
-        <button
-          onClick={openCreateEventModal}
-          className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors shrink-0 shadow-xs"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Nuovo Evento</span>
-        </button>
-      </div>
-
-      {statusMsg && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 px-4 py-3 rounded-xl text-xs flex items-center justify-between gap-3">
-          <span className="font-medium">{statusMsg.text}</span>
-          <div className="flex items-center gap-3 shrink-0">
-            {statusMsg.linkUrl && (
-              <a
-                href={statusMsg.linkUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-bold underline"
-              >
-                <span>{statusMsg.linkLabel || 'Apri in Google'}</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
-            <button onClick={() => setStatusMsg(null)} className="text-emerald-700 font-bold px-2">
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
-
-      {!currentEvent ? (
-        <div className="bg-white p-12 rounded-xl border border-slate-200 text-center space-y-3">
-          <div className="text-base font-bold text-slate-800">Nessun evento selezionato</div>
-          <button
-            onClick={openCreateEventModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Crea Primo Evento</span>
-          </button>
-        </div>
-      ) : (
+      {!currentEvent ? null : (
         <>
-          {/* Event Hero Card & Streamlined Action Toolbar */}
+          {/* Riepilogo economico (si converte nella tappa 2b-1c) */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
-            <div className="flex flex-col gap-3 pb-4 border-b border-slate-100">
-              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 flex-wrap">
-                    <span className="uppercase tracking-wider font-semibold text-[10px] px-2 py-0.5 rounded-sm bg-emerald-50 border border-emerald-200">
-                      {currentEvent.category.replace('_', ' ')}
-                    </span>
-                    <span className="flex items-center gap-1 text-slate-600 font-mono">
-                      <Calendar className="w-3.5 h-3.5" />
-                      {currentEvent.date}
-                    </span>
-                    {currentEvent.ageGroups && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
-                        <Users className="w-3 h-3" />
-                        {currentEvent.ageGroups}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-                      {currentEvent.name}
-                    </h3>
-                    <button
-                      onClick={() => openEditEventModal(currentEvent)}
-                      className="p-1.5 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-                      title="Modifica Evento (nome, date, fasce d'età, condizioni e prezzi)"
-                      aria-label="Modifica Evento"
-                    >
-                      <Edit3 className="w-3.5 h-3.5 text-emerald-700" />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteCurrentEvent(currentEvent)}
-                      className="p-1.5 text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors"
-                      title="Elimina questo evento"
-                      aria-label="Elimina Evento"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Primary Action + Collapsible Import / Google Form Drawer Toggle */}
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    id="btn-events-toggle-import-drawer"
-                    type="button"
-                    onClick={() => setIsImportDrawerOpen((prev) => !prev)}
-                    className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors ${
-                      isImportDrawerOpen
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200'
-                    }`}
-                    title="Apri o chiudi gli strumenti di importazione Excel, Modulo Google e salvataggio su Drive"
-                  >
-                    <Upload className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Importa / Google Form & Excel {isImportDrawerOpen ? '▴' : '▾'}</span>
-                  </button>
-
-                  <button
-                    id="btn-events-add-participant"
-                    onClick={handleOpenAddBooking}
-                    className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all shadow-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Aggiungi Iscritto</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Collapsible Import & Google Form Drawer for Current Event */}
-              {isImportDrawerOpen && (
-                <div
-                  id="events-import-drawer-panel"
-                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs animate-in fade-in duration-150"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      onClick={() => downloadEmptyExcelTemplate('eventi')}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
-                      title="Scarica Modello Excel Vuoto Iscritti Evento (.xlsx)"
-                    >
-                      <Download className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Modello Excel Vuoto</span>
-                    </button>
-
-                    <label
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                      title="Importa Iscritti Evento da File Excel / CSV"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Carica Excel/CSV</span>
-                      <input
-                        type="file"
-                        accept=".xlsx,.xls,.csv"
-                        onChange={handleImportBookingsExcel}
-                        className="hidden"
-                      />
-                    </label>
-
-                    <button
-                      onClick={handleSaveEventSheetToDrive}
-                      disabled={isSyncingForm}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
-                      title="Salva Foglio Iscritti e Briefing su Google Drive ('Gestionale ASD / 03_Eventi_e_Iscritti')"
-                    >
-                      <HardDrive className="w-3.5 h-3.5" />
-                      <span>Salva Foglio su Drive</span>
-                    </button>
-
-                    <button
-                      onClick={() => setIsFormBuilderOpen(true)}
-                      disabled={isSyncingForm}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-purple-800 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition-colors"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>Crea / Personalizza Modulo Google</span>
-                    </button>
-
-                    <button
-                      onClick={handleSyncGoogleFormResponses}
-                      disabled={isSyncingForm}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
-                      title="Importa Risposte dal Modulo Google"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingForm ? 'animate-spin' : ''}`} />
-                      <span>Sincronizza Risposte Modulo</span>
-                    </button>
-
-                    {currentEvent.googleFormUrl && (
-                      <a
-                        href={currentEvent.googleFormUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-purple-800 bg-white hover:bg-purple-50 border border-purple-200 rounded-lg transition-colors"
-                      >
-                        <span>Apri Modulo</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span className="flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                    {currentEvent.location}
-                  </span>
-                  <span>·</span>
-                  <span className="font-mono text-slate-800 font-semibold">
-                    Soci: {formatEuro(currentEvent.memberPrice)} / Non soci:{' '}
-                    {formatEuro(currentEvent.nonMemberPrice)}
-                  </span>
-                  {currentEvent.depositDefault !== undefined && (
-                    <>
-                      <span>·</span>
-                      <span className="font-mono text-emerald-800 font-medium">
-                        Caparra: {formatEuro(currentEvent.depositDefault)}
-                      </span>
-                    </>
-                  )}
-                </div>
-
-                {(currentEvent.conditions || currentEvent.notes) && (
-                  <button
-                    type="button"
-                    onClick={() => setIsConditionsExpanded((prev) => !prev)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
-                  >
-                    <Info className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Condizioni & Note {isConditionsExpanded ? '▴' : '▾'}</span>
-                  </button>
-                )}
-              </div>
-
-              {isConditionsExpanded && (currentEvent.conditions || currentEvent.notes) && (
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-0.5">
-                  {currentEvent.conditions && (
-                    <div>
-                      <strong className="text-slate-900">Condizioni & Requisiti:</strong>{' '}
-                      {currentEvent.conditions}
-                    </div>
-                  )}
-                  {currentEvent.notes && (
-                    <div className="text-slate-500">{currentEvent.notes}</div>
-                  )}
-                </div>
-              )}
-            </div>
-
             {/* Financial Breakdown Grid for the Event */}
             <div className="mt-5 space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -4045,6 +3802,19 @@ export const EventsView: React.FC<EventsViewProps> = ({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmDeleteEvent !== null}
+        tone="danger"
+        title={t('events.deleteEvent.title', { name: confirmDeleteEvent?.name ?? '' })}
+        description={
+          confirmDeleteEvent && (bookingCounts[confirmDeleteEvent.id] ?? 0) > 0
+            ? tPlural('events.deleteEvent.bookings', bookingCounts[confirmDeleteEvent.id])
+            : undefined
+        }
+        confirmLabel={t('events.deleteEvent.confirm')}
+        onConfirm={() => confirmDeleteEvent && performDeleteEvent(confirmDeleteEvent)}
+        onCancel={() => setConfirmDeleteEvent(null)}
+      />
     </div>
   );
 };

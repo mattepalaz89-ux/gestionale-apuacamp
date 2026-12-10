@@ -45,7 +45,7 @@ jobs:
 
       - name: Install Playwright test runner and Chromium
         run: |
-          npm install --no-save @playwright/test@1.63.0
+          npm install --no-save @playwright/test@1.63.0 @axe-core/playwright@4.14.1
           npx playwright install --with-deps chromium
 
       - name: Run Google Drive sync tests

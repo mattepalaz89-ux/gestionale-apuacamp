@@ -72,6 +72,7 @@ export const it = {
       },
       eventi: {
         'nuovo-evento': 'Crea evento',
+        'nuova-iscrizione': 'Aggiungi iscritto',
         iscrizioni: 'Iscritti e bisogni speciali',
       },
       gadget: {
@@ -145,6 +146,7 @@ export const it = {
     guide: {
       button: 'Guida della pagina',
       full: 'Guida completa',
+      whatYouCanDo: 'Cosa puoi fare qui',
     },
     header: {
       yearLabel: 'Anno sportivo {year}',
@@ -188,6 +190,50 @@ export const it = {
       syncTitle: 'Sincronizza ora con Google Drive',
       driveActive: 'Drive attivo',
       driveSavedAt: 'Drive salvato alle {time}',
+    },
+  },
+  events: {
+    header: {
+      chooseEvent: 'Scegli evento',
+      addBooking: 'Aggiungi iscritto',
+      newEvent: 'Nuovo evento',
+      prices: 'Soci {member} · Non soci {nonMember}',
+      deposit: 'Caparra {amount}',
+      conditionsToggle: 'Condizioni e note',
+      conditions: 'Condizioni',
+      notes: 'Note',
+      dismissStatus: 'Chiudi messaggio',
+      openInGoogle: 'Apri in Google',
+    },
+    empty: {
+      title: 'Nessun evento',
+      description: 'Crea il primo evento per raccogliere le iscrizioni.',
+      action: 'Crea evento',
+    },
+    more: {
+      edit: 'Modifica evento',
+      template: 'Scarica modello Excel',
+      import: 'Importa iscritti da Excel',
+      drive: 'Salva foglio su Drive',
+      form: 'Crea o modifica Modulo Google',
+      sync: 'Sincronizza risposte del modulo',
+      openForm: 'Apri Modulo Google',
+      delete: 'Elimina evento',
+    },
+    deleteEvent: {
+      title: 'Eliminare {name}?',
+      bookings: {
+        one: 'Verrà eliminata anche la sua iscrizione.',
+        other: 'Verranno eliminate anche le sue {count} iscrizioni.',
+      },
+      confirm: 'Elimina evento',
+    },
+    guide: {
+      addBooking: "Aggiungi un iscritto all'evento",
+      newEvent: 'Crea un nuovo evento',
+      openParticipant: 'Tocca un iscritto per vedere allergie, note e contatti',
+      payments: "Segna caparra e saldo pagati e registra l'incasso",
+      import: 'Importa iscritti da Excel o dal Modulo Google, dal menu Altro',
     },
   },
 } as const;
