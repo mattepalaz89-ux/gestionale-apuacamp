@@ -1,9 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-  AlertTriangle,
-  ShieldAlert,
-  CameraOff,
-  HeartPulse,
   Trash2,
   CreditCard,
   UserCheck,
@@ -57,6 +53,8 @@ import {
 import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
 import { EventHeader } from '../events/EventHeader';
 import { ParticipantsSection } from '../events/ParticipantsSection';
+import { EventBriefing } from '../events/EventBriefing';
+import { EventSummary } from '../events/EventSummary';
 import { ParticipantPanel } from '../events/ParticipantPanel';
 import { WithdrawBookingDialog } from '../events/WithdrawBookingDialog';
 import type { ParticipantHandlers, ParticipantView } from '../events/participantBadges';
@@ -1271,7 +1269,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
     }
   };
 
-  const [isBriefingExpanded, setIsBriefingExpanded] = useState(false);
 
   const syncEligible365 = isTessera365Eligible(syncIssueDate);
 
@@ -1373,74 +1370,39 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
       {!currentEvent ? null : (
         <>
-          {/* Riepilogo economico (si converte nella tappa 2b-1c) */}
+          {/* Briefing di sicurezza (redesign 2b-1c): prima degli iscritti */}
+          {currentBriefing && (
+            <EventBriefing
+              briefing={currentBriefing}
+              canOpenCard={(id) => eventBookings.some((b) => b.id === id)}
+              onOpenCard={(id) => {
+                const bk = eventBookings.find((b) => b.id === id);
+                if (bk) openSyncMemberModalForBooking(bk);
+              }}
+            />
+          )}
+          {/* Iscritti: tabella su computer, lista su telefono, scheda dell'iscritto (redesign 2b-1b) */}
+          <ParticipantsSection
+            rows={participantRows}
+            isDesktop={isDesktop}
+            collected={economics.totalCollected}
+            pending={economics.totalPending}
+            handlers={participantHandlers}
+            onAddBooking={handleOpenAddBooking}
+          />
+          <ParticipantPanel
+            row={oldStyleWindowOpen ? null : openParticipant}
+            eventName={currentEvent.name}
+            handlers={participantHandlers}
+            onClose={() => setOpenBookingId(null)}
+          />
+
+          {/* Riepilogo economico (redesign 2b-1c): dopo gli iscritti */}
+          <EventSummary economics={economics} />
+
+          {/* Report economico (si converte nella tappa 2b-1d) */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
-            {/* Financial Breakdown Grid for the Event */}
-            <div className="mt-5 space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-                  <div className="text-[10px] text-slate-500 uppercase font-semibold">
-                    Incasso Totale Evento
-                  </div>
-                  <div className="text-base font-bold text-emerald-800 font-mono mt-0.5 tabular-nums">
-                    {formatEuro(economics.totalCollected)}
-                  </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
-                    {economics.confirmedCount} iscritti confermati
-                  </div>
-                </div>
-
-                <div className="p-3 bg-rose-50/50 rounded-lg border border-rose-100">
-                  <div className="text-[10px] text-rose-700 uppercase font-semibold">
-                    Costi Sostenuti Evento
-                  </div>
-                  <div className="text-base font-bold text-rose-700 font-mono mt-0.5 tabular-nums">
-                    {formatEuro(economics.totalSustainedCosts)}
-                  </div>
-                  <div className="text-[10px] text-rose-700/80 mt-0.5">
-                    {economics.eventExpenseTransactions.length} costi in Flusso di Cassa
-                  </div>
-                </div>
-
-                <div className="p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
-                  <div className="text-[10px] text-indigo-800 uppercase font-semibold">
-                    Resta nel Fondo Cassa ASD
-                  </div>
-                  <div className="text-base font-bold text-indigo-950 font-mono mt-0.5 tabular-nums">
-                    {formatEuro(economics.reserveFund)}
-                  </div>
-                  <div className="text-[10px] text-indigo-700/90 mt-0.5">
-                    Solo visualizzazione (Netto cassa: {formatEuro(economics.actualAssociationRemainder)})
-                  </div>
-                </div>
-
-                <div className="p-3 bg-emerald-50/60 rounded-lg border border-emerald-100">
-                  <div className="text-[10px] text-emerald-700 uppercase font-semibold">
-                    Resta per Compenso Staff
-                  </div>
-                  <div className="text-base font-bold text-emerald-900 font-mono mt-0.5 tabular-nums">
-                    {formatEuro(economics.netToDivide)}
-                  </div>
-                  <div className="text-[10px] text-emerald-700/80 mt-0.5">
-                    Erogati: {formatEuro(economics.totalStaffPaid)} · Residuo:{' '}
-                    {formatEuro(economics.remainingStaffBudget)}
-                  </div>
-                </div>
-
-                <div className="p-3 bg-amber-50/60 rounded-lg border border-amber-100">
-                  <div className="text-[10px] text-amber-700 uppercase font-semibold">
-                    Compensi Individuali Staff
-                  </div>
-                  <div className="text-base font-bold text-amber-900 font-mono mt-0.5 tabular-nums">
-                    {formatEuro(economics.totalStaffPaid)}
-                  </div>
-                  <div className="text-[10px] text-amber-700/80 mt-0.5">
-                    {economics.eventStaffTransactions.length} compensi registrati (Media:{' '}
-                    {formatEuro(economics.perStaffShare)})
-                  </div>
-                </div>
-              </div>
-
+            <div className="space-y-4">
               {/* Interactive Event Financial Report: Sustained Costs, ASD Reserve Fund (display only), and Individual Staff Compensations */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 overflow-hidden">
                 <button
@@ -1942,196 +1904,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
               </div>
             </div>
           </div>
-
-          {/* COMPACT COLLAPSIBLE PRE-EVENT BRIEFING ACCORDION */}
-          {currentBriefing && (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setIsBriefingExpanded((prev) => !prev)}
-                className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50 transition-colors text-left"
-              >
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <ShieldAlert className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <h4 className="font-bold text-slate-900 text-xs sm:text-sm">
-                    Briefing Sicurezza & Tessere ({currentBriefing.totalConfirmed} iscritti)
-                  </h4>
-                  {currentBriefing.missingOrExpiredCardList.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
-                      Tessere da sistemare: {currentBriefing.missingOrExpiredCardList.length}
-                    </span>
-                  )}
-                  {currentBriefing.allergiesList.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                      Allergie: {currentBriefing.allergiesList.length}
-                    </span>
-                  )}
-                  {currentBriefing.noPhotoConsentList.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-bold">
-                      Senza Foto: {currentBriefing.noPhotoConsentList.length}
-                    </span>
-                  )}
-                </div>
-                <span className="text-xs font-semibold text-slate-500">
-                  {isBriefingExpanded ? 'Nascondi dettagli ▴' : 'Mostra dettagli ▾'}
-                </span>
-              </button>
-
-              {isBriefingExpanded && (
-                <div className="p-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs bg-slate-50/40">
-                  <div
-                    className={`p-3.5 rounded-xl border ${
-                      currentBriefing.missingOrExpiredCardList.length > 0
-                        ? 'bg-rose-50/60 border-rose-200'
-                        : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-bold text-slate-900 mb-2">
-                      <span className="flex items-center gap-1.5">
-                        <AlertTriangle
-                          className={`w-3.5 h-3.5 ${
-                            currentBriefing.missingOrExpiredCardList.length > 0
-                              ? 'text-rose-600'
-                              : 'text-emerald-600'
-                          }`}
-                        />
-                        Tessere Scadute / Assenti
-                      </span>
-                      <span className="font-mono px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-[11px]">
-                        {currentBriefing.missingOrExpiredCardList.length}
-                      </span>
-                    </div>
-                    {currentBriefing.missingOrExpiredCardList.length === 0 ? (
-                      <p className="text-[11px] text-slate-500">
-                        Tutti i partecipanti confermati hanno tessera valida.
-                      </p>
-                    ) : (
-                      <ul className="space-y-1.5 text-[11px] text-rose-900">
-                        {currentBriefing.missingOrExpiredCardList.map((p) => {
-                          const targetBk = eventBookings.find((b) => b.id === p.bookingId);
-                          return (
-                            <li
-                              key={p.bookingId}
-                              className="leading-snug flex items-center justify-between gap-2 bg-white/80 p-1.5 rounded-lg border border-rose-200/80"
-                            >
-                              <div>
-                                <strong>{p.childName}</strong>: {p.cardDetails}
-                              </div>
-                              {targetBk && (
-                                <button
-                                  type="button"
-                                  onClick={() => openSyncMemberModalForBooking(targetBk)}
-                                  className="px-2 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white font-semibold text-[10px] shrink-0"
-                                >
-                                  Inserisci Tessera
-                                </button>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-
-                  <div
-                    className={`p-3.5 rounded-xl border ${
-                      currentBriefing.allergiesList.length > 0
-                        ? 'bg-amber-50/70 border-amber-200'
-                        : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-bold text-slate-900 mb-2">
-                      <span className="flex items-center gap-1.5">
-                        <HeartPulse className="w-3.5 h-3.5 text-rose-600" />
-                        Allergie & Farmaci
-                      </span>
-                      <span className="font-mono px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-[11px]">
-                        {currentBriefing.allergiesList.length}
-                      </span>
-                    </div>
-                    {currentBriefing.allergiesList.length === 0 ? (
-                      <p className="text-[11px] text-slate-500">Nessuna allergia segnalata.</p>
-                    ) : (
-                      <ul className="space-y-1.5 text-[11px] text-amber-950">
-                        {currentBriefing.allergiesList.map((p) => (
-                          <li key={p.bookingId} className="leading-snug">
-                            <strong>{p.childName}</strong>: {p.allergies}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  <div className="p-3.5 rounded-xl border bg-white border-slate-200">
-                    <div className="flex items-center justify-between font-bold text-slate-900 mb-2">
-                      <span>Esigenze Speciali & Note</span>
-                      <span className="font-mono px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-[11px]">
-                        {currentBriefing.specialNeedsList.length}
-                      </span>
-                    </div>
-                    {currentBriefing.specialNeedsList.length === 0 ? (
-                      <p className="text-[11px] text-slate-500">Nessuna nota particolare.</p>
-                    ) : (
-                      <ul className="space-y-1.5 text-[11px] text-slate-700">
-                        {currentBriefing.specialNeedsList.map((p) => (
-                          <li key={p.bookingId} className="leading-snug">
-                            <strong>{p.childName}</strong>: {p.specialConditions}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  <div
-                    className={`p-3.5 rounded-xl border ${
-                      currentBriefing.noPhotoConsentList.length > 0
-                        ? 'bg-rose-50/60 border-rose-200'
-                        : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-bold text-slate-900 mb-2">
-                      <span className="flex items-center gap-1.5">
-                        <CameraOff className="w-3.5 h-3.5 text-rose-600" />
-                        Senza Consenso Foto
-                      </span>
-                      <span className="font-mono px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-[11px]">
-                        {currentBriefing.noPhotoConsentList.length}
-                      </span>
-                    </div>
-                    {currentBriefing.noPhotoConsentList.length === 0 ? (
-                      <p className="text-[11px] text-slate-500">
-                        Tutti hanno consenso foto attivo.
-                      </p>
-                    ) : (
-                      <ul className="space-y-1.5 text-[11px] text-rose-900">
-                        {currentBriefing.noPhotoConsentList.map((p) => (
-                          <li key={p.bookingId} className="leading-snug">
-                            <strong>{p.childName}</strong> — NON fotografare
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Iscritti: tabella su computer, lista su telefono, scheda dell'iscritto (redesign 2b-1b) */}
-          <ParticipantsSection
-            rows={participantRows}
-            isDesktop={isDesktop}
-            collected={economics.totalCollected}
-            pending={economics.totalPending}
-            handlers={participantHandlers}
-            onAddBooking={handleOpenAddBooking}
-          />
-          <ParticipantPanel
-            row={oldStyleWindowOpen ? null : openParticipant}
-            eventName={currentEvent.name}
-            handlers={participantHandlers}
-            onClose={() => setOpenBookingId(null)}
-          />
         </>
       )}
 

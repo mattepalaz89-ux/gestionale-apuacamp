@@ -1,7 +1,7 @@
 // Redesign tappa 2b-1 — Pagina Eventi nel nuovo stile (finto Google Drive).
 // SE UN TEST FALLISCE: un comando dell'evento non si trova più, l'eliminazione non chiede conferma
 // o la pagina non è accessibile o non entra nello schermo del telefono. Correggi la modifica, non il test.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { login, openApp, setDriveDb, waitDriveLoaded } from './helpers';
 
@@ -31,12 +31,14 @@ interface SeedOptions {
   bookings?: object[];
   /** Soci che prendono il posto dei primi dell'anagrafica (il totale resta quello del finto Drive). */
   members?: object[];
+  /** Altri movimenti in cassa da aggiungere. */
+  transactions?: object[];
 }
 
 /** Apre l'app con N eventi (il primo con un iscritto) e va in Eventi. */
 async function startOnEvents(
   page: Page,
-  { events = 2, firstName = 'Uscita al rifugio', withForm = false, linkedTransactions = 0, bookings, members = [] }: SeedOptions = {},
+  { events = 2, firstName = 'Uscita al rifugio', withForm = false, linkedTransactions = 0, bookings, members = [], transactions = [] }: SeedOptions = {},
 ) {
   await openApp(page);
   await setDriveDb(
@@ -73,7 +75,7 @@ async function startOnEvents(
           id: `tx-bk-${i + 1}`, date: '2027-04-0' + (i + 1), category: 'Evento', income: 30, expense: null,
           method: 'Bonifico', description: `Quota ${i + 1} Zeno Prova`, bookingId: 'bk-1',
         })),
-      )}];`,
+      )}, ...${JSON.stringify(transactions)}];`,
     ) as (db: any) => void,
   );
   await login(page);
@@ -353,5 +355,97 @@ test.describe('Iscritti (computer)', () => {
     await participantsBlock(page).getByRole('button', { name: 'Bianca Allergica', exact: true }).click();
     await expect(panel(page, 'Bianca Allergica')).toBeVisible();
     await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
+// --- Briefing e riepilogo economico (redesign 2b-1c) ------------------------------------------
+
+const BRIEF = {
+  members: [
+    member('m-al', 'Bianca Allergica', { allergies: 'Arachidi', membershipCardNumber: 'T-1' }),
+    member('m-nf', 'Carlo Senzafoto', { photoConsent: false, membershipCardNumber: 'T-2' }),
+  ],
+  bookings: [
+    booking('bk-a', 'Bianca Allergica', { memberId: 'm-al' }),
+    booking('bk-b', 'Carlo Senzafoto', { memberId: 'm-nf', isDepositPaid: true }),
+    booking('bk-n', 'Nuovo Senzatessera'),
+  ],
+  transactions: [
+    { id: 'tx-extra', date: '2027-04-10', category: 'Evento', income: 50, expense: null, method: 'Contanti',
+      description: 'Contributo merenda', relatedEventId: 'ev-1' },
+  ],
+};
+
+const briefingBlock = (p: Page) => p.getByTestId('events-briefing');
+const summaryBlock = (p: Page) => p.getByTestId('events-summary');
+const top = async (l: Locator) => (await l.boundingBox())!.y;
+
+test.describe('Briefing e riepilogo (telefono)', () => {
+  test('il briefing viene prima degli iscritti, il riepilogo dopo; i numeri si leggono subito', async ({ page }) => {
+    await startOnEvents(page, BRIEF);
+    await page.setViewportSize(PHONE);
+    const brief = briefingBlock(page);
+    await expect(brief).toContainText('3 confermati');
+    await expect(brief).toContainText('Tessere da sistemare: 1');
+    await expect(brief).toContainText('Allergie: 1');
+    await expect(brief).toContainText('Senza consenso foto: 1');
+    expect(await top(brief)).toBeLessThan(await top(participantsBlock(page)));
+    expect(await top(participantsBlock(page))).toBeLessThan(await top(summaryBlock(page)));
+  });
+
+  test('"Mostra dettagli" apre le allergie; "Inserisci tessera" apre la finestra della tessera', async ({ page }) => {
+    await startOnEvents(page, BRIEF);
+    await page.setViewportSize(PHONE);
+    const brief = briefingBlock(page);
+    await expect(brief).not.toContainText('Arachidi');
+    await brief.getByRole('button', { name: 'Mostra dettagli' }).click();
+    await expect(brief).toContainText('Arachidi');
+    await expect(brief).toContainText('Non fotografare');
+    await brief.getByRole('button', { name: 'Inserisci tessera di Nuovo Senzatessera' }).click();
+    await expect(page.locator('#btn-confirm-event-member-sync')).toBeVisible();
+  });
+
+  test('importi grandi e note lunghe non fanno scorrere la pagina in orizzontale', async ({ page }) => {
+    const big = { totalPrice: 123456.78, depositAmount: 23456.78, balanceAmount: 100000, isDepositPaid: true, isBalancePaid: true };
+    const longNote = 'https://moduli.example.org/' + 'x'.repeat(280);
+    await startOnEvents(page, {
+      members: [member('m-al', 'Bianca Allergica', { allergies: 'A'.repeat(300), membershipCardNumber: 'T-1' })],
+      bookings: [booking('bk-a', 'Bianca Allergica', { memberId: 'm-al', notes: longNote, ...big })],
+    });
+    await page.setViewportSize(PHONE);
+    await expect(summaryBlock(page)).toContainText('123.456,78');
+    await briefingBlock(page).getByRole('button', { name: 'Mostra dettagli' }).click();
+    await expect(briefingBlock(page)).toContainText('moduli.example.org');
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width).toBeLessThanOrEqual(PHONE.width);
+    // Il testo lungo va a capo dentro il briefing: niente di tagliato da un contenitore più esterno.
+    for (const block of [briefingBlock(page), summaryBlock(page)]) {
+      const overflow = await block.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test('accessibilità del briefing aperto e del riepilogo (axe)', async ({ page }) => {
+    await startOnEvents(page, BRIEF);
+    await page.setViewportSize(PHONE);
+    await briefingBlock(page).getByRole('button', { name: 'Mostra dettagli' }).click();
+    await expectNoAxeViolations(page, '[data-testid="events-briefing"]');
+    await expectNoAxeViolations(page, '[data-testid="events-summary"]');
+  });
+});
+
+test.describe('Briefing e riepilogo (computer)', () => {
+  test('il riepilogo somma le quote pagate dei confermati e gli incassi collegati all\'evento', async ({ page }) => {
+    await startOnEvents(page, BRIEF);
+    // Caparra pagata di Carlo (30 €) + contributo collegato all'evento (50 €).
+    await expect(summaryBlock(page).getByRole('definition').first()).toContainText(/80,00\s€/);
+    await expect(summaryBlock(page)).toContainText('3 iscritti confermati');
+  });
+
+  test('accessibilità del briefing aperto e del riepilogo (axe)', async ({ page }) => {
+    await startOnEvents(page, BRIEF);
+    await briefingBlock(page).getByRole('button', { name: 'Mostra dettagli' }).click();
+    await expectNoAxeViolations(page, '[data-testid="events-briefing"]');
+    await expectNoAxeViolations(page, '[data-testid="events-summary"]');
   });
 });
