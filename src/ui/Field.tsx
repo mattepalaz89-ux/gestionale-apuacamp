@@ -10,7 +10,14 @@ export interface FieldControlProps {
   required?: boolean;
 }
 
+/** Stile comune di input e select nei moduli del nuovo stile (44 px, bordo, focus visibile). */
+export const CONTROL_CLASS =
+  'min-h-11 w-full min-w-0 rounded-control border border-border-strong bg-surface px-3 text-base text-foreground ' +
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-invalid:border-danger';
+
 export interface FieldProps {
+  /** Id fisso del controllo (per conservare gli id già usati); altrimenti se ne genera uno. */
+  id?: string;
   label: string;
   hint?: string;
   error?: string;
@@ -20,8 +27,9 @@ export interface FieldProps {
 }
 
 /** Etichetta, suggerimento ed errore collegati al controllo per i lettori di schermo. */
-export function Field({ label, hint, error, required, children }: FieldProps): JSX.Element {
-  const id = useId();
+export function Field({ id: fixedId, label, hint, error, required, children }: FieldProps): JSX.Element {
+  const generatedId = useId();
+  const id = fixedId ?? generatedId;
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-error` : undefined;
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;

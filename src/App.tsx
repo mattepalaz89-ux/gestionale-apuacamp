@@ -84,6 +84,8 @@ import {
   deleteEventFromState,
   deleteBookingFromState,
   captureBookingRemoval,
+  captureTransactionRemoval,
+  restoreTransactionRemoval,
   restoreBookingRemoval,
   deleteGadgetOrderFromState,
   deleteTransactionsFromState,
@@ -1961,6 +1963,49 @@ export default function App() {
     });
   };
 
+  // Redesign 2b-1d: scollegare o eliminare un costo / compenso dell'evento, subito e con "Annulla"
+  // per 5 secondi che rimette solo quel movimento o solo il suo collegamento all'evento.
+  const handleRemoveEventTransaction = (txId: string, mode: 'unlink' | 'delete') => {
+    const state = appStateRef.current;
+    const tx = state.transactions.find((x) => x.id === txId);
+    if (!tx) return;
+    const worker = tx.staffId ? state.staff.find((w) => w.id === tx.staffId) : undefined;
+    if (mode === 'unlink') {
+      const eventId = tx.relatedEventId;
+      const applied = applyAction('Scollega costo dall\'evento', (prev) => ({
+        ...prev,
+        transactions: prev.transactions.map((x) => (x.id === txId ? { ...x, relatedEventId: undefined } : x)),
+      }));
+      if (!applied || !eventId) return;
+      toast.show({
+        message: t('events.report.costs.unlinked', { name: tx.description }),
+        tone: 'success',
+        undo: () => {
+          applyAction('Ricollega costo all\'evento', (prev) => ({
+            ...prev,
+            transactions: prev.transactions.map((x) =>
+              x.id === txId && !x.relatedEventId ? { ...x, relatedEventId: eventId } : x
+            ),
+          }));
+        },
+      });
+      return;
+    }
+    const removal = captureTransactionRemoval(state, txId);
+    setTargetDuplicateTxIds((prev) => prev.filter((item) => item !== txId));
+    const applied = applyAction('Eliminazione movimento cassa', (prev) => deleteTransactionsFromState(prev, [txId]));
+    if (!applied || !removal) return;
+    toast.show({
+      message: worker
+        ? t('events.report.staff.removed', { name: worker.name })
+        : t('events.report.costs.removed', { name: tx.description }),
+      tone: 'success',
+      undo: () => {
+        applyAction('Ripristino movimento cassa', (prev) => restoreTransactionRemoval(prev, removal));
+      },
+    });
+  };
+
   // --- Handlers for Grants (Bandi & Progetti) ---
   const handleAddGrant = (newGrant: Omit<GrantItem, 'id'>) => {
     const id = newId('gr');
@@ -2767,6 +2812,7 @@ export default function App() {
               onAddTransaction={handleAddTransaction}
               onUpdateTransaction={handleUpdateTransaction}
               onDeleteTransaction={handleDeleteTransaction}
+              onRemoveEventTransaction={handleRemoveEventTransaction}
               onUpdateProfile={handleUpdateProfile}
               onOpenReceiptModalForBooking={openReceiptForBooking}
             />

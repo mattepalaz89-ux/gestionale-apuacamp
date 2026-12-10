@@ -1,14 +1,10 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-  Trash2,
   CreditCard,
   UserCheck,
   UserPlus,
   Tag,
   Ticket,
-  Wallet,
-  Link2,
-  Unlink,
 } from 'lucide-react';
 import {
   EventItem,
@@ -16,8 +12,6 @@ import {
   EventDiscountType,
   Member,
   StaffMember,
-  StaffPaymentKind,
-  CashCategory,
   PaymentMethod,
   AssociationProfile,
   GoogleFormFieldConfig,
@@ -55,6 +49,8 @@ import { EventHeader } from '../events/EventHeader';
 import { ParticipantsSection } from '../events/ParticipantsSection';
 import { EventBriefing } from '../events/EventBriefing';
 import { EventSummary } from '../events/EventSummary';
+import { EventReport } from '../events/EventReport';
+import { readAmount, type CostInput, type StaffPayInput } from '../events/reportForms';
 import { ParticipantPanel } from '../events/ParticipantPanel';
 import { WithdrawBookingDialog } from '../events/WithdrawBookingDialog';
 import type { ParticipantHandlers, ParticipantView } from '../events/participantBadges';
@@ -91,6 +87,8 @@ interface EventsViewProps {
   onAddTransaction: (tx: Omit<CashTransaction, 'id'>) => void;
   onUpdateTransaction?: (tx: CashTransaction) => void;
   onDeleteTransaction?: (id: string) => void;
+  /** Scollega o elimina un costo / compenso dell'evento con il messaggio Annulla (App). */
+  onRemoveEventTransaction?: (id: string, mode: 'unlink' | 'delete') => void;
   onUpdateProfile?: (profile: AssociationProfile) => void;
   onOpenReceiptModalForBooking: (booking: EventBooking, member?: Member) => void;
   /** Comando chiesto dalla ricerca o dalla guida: cambia `seq` a ogni richiesta. */
@@ -116,6 +114,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onAddTransaction,
   onUpdateTransaction,
   onDeleteTransaction,
+  onRemoveEventTransaction,
   onUpdateProfile,
   onOpenReceiptModalForBooking,
   openRequest = null,
@@ -272,23 +271,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
         perStaffShare: 0,
       };
 
-  // State for Event Economic Report (Costs, Reserve Fund, Individual Staff Compensations)
-  const [isEconomicReportOpen, setIsEconomicReportOpen] = useState<boolean>(true);
-  const [newCostDesc, setNewCostDesc] = useState<string>('');
-  const [newCostAmount, setNewCostAmount] = useState<string>('');
-  const [newCostCategory, setNewCostCategory] = useState<CashCategory>('Evento');
-  const [newCostMethod, setNewCostMethod] = useState<PaymentMethod>('Bonifico');
-  const [newCostDate, setNewCostDate] = useState<string>(todayIso);
-  const [cashTxIdToLink, setCashTxIdToLink] = useState<string>('');
-
-  // Individual Staff Compensation Form State for the current event
-  const [selectedStaffWorkerId, setSelectedStaffWorkerId] = useState<string>(staff[0]?.id || '');
-  const [staffCompAmount, setStaffCompAmount] = useState<string>('');
-  const [staffCompKind, setStaffCompKind] = useState<StaffPaymentKind>('compenso_sportivo');
-  const [staffCompMethod, setStaffCompMethod] = useState<PaymentMethod>('Bonifico');
-  const [staffCompDate, setStaffCompDate] = useState<string>(todayIso);
-  const [staffCompNotes, setStaffCompNotes] = useState<string>('');
-
   // Unlinked expense transactions from CashFlow that can be linked to this event
   const unlinkedCashExpenses = useMemo(() => {
     if (!currentEvent) return [];
@@ -301,69 +283,68 @@ export const EventsView: React.FC<EventsViewProps> = ({
     );
   }, [transactions, currentEvent]);
 
-  const handleAddEventCostToCashFlow = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAddEventCostToCashFlow = (v: CostInput) => {
     if (!currentEvent) return;
-    const amt = parseAmount(newCostAmount);
-    if (!newCostDesc.trim() || isNaN(amt) || amt <= 0) return;
+    const amt = readAmount(v.amount);
+    if (!v.description.trim() || isNaN(amt) || amt <= 0) return;
 
     onAddTransaction({
-      date: newCostDate || todayIso,
-      category: newCostCategory,
-      method: newCostMethod,
+      date: v.date || todayIso,
+      category: v.category,
+      method: v.method,
       income: null,
       expense: amt,
       relatedEventId: currentEvent.id,
-      description: `${newCostDesc.trim()} (${currentEvent.name})`,
+      description: `${v.description.trim()} (${currentEvent.name})`,
     });
 
-    setNewCostDesc('');
-    setNewCostAmount('');
     setStatusMsg({
-      text: `Costo evento "${newCostDesc.trim()}" (-${formatEuro(amt)}) registrato nel Flusso di Cassa e nel report di "${currentEvent.name}".`,
+      text: `Costo evento "${v.description.trim()}" (-${formatEuro(amt)}) registrato nel Flusso di Cassa e nel report di "${currentEvent.name}".`,
     });
   };
 
-  const handleLinkExistingCashExpenseToEvent = () => {
-    if (!currentEvent || !cashTxIdToLink || !onUpdateTransaction) return;
-    const targetTx = transactions.find((t) => t.id === cashTxIdToLink);
+  const handleLinkExistingCashExpenseToEvent = (txId: string) => {
+    if (!currentEvent || !txId || !onUpdateTransaction) return;
+    const targetTx = transactions.find((t) => t.id === txId);
     if (!targetTx) return;
     onUpdateTransaction({
       ...targetTx,
       relatedEventId: currentEvent.id,
     });
-    setCashTxIdToLink('');
     setStatusMsg({
       text: `Movimento "${targetTx.description}" (-${formatEuro(targetTx.expense || 0)}) associato ai costi dell'evento "${currentEvent.name}".`,
     });
   };
 
-  const handleRegisterIndividualStaffCompensation = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRegisterIndividualStaffCompensation = (v: StaffPayInput) => {
     if (!currentEvent) return;
-    const worker =
-      staff.find((s) => s.id === selectedStaffWorkerId) || staff[0] || null;
-    const amt = parseAmount(staffCompAmount);
+    const worker = staff.find((s) => s.id === v.workerId) || staff[0] || null;
+    const amt = readAmount(v.amount);
     if (!worker || isNaN(amt) || amt <= 0) return;
 
-    const noteSuffix = staffCompNotes.trim() ? ` — ${staffCompNotes.trim()}` : '';
     onAddTransaction({
-      date: staffCompDate || todayIso,
+      date: v.date || todayIso,
       category: 'Staff',
-      method: staffCompMethod,
+      method: v.method,
       staffId: worker.id,
-      staffPaymentKind: staffCompKind,
+      staffPaymentKind: v.kind,
       relatedEventId: currentEvent.id,
       income: null,
       expense: amt,
-      description: `Compenso ${currentEvent.name} - ${worker.name}${noteSuffix}`,
+      description: `Compenso ${currentEvent.name} - ${worker.name}`,
     });
 
-    setStaffCompAmount('');
-    setStaffCompNotes('');
     setStatusMsg({
       text: `Compenso individuale di ${formatEuro(amt)} per ${worker.name} registrato nelle Spese per lo Staff (Flusso di Cassa) e nel totale ricevuto dal lavoratore!`,
     });
+  };
+
+  // Scollega o elimina un costo / compenso: con Annulla se l'App lo offre, altrimenti come oggi.
+  const removeEventTransaction = (txId: string, mode: 'unlink' | 'delete') => {
+    if (onRemoveEventTransaction) return onRemoveEventTransaction(txId, mode);
+    const tx = transactions.find((t) => t.id === txId);
+    if (mode === 'unlink' && tx && onUpdateTransaction) onUpdateTransaction({ ...tx, relatedEventId: undefined });
+    if (mode === 'delete' && onDeleteTransaction) onDeleteTransaction(txId);
   };
 
   const currentBriefing = useMemo(() => {
@@ -1400,510 +1381,26 @@ export const EventsView: React.FC<EventsViewProps> = ({
           {/* Riepilogo economico (redesign 2b-1c): dopo gli iscritti */}
           <EventSummary economics={economics} />
 
-          {/* Report economico (si converte nella tappa 2b-1d) */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
-            <div className="space-y-4">
-              {/* Interactive Event Financial Report: Sustained Costs, ASD Reserve Fund (display only), and Individual Staff Compensations */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/60 overflow-hidden">
-                <button
-                  id="btn-toggle-event-economic-report"
-                  type="button"
-                  onClick={() => setIsEconomicReportOpen((prev) => !prev)}
-                  className="w-full px-4 py-3 bg-white hover:bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-left transition"
-                >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Wallet className="w-4 h-4 text-emerald-700" />
-                    <span className="font-bold text-slate-900 text-xs sm:text-sm">
-                      Report Economico Evento: Costi Sostenuti, Fondo Cassa ASD &amp; Compensi Individuali Staff
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-bold">
-                      Costi: {formatEuro(economics.totalSustainedCosts)}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
-                      Fondo Cassa ASD: {formatEuro(economics.reserveFund)}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
-                      Compensi Staff: {formatEuro(economics.totalStaffPaid)} / {formatEuro(economics.netToDivide)}
-                    </span>
-                  </div>
-                  <span className="text-xs font-semibold text-slate-600">
-                    {isEconomicReportOpen ? 'Chiudi report ▴' : 'Apri report ▾'}
-                  </span>
-                </button>
-
-                {isEconomicReportOpen && (
-                  <div className="p-4 grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
-                    {/* 1. COSTI SOSTENUTI RELATIVI ALL'EVENTO (SINCRONIZZATI COL FLUSSO DI CASSA) */}
-                    <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3 flex flex-col justify-between">
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                          <div>
-                            <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
-                              1. Costi Sostenuti Evento
-                            </h5>
-                            <p className="text-[11px] text-slate-500">
-                              Vanno direttamente nel Flusso di Cassa (o associa un movimento già presente in cassa)
-                            </p>
-                          </div>
-                          <span className="font-mono font-bold text-sm text-rose-700">
-                            -{formatEuro(economics.totalSustainedCosts)}
-                          </span>
-                        </div>
-
-                        {/* Form: Registra nuovo costo evento -> va direttamente nel flusso di cassa */}
-                        <form onSubmit={handleAddEventCostToCashFlow} className="space-y-2 bg-rose-50/40 p-2.5 rounded-lg border border-rose-100">
-                          <div className="font-semibold text-rose-950 text-[11px]">
-                            + Registra nuovo costo sostenuto (va nel Flusso di Cassa)
-                          </div>
-                          <div className="grid grid-cols-3 gap-2">
-                            <input
-                              id="input-event-cost-description"
-                              type="text"
-                              placeholder="Descrizione costo (es. Rifugio, Cambusa)"
-                              value={newCostDesc}
-                              onChange={(e) => setNewCostDesc(e.target.value)}
-                              className="col-span-2 px-2.5 py-1.5 rounded border border-slate-200 bg-white"
-                            />
-                            <input
-                              id="input-event-cost-amount"
-                              type="number"
-                              step="0.01"
-                              min="0.01"
-                              placeholder="€ Importo"
-                              value={newCostAmount}
-                              onChange={(e) => setNewCostAmount(e.target.value)}
-                              className="px-2.5 py-1.5 rounded border border-slate-200 bg-white font-mono"
-                            />
-                          </div>
-                          <div className="grid grid-cols-3 gap-2">
-                            <select
-                              value={newCostCategory}
-                              onChange={(e) => setNewCostCategory(e.target.value as CashCategory)}
-                              className="px-2 py-1.5 rounded border border-slate-200 bg-white text-[11px]"
-                            >
-                              <option value="Evento">Cat: Evento</option>
-                              <option value="SummerCamp">Cat: SummerCamp</option>
-                              <option value="Selva">Cat: Selva</option>
-                              <option value="Servizi esterni">Servizi esterni</option>
-                              <option value="Acquisto Strumenti">Materiali</option>
-                              <option value="Altro">Altro</option>
-                            </select>
-                            <select
-                              value={newCostMethod}
-                              onChange={(e) => setNewCostMethod(e.target.value as PaymentMethod)}
-                              className="px-2 py-1.5 rounded border border-slate-200 bg-white text-[11px]"
-                            >
-                              <option value="Bonifico">Bonifico</option>
-                              <option value="Contanti">Contanti</option>
-                              <option value="POS">POS / Carta</option>
-                              <option value="Paypal">Paypal</option>
-                            </select>
-                            <input
-                              type="date"
-                              value={newCostDate}
-                              onChange={(e) => setNewCostDate(e.target.value)}
-                              className="px-2 py-1.5 rounded border border-slate-200 bg-white font-mono text-[11px]"
-                            />
-                          </div>
-                          <button
-                            id="btn-add-event-cost"
-                            type="submit"
-                            className="w-full py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold transition"
-                          >
-                            + Aggiungi Costo Evento nel Flusso di Cassa
-                          </button>
-                        </form>
-
-                        {/* Associa un movimento già presente nel Flusso di Cassa */}
-                        {unlinkedCashExpenses.length > 0 && onUpdateTransaction && (
-                          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-                            <label className="block text-[11px] font-semibold text-slate-700">
-                              Oppure associa un costo già registrato nel Flusso di Cassa:
-                            </label>
-                            <div className="flex items-center gap-1.5">
-                              <select
-                                id="select-link-existing-cash-expense"
-                                value={cashTxIdToLink}
-                                onChange={(e) => setCashTxIdToLink(e.target.value)}
-                                className="flex-1 px-2 py-1.5 rounded border border-slate-200 bg-white text-[11px] truncate"
-                              >
-                                <option value="">-- Seleziona movimento di spesa --</option>
-                                {unlinkedCashExpenses.map((tx) => (
-                                  <option key={tx.id} value={tx.id}>
-                                    {tx.date} · {tx.description} (-{formatEuro(tx.expense || 0)})
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                id="btn-link-existing-cash-expense"
-                                type="button"
-                                disabled={!cashTxIdToLink}
-                                onClick={handleLinkExistingCashExpenseToEvent}
-                                className="px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white font-semibold shrink-0 inline-flex items-center gap-1"
-                              >
-                                <Link2 className="w-3 h-3" />
-                                <span>Associa</span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Lista dei costi sostenuti per l'evento */}
-                        <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                          {economics.eventExpenseTransactions.length === 0 ? (
-                            <div className="text-[11px] text-slate-400 italic py-2 text-center">
-                              Nessun costo associato a questo evento.
-                            </div>
-                          ) : (
-                            economics.eventExpenseTransactions.map((tx) => (
-                              <div
-                                key={tx.id}
-                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px]"
-                              >
-                                <div className="min-w-0">
-                                  <div className="font-semibold text-slate-900 truncate">
-                                    {tx.description}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500 font-mono">
-                                    {tx.date} · {tx.category} · {tx.method}
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <span className="font-mono font-bold text-rose-700">
-                                    -{formatEuro(tx.expense || 0)}
-                                  </span>
-                                  {onUpdateTransaction && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onUpdateTransaction({
-                                          ...tx,
-                                          relatedEventId: undefined,
-                                        })
-                                      }
-                                      className="p-1 text-slate-400 hover:text-amber-700 rounded"
-                                      title="Scollega questo costo dall'evento (resta nel Flusso di Cassa)"
-                                    >
-                                      <Unlink className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                  {onDeleteTransaction && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onDeleteTransaction(tx.id)}
-                                      className="p-1 text-slate-400 hover:text-rose-700 rounded"
-                                      title="Elimina questo costo anche dal Flusso di Cassa"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* 2. QUANTO RESTA NEL FONDO CASSA DELL'ASSOCIAZIONE (SOLO VISUALIZZAZIONE, SENZA AGGIUNGERE MOVIMENTI IN CASSA) */}
-                    <div className="bg-white p-4 rounded-xl border border-indigo-200 space-y-3 flex flex-col justify-between">
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between border-b border-indigo-100 pb-2">
-                          <div>
-                            <h5 className="font-bold text-indigo-950 text-xs uppercase tracking-wider">
-                              2. Fondo Cassa Associazione
-                            </h5>
-                            <p className="text-[11px] text-indigo-700">
-                              Solo visualizzazione — NON aggiunge movimenti automatici al Flusso di Cassa
-                            </p>
-                          </div>
-                          <span className="font-mono font-bold text-sm text-indigo-900">
-                            {formatEuro(economics.reserveFund)}
-                          </span>
-                        </div>
-
-                        <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
-                          <label className="block font-semibold text-indigo-950 text-[11px]">
-                            Quota da lasciare nel Fondo Cassa ASD per questo evento (€):
-                          </label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              id="input-event-reserve-fund"
-                              type="number"
-                              step="1"
-                              min="0"
-                              value={
-                                currentEvent.customReserveFund !== undefined
-                                  ? currentEvent.customReserveFund
-                                  : ''
-                              }
-                              placeholder="0.00"
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const parsedVal =
-                                  raw === '' ? 0 : Math.max(0, Number(raw) || 0);
-                                onUpdateEvent({
-                                  ...currentEvent,
-                                  customReserveFund: parsedVal,
-                                });
-                              }}
-                              className="w-full px-3 py-1.5 rounded-lg border border-indigo-300 bg-white font-mono font-bold text-indigo-950"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onUpdateEvent({
-                                  ...currentEvent,
-                                  customReserveFund: Math.max(
-                                    0,
-                                    economics.actualAssociationRemainder
-                                  ),
-                                })
-                              }
-                              className="px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-semibold text-[11px] shrink-0"
-                              title="Imposta il Fondo Cassa pari all'intero residuo attuale (Incasso - Costi Evento - Compensi Staff)"
-                            >
-                              Usa Residuo ({formatEuro(Math.max(0, economics.actualAssociationRemainder))})
-                            </button>
-                          </div>
-                          <p className="text-[10px] text-indigo-800 leading-relaxed">
-                            Questo importo serve esclusivamente per visualizzare quanto resta nel fondo cassa dell&apos;associazione e calcolare quanto resta per lo staff, <strong>senza creare alcun movimento duplicato nel Flusso di Cassa</strong>.
-                          </p>
-                        </div>
-
-                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
-                          <div className="flex justify-between text-[11px]">
-                            <span className="text-slate-600">Incasso Evento confermato:</span>
-                            <span className="font-mono font-semibold text-emerald-800">
-                              +{formatEuro(economics.totalCollected)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between text-[11px]">
-                            <span className="text-slate-600">Costi Sostenuti Evento:</span>
-                            <span className="font-mono font-semibold text-rose-700">
-                              -{formatEuro(economics.totalSustainedCosts)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between text-[11px]">
-                            <span className="text-slate-600">Compensi Staff già registrati:</span>
-                            <span className="font-mono font-semibold text-amber-800">
-                              -{formatEuro(economics.totalStaffPaid)}
-                            </span>
-                          </div>
-                          <div className="pt-1.5 border-t border-slate-200 flex justify-between font-bold text-xs">
-                            <span className="text-slate-900">
-                              Saldo Netto Effettivo in Cassa ASD:
-                            </span>
-                            <span
-                              className={`font-mono ${
-                                economics.actualAssociationRemainder >= 0
-                                  ? 'text-emerald-800'
-                                  : 'text-rose-700'
-                              }`}
-                            >
-                              {formatEuro(economics.actualAssociationRemainder)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* 3. COMPENSO ALLO STAFF (ANCHE INDIVIDUALMENTE PER SINGOLO LAVORATORE -> SPESE STAFF & TOTALE LAVORATORE) */}
-                    <div className="bg-white p-4 rounded-xl border border-emerald-200 space-y-3 flex flex-col justify-between">
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between border-b border-emerald-100 pb-2">
-                          <div>
-                            <h5 className="font-bold text-emerald-950 text-xs uppercase tracking-wider">
-                              3. Compenso allo Staff (Individuale)
-                            </h5>
-                            <p className="text-[11px] text-emerald-700">
-                              Va direttamente nelle Spese Staff e nel Totale Ricevuto dal singolo lavoratore
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <span className="block text-[10px] text-slate-500 uppercase">
-                              Resta per Staff
-                            </span>
-                            <span className="font-mono font-bold text-sm text-emerald-800">
-                              {formatEuro(economics.netToDivide)}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11px]">
-                          <div>
-                            <span className="text-slate-600 block text-[10px]">
-                              Già erogato ai lavoratori:
-                            </span>
-                            <span className="font-mono font-bold text-emerald-900">
-                              {formatEuro(economics.totalStaffPaid)}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-slate-600 block text-[10px]">
-                              Resta ancora da assegnare:
-                            </span>
-                            <span
-                              className={`font-mono font-bold ${
-                                economics.remainingStaffBudget >= 0
-                                  ? 'text-amber-800'
-                                  : 'text-rose-700'
-                              }`}
-                            >
-                              {formatEuro(economics.remainingStaffBudget)}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Form: Registra compenso individuale per singolo lavoratore */}
-                        <form
-                          onSubmit={handleRegisterIndividualStaffCompensation}
-                          className="space-y-2 p-2.5 rounded-lg bg-amber-50/50 border border-amber-200"
-                        >
-                          <div className="font-semibold text-amber-950 text-[11px]">
-                            + Assegna compenso individuale al singolo lavoratore
-                          </div>
-                          <div className="grid grid-cols-2 gap-2">
-                            <select
-                              id="select-event-staff-worker"
-                              value={selectedStaffWorkerId || staff[0]?.id || ''}
-                              onChange={(e) => setSelectedStaffWorkerId(e.target.value)}
-                              className="px-2 py-1.5 rounded border border-slate-200 bg-white font-semibold"
-                            >
-                              {staff.map((w) => (
-                                <option key={w.id} value={w.id}>
-                                  {w.name} ({w.role})
-                                </option>
-                              ))}
-                            </select>
-                            <div className="flex items-center gap-1">
-                              <input
-                                id="input-event-staff-comp-amount"
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                placeholder="€ Compenso"
-                                value={staffCompAmount}
-                                onChange={(e) => setStaffCompAmount(e.target.value)}
-                                className="w-full px-2 py-1.5 rounded border border-slate-200 bg-white font-mono"
-                              />
-                              {economics.remainingStaffBudget > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setStaffCompAmount(String(economics.remainingStaffBudget))
-                                  }
-                                  className="px-1.5 py-1.5 rounded bg-amber-200/80 hover:bg-amber-300 text-amber-950 font-bold text-[10px] shrink-0"
-                                  title="Inserisci il residuo disponibile per lo staff"
-                                >
-                                  Max
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                          <div className="grid grid-cols-3 gap-2">
-                            <select
-                              value={staffCompKind}
-                              onChange={(e) =>
-                                setStaffCompKind(e.target.value as StaffPaymentKind)
-                              }
-                              className="px-2 py-1.5 rounded border border-slate-200 bg-white text-[11px]"
-                            >
-                              <option value="compenso_sportivo">Compenso Sportivo</option>
-                              <option value="servizi_guida">Servizi / Guida</option>
-                              <option value="progettazione">Progettazione</option>
-                              <option value="rimborso_spese">Rimborso Spese</option>
-                            </select>
-                            <select
-                              value={staffCompMethod}
-                              onChange={(e) =>
-                                setStaffCompMethod(e.target.value as PaymentMethod)
-                              }
-                              className="px-2 py-1.5 rounded border border-slate-200 bg-white text-[11px]"
-                            >
-                              <option value="Bonifico">Bonifico</option>
-                              <option value="Contanti">Contanti</option>
-                              <option value="Paypal">Paypal</option>
-                            </select>
-                            <input
-                              type="date"
-                              value={staffCompDate}
-                              onChange={(e) => setStaffCompDate(e.target.value)}
-                              className="px-2 py-1.5 rounded border border-slate-200 bg-white font-mono text-[11px]"
-                            />
-                          </div>
-                          <button
-                            id="btn-register-event-staff-comp"
-                            type="submit"
-                            className="w-full py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold transition"
-                          >
-                            + Registra Compenso Individuale Lavoratore
-                          </button>
-                        </form>
-
-                        {/* Lista compensi individuali registrati per i lavoratori in questo evento */}
-                        <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                          {economics.eventStaffTransactions.length === 0 ? (
-                            <div className="text-[11px] text-slate-400 italic py-2 text-center">
-                              Nessun compenso individuale staff ancora registrato per questo evento.
-                            </div>
-                          ) : (
-                            economics.eventStaffTransactions.map((tx) => {
-                              const worker = staff.find((s) => s.id === tx.staffId);
-                              const workerAnnual = worker
-                                ? calculateStaffAnnualSummary(
-                                    worker,
-                                    transactions,
-                                    profile.activeYear,
-                                    profile.staffThresholds
-                                  )
-                                : null;
-                              return (
-                                <div
-                                  key={tx.id}
-                                  className="flex items-center justify-between gap-2 p-2 rounded-lg bg-emerald-50/50 border border-emerald-200 text-[11px]"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="font-bold text-slate-900 truncate">
-                                      {worker ? worker.name : tx.description}
-                                    </div>
-                                    <div className="text-[10px] text-slate-600">
-                                      {tx.date} · {tx.method}
-                                      {workerAnnual && (
-                                        <span className="ml-1 font-semibold text-emerald-800">
-                                          · Tot. annuo lavoratore:{' '}
-                                          {formatEuro(workerAnnual.totalAsdPaid)}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    <span className="font-mono font-bold text-emerald-800">
-                                      {formatEuro(tx.expense || 0)}
-                                    </span>
-                                    {onDeleteTransaction && (
-                                      <button
-                                        type="button"
-                                        onClick={() => onDeleteTransaction(tx.id)}
-                                        className="p-1 text-slate-400 hover:text-rose-700 rounded"
-                                        title="Elimina compenso"
-                                      >
-                                        <Trash2 className="w-3 h-3" />
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          {/* Report economico (redesign 2b-1d) */}
+          <EventReport
+            economics={economics}
+            unlinkedExpenses={unlinkedCashExpenses}
+            canLink={Boolean(onUpdateTransaction)}
+            reserve={currentEvent.customReserveFund}
+            staff={staff}
+            annualTotal={(staffId) => {
+              const worker = staff.find((s) => s.id === staffId);
+              return worker
+                ? calculateStaffAnnualSummary(worker, transactions, profile.activeYear, profile.staffThresholds).totalAsdPaid
+                : null;
+            }}
+            today={todayIso}
+            onAddCost={handleAddEventCostToCashFlow}
+            onLinkCost={handleLinkExistingCashExpenseToEvent}
+            onRemoveTransaction={removeEventTransaction}
+            onChangeReserve={(value) => onUpdateEvent({ ...currentEvent, customReserveFund: value })}
+            onRegisterStaffPay={handleRegisterIndividualStaffCompensation}
+          />
         </>
       )}
 

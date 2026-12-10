@@ -33,12 +33,14 @@ interface SeedOptions {
   members?: object[];
   /** Altri movimenti in cassa da aggiungere. */
   transactions?: object[];
+  /** Collaboratori dello staff al posto di quelli del finto Drive. */
+  staff?: object[];
 }
 
 /** Apre l'app con N eventi (il primo con un iscritto) e va in Eventi. */
 async function startOnEvents(
   page: Page,
-  { events = 2, firstName = 'Uscita al rifugio', withForm = false, linkedTransactions = 0, bookings, members = [], transactions = [] }: SeedOptions = {},
+  { events = 2, firstName = 'Uscita al rifugio', withForm = false, linkedTransactions = 0, bookings, members = [], transactions = [], staff }: SeedOptions = {},
 ) {
   await openApp(page);
   await setDriveDb(
@@ -75,7 +77,8 @@ async function startOnEvents(
           id: `tx-bk-${i + 1}`, date: '2027-04-0' + (i + 1), category: 'Evento', income: 30, expense: null,
           method: 'Bonifico', description: `Quota ${i + 1} Zeno Prova`, bookingId: 'bk-1',
         })),
-      )}, ...${JSON.stringify(transactions)}];`,
+      )}, ...${JSON.stringify(transactions)}];
+      ${staff ? `db.staff = ${JSON.stringify(staff)};` : ''}`,
     ) as (db: any) => void,
   );
   await login(page);
@@ -447,5 +450,138 @@ test.describe('Briefing e riepilogo (computer)', () => {
     await briefingBlock(page).getByRole('button', { name: 'Mostra dettagli' }).click();
     await expectNoAxeViolations(page, '[data-testid="events-briefing"]');
     await expectNoAxeViolations(page, '[data-testid="events-summary"]');
+  });
+});
+
+// --- Report economico (redesign 2b-1d) ---------------------------------------------------------
+
+type DriveTx = { id: string; description: string; expense?: number; relatedEventId?: string; staffId?: string; category?: string };
+const driveTxs = (p: Page): Promise<DriveTx[]> =>
+  p.evaluate(() => JSON.parse((window as any).__drive.content).transactions || []);
+const driveReserve = (p: Page): Promise<number | undefined> =>
+  p.evaluate(() => (JSON.parse((window as any).__drive.content).events || []).find((e: { id: string }) => e.id === 'ev-1')?.customReserveFund);
+
+const REPORT = {
+  bookings: [booking('bk-r', 'Rita Report', { isDepositPaid: true, isBalancePaid: true })],
+  staff: [{ id: 'st-1', name: 'Giulia Guida', role: 'Guida' }],
+  transactions: [
+    { id: 'tx-cost', date: '2027-04-10', category: 'Evento', income: null, expense: 30, method: 'Bonifico',
+      description: 'Rifugio', relatedEventId: 'ev-1' },
+    { id: 'tx-loose', date: '2027-04-02', category: 'Altro', income: null, expense: 12, method: 'Contanti',
+      description: 'Gas cucina' },
+  ],
+};
+
+const reportBlock = (p: Page) => p.getByTestId('events-report');
+const part = (p: Page, title: string) =>
+  reportBlock(p).locator('section').filter({ has: p.getByRole('heading', { level: 4, name: title }) });
+const costs = (p: Page) => part(p, "Costi dell'evento");
+const staffPart = (p: Page) => part(p, 'Compensi dello staff');
+const toastWith = (p: Page, text: string) => p.getByRole('status').filter({ hasText: text });
+
+test.describe('Report economico (computer)', () => {
+  test('aggiungi un costo con la virgola: va in lista, nel riepilogo e in cassa sul Drive', async ({ page }) => {
+    await startOnEvents(page, REPORT);
+    await costs(page).getByLabel('Descrizione').fill('Cambusa');
+    await costs(page).getByLabel('Importo (€)').fill('45,50');
+    await costs(page).getByRole('button', { name: 'Aggiungi costo' }).click();
+    await expect(costs(page)).toContainText('Cambusa');
+    await expect(summaryBlock(page)).toContainText(/75,50\s€/);
+    await expect
+      .poll(async () => (await driveTxs(page)).find((t) => t.description.startsWith('Cambusa')), { timeout: 15_000 })
+      .toMatchObject({ expense: 45.5, relatedEventId: 'ev-1' });
+  });
+
+  test('senza importo il costo non si salva e il campo dice perché', async ({ page }) => {
+    await startOnEvents(page, REPORT);
+    const before = (await driveTxs(page)).length;
+    await costs(page).getByLabel('Descrizione').fill('Senza importo');
+    await costs(page).getByRole('button', { name: 'Aggiungi costo' }).click();
+    await expect(costs(page).getByText('Inserisci un importo maggiore di zero.')).toBeVisible();
+    await expect(costs(page).getByLabel('Importo (€)')).toHaveAttribute('aria-invalid', 'true');
+    await page.waitForTimeout(500);
+    expect((await driveTxs(page)).length).toBe(before);
+    await expect(costs(page).getByRole('listitem').filter({ hasText: 'Senza importo' })).toHaveCount(0);
+  });
+
+  test('collega una spesa già in cassa', async ({ page }) => {
+    await startOnEvents(page, REPORT);
+    await costs(page).getByLabel('Collega un costo già in cassa').selectOption('tx-loose');
+    await costs(page).getByRole('button', { name: 'Collega', exact: true }).click();
+    await expect(costs(page).getByRole('listitem').filter({ hasText: 'Gas cucina' })).toBeVisible();
+  });
+
+  test('"Elimina … dalla cassa" toglie il costo; Annulla lo rimette con lo stesso id', async ({ page }) => {
+    await startOnEvents(page, REPORT);
+    await costs(page).getByRole('button', { name: 'Elimina Rifugio dalla cassa' }).click();
+    await expect(costs(page)).not.toContainText('Rifugio');
+    await expect.poll(async () => (await driveTxs(page)).some((t) => t.id === 'tx-cost'), { timeout: 15_000 }).toBe(false);
+    await toastWith(page, 'Rifugio eliminato dalla cassa').getByRole('button', { name: 'Annulla' }).click();
+    await expect(costs(page)).toContainText('Rifugio');
+    await expect.poll(async () => (await driveTxs(page)).some((t) => t.id === 'tx-cost'), { timeout: 15_000 }).toBe(true);
+  });
+
+  test('"Scollega … dall\'evento" lo lascia in cassa; Annulla lo ricollega', async ({ page }) => {
+    await startOnEvents(page, REPORT);
+    await costs(page).getByRole('button', { name: "Scollega Rifugio dall'evento" }).click();
+    await expect(costs(page).getByRole('listitem').filter({ hasText: 'Rifugio' })).toHaveCount(0);
+    // Resta in cassa, senza il collegamento all'evento.
+    await expect
+      .poll(async () => (await driveTxs(page)).find((t) => t.id === 'tx-cost')?.relatedEventId ?? 'nessuno', { timeout: 15_000 })
+      .toBe('nessuno');
+    expect((await driveTxs(page)).some((t) => t.id === 'tx-cost')).toBe(true);
+    await toastWith(page, "Rifugio scollegato dall'evento").getByRole('button', { name: 'Annulla' }).click();
+    await expect(costs(page).getByRole('listitem').filter({ hasText: 'Rifugio' })).toBeVisible();
+    await expect
+      .poll(async () => (await driveTxs(page)).find((t) => t.id === 'tx-cost')?.relatedEventId, { timeout: 15_000 })
+      .toBe('ev-1');
+  });
+
+  test('fondo cassa: la quota si salva uscendo dal campo; "Usa il residuo" la porta al netto', async ({ page }) => {
+    await startOnEvents(page, REPORT);
+    const field = reportBlock(page).getByLabel('Quota per il fondo cassa (€)');
+    await field.fill('20');
+    await field.press('Tab');
+    await expect.poll(() => driveReserve(page), { timeout: 15_000 }).toBe(20);
+    // Incassato 100 € − costi 30 € = netto 70 €.
+    await reportBlock(page).getByRole('button', { name: /Usa il residuo \(70,00\s€\)/ }).click();
+    await expect.poll(() => driveReserve(page), { timeout: 15_000 }).toBe(70);
+  });
+
+  test('compenso a Giulia Guida: in lista e in cassa; eliminarlo ha Annulla', async ({ page }) => {
+    await startOnEvents(page, REPORT);
+    await staffPart(page).getByLabel('Collaboratore').selectOption('st-1');
+    await staffPart(page).getByLabel('Importo (€)').fill('80');
+    await staffPart(page).getByRole('button', { name: 'Registra compenso' }).click();
+    await expect(staffPart(page).getByRole('listitem').filter({ hasText: 'Giulia Guida' })).toBeVisible();
+    await expect
+      .poll(async () => (await driveTxs(page)).find((t) => t.staffId === 'st-1'), { timeout: 15_000 })
+      .toMatchObject({ expense: 80, category: 'Staff', relatedEventId: 'ev-1' });
+    await staffPart(page).getByRole('button', { name: 'Elimina il compenso di Giulia Guida' }).click();
+    await expect(staffPart(page).getByRole('listitem')).toHaveCount(0);
+    await toastWith(page, 'Compenso di Giulia Guida eliminato dalla cassa').getByRole('button', { name: 'Annulla' }).click();
+    await expect(staffPart(page).getByRole('listitem').filter({ hasText: 'Giulia Guida' })).toBeVisible();
+  });
+
+  test('accessibilità del report (axe)', async ({ page }) => {
+    await startOnEvents(page, REPORT);
+    await expectNoAxeViolations(page, '[data-testid="events-report"]');
+  });
+});
+
+test.describe('Report economico (telefono)', () => {
+  test('descrizioni lunghe: nessuno scorrimento orizzontale e report che non sporge; axe', async ({ page }) => {
+    const long = 'Noleggio pulmino andata e ritorno con autista per il trasferimento al rifugio ' + 'x'.repeat(60);
+    await startOnEvents(page, {
+      ...REPORT,
+      transactions: [...REPORT.transactions, { ...REPORT.transactions[0], id: 'tx-long', description: long }],
+    });
+    await page.setViewportSize(PHONE);
+    await expect(costs(page)).toContainText('Noleggio pulmino');
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width).toBeLessThanOrEqual(PHONE.width);
+    const overflow = await reportBlock(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await expectNoAxeViolations(page, '[data-testid="events-report"]');
   });
 });

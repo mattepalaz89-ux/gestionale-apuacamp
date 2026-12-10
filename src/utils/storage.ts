@@ -534,6 +534,43 @@ export function restoreBookingRemoval(state: AppState, removal: BookingRemoval):
   return { ...state, bookings, transactions, receipts };
 }
 
+/** Ciò che serve per annullare l'eliminazione di un movimento (costo o compenso di un evento). */
+export interface TransactionRemoval {
+  transaction: CashTransaction;
+  index: number;
+  /** Ricevute collegate al movimento al momento dell'eliminazione. */
+  receiptIds: string[];
+}
+
+export function captureTransactionRemoval(state: AppState, id: string): TransactionRemoval | null {
+  const index = state.transactions.findIndex((t) => t.id === id);
+  if (index < 0) return null;
+  return {
+    transaction: state.transactions[index],
+    index,
+    receiptIds: (state.receipts || []).filter((r) => r.transactionId === id).map((r) => r.id),
+  };
+}
+
+/**
+ * Rimette il movimento alla sua posizione e ricollega le sue ricevute, se nel frattempo non sono state
+ * collegate a un altro movimento. Le altre modifiche restano; se il movimento c'è già, non cambia nulla.
+ */
+export function restoreTransactionRemoval(state: AppState, removal: TransactionRemoval): AppState {
+  const id = removal.transaction.id;
+  if (state.transactions.some((t) => t.id === id)) return state;
+  const transactions = [...state.transactions];
+  transactions.splice(Math.min(removal.index, transactions.length), 0, removal.transaction);
+  const ids = new Set(removal.receiptIds);
+  return {
+    ...state,
+    transactions,
+    receipts: (state.receipts || []).map((r) =>
+      ids.has(r.id) && !r.transactionId ? { ...r, transactionId: id } : r
+    ),
+  };
+}
+
 /**
  * Pure referential-integrity helper: deletes a gadget order while preserving accounting transactions
  * and receipts (unlinking `gadgetOrderId` to `undefined`).

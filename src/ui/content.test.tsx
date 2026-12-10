@@ -46,6 +46,19 @@ describe('Field', () => {
   });
 });
 
+describe('Field con id fisso', () => {
+  it("usa l'id dato (gli id di oggi restano sui campi) e lo collega all'etichetta", () => {
+    const html = renderToStaticMarkup(
+      <Field id="input-x" label="Importo" hint="In euro">
+        {(control) => <input {...control} />}
+      </Field>,
+    );
+    assert.equal(attr(html, 'input', 'id'), 'input-x');
+    assert.equal(attr(html, 'label', 'for'), 'input-x');
+    assert.equal(attr(html, 'input', 'aria-describedby'), 'input-x-hint');
+  });
+});
+
 describe('Card', () => {
   it('titolo, azioni e contenuto', () => {
     const html = renderToStaticMarkup(

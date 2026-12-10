@@ -40,5 +40,10 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/events/ParticipantsSection.tsx',
   'src/events/EventBriefing.tsx',
   'src/events/EventSummary.tsx',
+  'src/events/reportForms.ts',
+  'src/events/EventReport.tsx',
+  'src/events/EventCosts.tsx',
+  'src/events/EventReserve.tsx',
+  'src/events/EventStaffPay.tsx',
   'src/events/WithdrawBookingDialog.tsx',
 ];
