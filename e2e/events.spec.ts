@@ -150,7 +150,7 @@ test.describe('Testata di Eventi (computer)', () => {
     await expect(header(page)).toContainText('Nessun evento');
     await expect(page.locator('#btn-events-add-participant')).toHaveCount(0);
     await header(page).getByRole('button', { name: 'Crea evento' }).click();
-    await expect(page.locator('form').filter({ hasText: /Crea Evento/ })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Nuovo evento' }).locator('form')).toBeVisible();
   });
 
   test('accessibilità della testata (axe)', async ({ page }) => {
@@ -583,5 +583,162 @@ test.describe('Report economico (telefono)', () => {
     const overflow = await reportBlock(page).evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await expectNoAxeViolations(page, '[data-testid="events-report"]');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Redesign 2b-1e — pannelli "Nuovo evento" / "Modifica evento" e "Aggiungi iscritto" (EVE-02, 03, 06).
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const driveDb = (p: Page): Promise<any> => p.evaluate(() => JSON.parse((window as any).__drive.content));
+const FORMS = {
+  members: [member('m-anna', 'Anna Buono', { voucherBalance: 20 })],
+};
+const eventPanel = (p: Page, title = 'Nuovo evento') => p.getByRole('dialog', { name: title });
+const bookingPanel = (p: Page) => p.getByRole('dialog', { name: 'Aggiungi iscritto' });
+
+test.describe('Pannelli evento e iscrizione (computer)', () => {
+  test('nuovo evento con la virgola: compare tra gli eventi e sul Drive', async ({ page }) => {
+    await startOnEvents(page);
+    await header(page).getByRole('button', { name: 'Nuovo evento' }).click();
+    const form = eventPanel(page);
+    await form.getByLabel("Nome dell'evento").fill('Campo di Pasqua');
+    await form.getByLabel('Quota soci (€)').fill('130');
+    await form.getByLabel('Quota non soci (€)').fill('150,50');
+    await form.getByRole('button', { name: 'Crea evento' }).click();
+    await expect(form).toBeHidden();
+    await expect(toastWith(page, 'Evento "Campo di Pasqua" creato')).toBeVisible();
+    await expect(chooser(page).getByRole('button', { name: /^Campo di Pasqua/ })).toBeVisible();
+    await expect
+      .poll(async () => (await driveDb(page)).events.find((e: { name: string }) => e.name === 'Campo di Pasqua'), { timeout: 15_000 })
+      .toMatchObject({ memberPrice: 130, nonMemberPrice: 150.5, status: 'aperto' });
+  });
+
+  test('senza nome: errore sotto il campo, focus sul campo e nessun evento', async ({ page }) => {
+    await startOnEvents(page);
+    await header(page).getByRole('button', { name: 'Nuovo evento' }).click();
+    const form = eventPanel(page);
+    await form.getByRole('button', { name: 'Crea evento' }).click();
+    await expect(form.getByText("Scrivi il nome dell'evento.")).toBeVisible();
+    await expect(form.getByLabel("Nome dell'evento")).toBeFocused();
+    await expect(form).toBeVisible();
+    expect((await driveEvents(page)).length).toBe(2);
+  });
+
+  test('"Modifica evento" parte dai valori dell\'evento e salva la località', async ({ page }) => {
+    await startOnEvents(page);
+    await header(page).getByRole('button', { name: 'Altro' }).click();
+    await page.getByRole('menuitem', { name: 'Modifica evento' }).click();
+    const form = eventPanel(page, 'Modifica evento');
+    await expect(form.getByLabel("Nome dell'evento")).toHaveValue('Uscita al rifugio');
+    await expect(form.getByLabel('Quota soci (€)')).toHaveValue('100');
+    await form.getByLabel('Luogo').fill('Rifugio del lago');
+    await form.getByRole('button', { name: 'Salva modifiche' }).click();
+    await expect(toastWith(page, 'Evento "Uscita al rifugio" aggiornato')).toBeVisible();
+    await expect
+      .poll(async () => (await driveDb(page)).events.find((e: { id: string }) => e.id === 'ev-1')?.location, { timeout: 15_000 })
+      .toBe('Rifugio del lago');
+  });
+
+  test('iscrizione di un socio con buono: buono scalato, caparra in cassa', async ({ page }) => {
+    await startOnEvents(page, FORMS);
+    await page.locator('#btn-events-add-participant').click();
+    const form = bookingPanel(page);
+    await expect(form).toContainText('Uscita al rifugio');
+    await form.getByLabel('Socio in anagrafica').selectOption('m-anna');
+    await expect(form.getByLabel('Nome del partecipante')).toHaveValue('Anna Buono');
+    await expect(form.getByText(/Disponibile 20,00\s€/)).toBeVisible();
+    await form.getByLabel('Buono spesa da usare (€)').fill('20');
+    await expect(form.getByText(/Da pagare 80,00\s€/)).toBeVisible();
+    await expect(form.getByLabel('Caparra (€)')).toHaveValue('50');
+    await expect(form.getByLabel('Saldo (€)')).toHaveValue('30');
+    await form.getByRole('button', { name: 'Conferma iscrizione' }).click();
+    await expect(form).toBeHidden();
+    await expect(toastWith(page, 'Iscrizione di Anna Buono registrata')).toBeVisible();
+    await expect(page.getByTestId('events-participants')).toContainText('Anna Buono');
+    await expect
+      .poll(async () => (await driveDb(page)).bookings.find((b: { childName: string }) => b.childName === 'Anna Buono'), { timeout: 15_000 })
+      .toMatchObject({ memberId: 'm-anna', voucherApplied: 20, depositAmount: 50, balanceAmount: 30, isDepositPaid: true });
+    const db = await driveDb(page);
+    const bk = db.bookings.find((b: { childName: string }) => b.childName === 'Anna Buono');
+    expect(db.members.find((m: { id: string }) => m.id === 'm-anna').voucherBalance).toBe(0);
+    expect(db.transactions.filter((t: { bookingId?: string }) => t.bookingId === bk.id)).toMatchObject([{ income: 50, relatedEventId: 'ev-1' }]);
+  });
+
+  test('buono oltre il disponibile: errore e nessuna iscrizione', async ({ page }) => {
+    await startOnEvents(page, FORMS);
+    await page.locator('#btn-events-add-participant').click();
+    const form = bookingPanel(page);
+    await form.getByLabel('Socio in anagrafica').selectOption('m-anna');
+    await form.getByLabel('Buono spesa da usare (€)').fill('30');
+    await form.getByRole('button', { name: 'Conferma iscrizione' }).click();
+    await expect(form.getByText('Non puoi usare più del buono disponibile.')).toBeVisible();
+    expect((await driveDb(page)).bookings.length).toBe(1);
+  });
+
+  test('nuovo partecipante con "Aggiungi anche in anagrafica soci": nuovo socio collegato', async ({ page }) => {
+    await startOnEvents(page);
+    await page.locator('#btn-events-add-participant').click();
+    const form = bookingPanel(page);
+    await form.getByLabel('Nome del partecipante').fill('Bruno Nuovo');
+    await form.getByLabel('Genitore').fill('Carla Nuovo');
+    await expect(form.getByLabel('Aggiungi anche in anagrafica soci')).toBeChecked();
+    await form.getByRole('button', { name: 'Conferma iscrizione' }).click();
+    await expect(form).toBeHidden();
+    await expect
+      .poll(async () => {
+        const db = await driveDb(page);
+        const m = db.members.find((x: { childName: string }) => x.childName === 'Bruno Nuovo');
+        const b = db.bookings.find((x: { childName: string }) => x.childName === 'Bruno Nuovo');
+        return m && b ? b.memberId === m.id && m.parentName === 'Carla Nuovo' : false;
+      }, { timeout: 15_000 })
+      .toBe(true);
+  });
+
+  test('Esc chiude senza salvare', async ({ page }) => {
+    await startOnEvents(page);
+    await page.locator('#btn-events-add-participant').click();
+    const form = bookingPanel(page);
+    await form.getByLabel('Nome del partecipante').fill('Da non salvare');
+    await page.keyboard.press('Escape');
+    await expect(form).toBeHidden();
+    await page.waitForTimeout(500);
+    expect((await driveDb(page)).bookings.map((b: { childName: string }) => b.childName)).toEqual(['Zeno Prova']);
+    await page.locator('#btn-events-add-participant').click();
+    await expect(bookingPanel(page).getByLabel('Nome del partecipante')).toHaveValue('');
+  });
+
+  test('accessibilità dei due pannelli (axe)', async ({ page }) => {
+    await startOnEvents(page, FORMS);
+    await header(page).getByRole('button', { name: 'Nuovo evento' }).click();
+    await expect(eventPanel(page)).toBeVisible();
+    await expectNoAxeViolations(page, 'dialog[open]');
+    await page.keyboard.press('Escape');
+    await page.locator('#btn-events-add-participant').click();
+    await bookingPanel(page).getByLabel('Socio in anagrafica').selectOption('m-anna');
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
+test.describe('Pannelli evento e iscrizione (telefono)', () => {
+  test('nome evento lungo e 250 soci: niente scorrimento orizzontale, pannelli che non sporgono; axe', async ({ page }) => {
+    await startOnEvents(page, { ...FORMS, firstName: LONG_NAME });
+    await page.setViewportSize(PHONE);
+    await page.locator('#btn-events-add-participant').click();
+    const form = bookingPanel(page);
+    await expect(form).toContainText(LONG_NAME);
+    expect(await form.getByLabel('Socio in anagrafica').locator('option').count()).toBeGreaterThan(200);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
+    expect(await form.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(PHONE.width);
+    const overflow = await form.evaluate((el) =>
+      Math.max(...[el, ...el.querySelectorAll('div, form, section')].map((n) => n.scrollWidth - n.clientWidth)),
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    await expectNoAxeViolations(page, 'dialog[open]');
+    await page.keyboard.press('Escape');
+    await header(page).getByRole('button', { name: 'Altro' }).click();
+    await page.getByRole('menuitem', { name: 'Modifica evento' }).click();
+    await expect(eventPanel(page, 'Modifica evento').getByLabel("Nome dell'evento")).toHaveValue(LONG_NAME);
+    await expectNoAxeViolations(page, 'dialog[open]');
   });
 });

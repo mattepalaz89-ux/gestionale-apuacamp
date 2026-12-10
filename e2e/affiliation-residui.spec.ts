@@ -71,7 +71,7 @@ test.describe('Nessun dato di un\'altra associazione in Soci ed Eventi', () => {
     await page.getByRole('button', { name: 'Eventi e iscrizioni' }).first().click();
     await page.getByRole('button', { name: /^(Nuovo evento|Crea evento)$/ }).first().click();
 
-    const form = page.locator('form').filter({ hasText: /Crea Evento/ });
+    const form = page.getByRole('dialog', { name: 'Nuovo evento' }).locator('form');
     await expect(form).toBeVisible();
     const values = await form.locator('input, textarea').evaluateAll((els) =>
       els.map((e) => (e as HTMLInputElement).value)

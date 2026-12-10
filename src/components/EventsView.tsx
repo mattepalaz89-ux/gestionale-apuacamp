@@ -3,7 +3,6 @@ import {
   CreditCard,
   UserCheck,
   UserPlus,
-  Tag,
   Ticket,
 } from 'lucide-react';
 import {
@@ -51,6 +50,12 @@ import { EventBriefing } from '../events/EventBriefing';
 import { EventSummary } from '../events/EventSummary';
 import { EventReport } from '../events/EventReport';
 import { readAmount, type CostInput, type StaffPayInput } from '../events/reportForms';
+import { EventForm } from '../events/EventForm';
+import { BookingForm } from '../events/BookingForm';
+import { amountOf, eventFormFrom, eventFromForm, newEventForm, type EventFormValues } from '../events/eventForm';
+import { newBookingForm, type BookingFormValues } from '../events/bookingForm';
+import { SidePanel } from '../ui/SidePanel';
+import { useToast } from '../ui/Toast';
 import { ParticipantPanel } from '../events/ParticipantPanel';
 import { WithdrawBookingDialog } from '../events/WithdrawBookingDialog';
 import type { ParticipantHandlers, ParticipantView } from '../events/participantBadges';
@@ -62,7 +67,6 @@ import { TransactionDateSelector } from './TransactionDateSelector';
 import { getInsuranceDisplayLabel } from '../utils/digitalCard';
 import { todayIso as getTodayIso } from '../utils/dates';
 import { pendingCardNumberLabel } from '../utils/affiliation';
-import { newEventFormDefaults } from '../utils/eventDefaults';
 import {
   matchMemberForRegistration,
   calculateStaffAnnualSummary,
@@ -120,10 +124,12 @@ export const EventsView: React.FC<EventsViewProps> = ({
   openRequest = null,
 }) => {
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
-  const [isAddBookingOpen, setIsAddBookingOpen] = useState(false);
-  const [isEventModalOpen, setIsEventModalOpen] = useState(false);
   const [isFormBuilderOpen, setIsFormBuilderOpen] = useState(false);
-  const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
+  // Pannelli "Nuovo evento" / "Modifica evento" e "Aggiungi iscritto" (redesign 2b-1e): valori di partenza
+  // a ogni apertura; null = pannello chiuso. `seq` rimonta il modulo a ogni apertura.
+  const [eventFormTarget, setEventFormTarget] = useState<{ initial: EventFormValues; editing: EventItem | null; seq: number } | null>(null);
+  const [bookingFormTarget, setBookingFormTarget] = useState<{ initial: BookingFormValues; seq: number } | null>(null);
+  const toast = useToast();
   const [pendingPaymentTxPrompt, setPendingPaymentTxPrompt] = useState<{
     booking: EventBooking;
     kind: 'deposit' | 'balance';
@@ -142,48 +148,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   } | null>(null);
   const [isSyncingForm, setIsSyncingForm] = useState(false);
 
-  // Create / Edit Event Form State
-  const [evName, setEvName] = useState('');
-  const [evCat, setEvCat] = useState<EventItem['category']>('rifugio');
-  const [evDate, setEvDate] = useState(`${profile.activeYear}-05-15`);
-  // FIX 10: valori proposti solo dai dati dell'associazione (mai luoghi, prezzi o enti scritti nel codice)
-  const [evLoc, setEvLoc] = useState(() => newEventFormDefaults(profile).location);
-  const [evAgeGroups, setEvAgeGroups] = useState(() => newEventFormDefaults(profile).ageGroups);
-  const [evConditions, setEvConditions] = useState(() => newEventFormDefaults(profile).conditions);
-  const [evDepositDefault, setEvDepositDefault] = useState(() => newEventFormDefaults(profile).depositDefault);
-  const [evMemberPrice, setEvMemberPrice] = useState(() => newEventFormDefaults(profile).memberPrice);
-  const [evNonMemberPrice, setEvNonMemberPrice] = useState(() => newEventFormDefaults(profile).nonMemberPrice);
-  const [evStaffCount, setEvStaffCount] = useState(3);
-  const [evStatus, setEvStatus] = useState<EventItem['status']>('aperto');
-  const [evNotes, setEvNotes] = useState('');
-  const [evDefaultDiscountType, setEvDefaultDiscountType] = useState<EventDiscountType>('none');
-  const [evDefaultDiscountValue, setEvDefaultDiscountValue] = useState<number>(0);
-  const [evDefaultDiscountLabel, setEvDefaultDiscountLabel] = useState<string>('');
-
-  // New booking form + automatic Anagrafica & CashFlow coordination + Event Discount & Voucher
   const todayIso = getTodayIso();
-  const [selectedMemberId, setSelectedMemberId] = useState('');
-  const [childName, setChildName] = useState('');
-  const [parentName, setParentName] = useState('');
-  const [parentEmail, setParentEmail] = useState('');
-  const [parentPhone, setParentPhone] = useState('');
-  const [bookingBasePrice, setBookingBasePrice] = useState<number>(130);
-  const [bookingDiscountType, setBookingDiscountType] = useState<EventDiscountType>('none');
-  const [bookingDiscountValue, setBookingDiscountValue] = useState<number>(0);
-  const [bookingDiscountLabel, setBookingDiscountLabel] = useState<string>('');
-  const [bookingVoucherUsed, setBookingVoucherUsed] = useState<number>(0);
-  const [depositAmount, setDepositAmount] = useState<number>(70);
-  const [balanceAmount, setBalanceAmount] = useState<number>(60);
-  const [isDepositPaid, setIsDepositPaid] = useState<boolean>(true);
-  const [isBalancePaid, setIsBalancePaid] = useState<boolean>(false);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Bonifico');
-  const [extraInsurance, setExtraInsurance] = useState<boolean>(false);
-  const [bookingNotes, setBookingNotes] = useState('');
-  const [emailSent, setEmailSent] = useState<boolean>(false);
-  const [autoSyncToAnagrafica, setAutoSyncToAnagrafica] = useState<boolean>(true);
-  const [autoRecordBookingCash, setAutoRecordBookingCash] = useState<boolean>(true);
-  const [bookingCashDateMode, setBookingCashDateMode] = useState<'today' | 'custom'>('today');
-  const [bookingCashDate, setBookingCashDate] = useState<string>(todayIso);
 
   // Modal Rapido "Sconto Evento & Buono Spesa" per un iscritto esistente
   const [discountModalBooking, setDiscountModalBooking] = useState<EventBooking | null>(null);
@@ -549,99 +514,27 @@ export const EventsView: React.FC<EventsViewProps> = ({
   };
 
   const openCreateEventModal = () => {
-    setEditingEvent(null);
-    setEvName('');
-    setEvCat('rifugio');
-    setEvDate(`${profile.activeYear}-05-15`);
-    const defaults = newEventFormDefaults(profile);
-    setEvLoc(defaults.location);
-    setEvAgeGroups(defaults.ageGroups);
-    setEvConditions(defaults.conditions);
-    setEvDepositDefault(defaults.depositDefault);
-    setEvMemberPrice(defaults.memberPrice);
-    setEvNonMemberPrice(defaults.nonMemberPrice);
-    setEvStaffCount(3);
-    setEvStatus('aperto');
-    setEvNotes('');
-    setEvDefaultDiscountType('none');
-    setEvDefaultDiscountValue(0);
-    setEvDefaultDiscountLabel('');
-    setIsEventModalOpen(true);
+    setEventFormTarget({ initial: newEventForm(profile), editing: null, seq: Date.now() });
   };
 
   const openEditEventModal = (ev: EventItem) => {
-    setEditingEvent(ev);
-    setEvName(ev.name);
-    setEvCat(ev.category);
-    setEvDate(ev.date);
-    setEvLoc(ev.location);
-    setEvAgeGroups(ev.ageGroups || '3-6, 6-11, 11-14 anni');
-    setEvConditions(ev.conditions || '');
-    setEvDepositDefault(ev.depositDefault ?? Math.round(ev.memberPrice / 2));
-    setEvMemberPrice(ev.memberPrice);
-    setEvNonMemberPrice(ev.nonMemberPrice);
-    setEvStaffCount(ev.targetStaffCount || 3);
-    setEvStatus(ev.status);
-    setEvNotes(ev.notes || '');
-    setEvDefaultDiscountType(ev.defaultDiscountType || 'none');
-    setEvDefaultDiscountValue(ev.defaultDiscountValue || 0);
-    setEvDefaultDiscountLabel(ev.defaultDiscountLabel || '');
-    setIsEventModalOpen(true);
+    setEventFormTarget({ initial: eventFormFrom(ev), editing: ev, seq: Date.now() });
   };
 
-  const handleSaveEvent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!evName.trim()) return;
-
-    if (evDefaultDiscountType !== 'none' && evDefaultDiscountLabel.trim()) {
-      persistDiscountLabelIfNew(evDefaultDiscountLabel);
+  const handleSaveEvent = (v: EventFormValues) => {
+    const editing = eventFormTarget?.editing ?? null;
+    const fields = eventFromForm(v);
+    if (fields.defaultDiscountType !== 'none' && fields.defaultDiscountLabel) {
+      persistDiscountLabelIfNew(fields.defaultDiscountLabel);
     }
-
-    if (editingEvent) {
-      onUpdateEvent({
-        ...editingEvent,
-        name: evName.trim(),
-        category: evCat,
-        date: evDate,
-        location: evLoc.trim(),
-        ageGroups: evAgeGroups.trim(),
-        conditions: evConditions.trim(),
-        depositDefault: Number(evDepositDefault) || 0,
-        memberPrice: Number(evMemberPrice) || 0,
-        nonMemberPrice: Number(evNonMemberPrice) || 0,
-        status: evStatus,
-        targetStaffCount: Number(evStaffCount) || 2,
-        notes: evNotes.trim(),
-        defaultDiscountType: evDefaultDiscountType,
-        defaultDiscountValue: Number(evDefaultDiscountValue) || 0,
-        defaultDiscountLabel: evDefaultDiscountLabel.trim(),
-      });
-      setStatusMsg({
-        text: `Evento "${evName.trim()}" aggiornato con le nuove condizioni, fasce d'età e quote!`,
-      });
+    if (editing) {
+      onUpdateEvent({ ...editing, ...fields });
+      toast.show({ message: t('events.eventForm.updated', { name: fields.name }), tone: 'success' });
     } else {
-      onAddEvent({
-        name: evName.trim(),
-        category: evCat,
-        date: evDate,
-        location: evLoc.trim(),
-        ageGroups: evAgeGroups.trim(),
-        conditions: evConditions.trim(),
-        depositDefault: Number(evDepositDefault) || 0,
-        memberPrice: Number(evMemberPrice) || 0,
-        nonMemberPrice: Number(evNonMemberPrice) || 0,
-        status: evStatus,
-        targetStaffCount: Number(evStaffCount) || 2,
-        notes: evNotes.trim(),
-        defaultDiscountType: evDefaultDiscountType,
-        defaultDiscountValue: Number(evDefaultDiscountValue) || 0,
-        defaultDiscountLabel: evDefaultDiscountLabel.trim(),
-      });
-      setStatusMsg({
-        text: `Nuovo evento "${evName.trim()}" creato!`,
-      });
+      onAddEvent(fields);
+      toast.show({ message: t('events.eventForm.created', { name: fields.name }), tone: 'success' });
     }
-    setIsEventModalOpen(false);
+    setEventFormTarget(null);
   };
 
   // Eliminare un evento cancella anche le sue iscrizioni: si chiede conferma (ConfirmDialog in fondo).
@@ -658,67 +551,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
     });
   };
 
-  const applyRecalculatedBookingAmounts = (
-    base: number,
-    dType: EventDiscountType,
-    dVal: number,
-    vUsed: number,
-    currentDeposit: number
-  ) => {
-    const calc = calculateDiscountedEventPrice({
-      basePrice: base,
-      discountType: dType,
-      discountValue: dVal,
-      voucherUsed: vUsed,
-    });
-    const adjDeposit = Math.min(currentDeposit, calc.finalNetPrice);
-    const adjBalance = Math.max(0, calc.finalNetPrice - adjDeposit);
-    setDepositAmount(adjDeposit);
-    setBalanceAmount(adjBalance);
-  };
-
-  const handleSelectMember = (mId: string) => {
-    setSelectedMemberId(mId);
-    if (!mId) {
-      setBookingVoucherUsed(0);
-      return;
-    }
-    const member = members.find((m) => m.id === mId);
-    if (member) {
-      setChildName(member.childName);
-      setParentName(member.parentName);
-      setParentEmail(member.parentEmail || '');
-      setParentPhone(member.parentPhone || '');
-      setBookingVoucherUsed(0);
-    }
-  };
-
   const handleOpenAddBooking = () => {
     if (!currentEvent) return;
-    const base = currentEvent.memberPrice;
-    const defDep = currentEvent.depositDefault ?? Math.round(base / 2);
-    const dType = currentEvent.defaultDiscountType || 'none';
-    const dVal = currentEvent.defaultDiscountValue || 0;
-    const dLabel = currentEvent.defaultDiscountLabel || '';
-
-    setBookingBasePrice(base);
-    setBookingDiscountType(dType);
-    setBookingDiscountValue(dVal);
-    setBookingDiscountLabel(dLabel);
-    setBookingVoucherUsed(0);
-
-    const calc = calculateDiscountedEventPrice({
-      basePrice: base,
-      discountType: dType,
-      discountValue: dVal,
-      voucherUsed: 0,
-    });
-    const adjDep = Math.min(defDep, calc.finalNetPrice);
-    setDepositAmount(adjDep);
-    setBalanceAmount(Math.max(0, calc.finalNetPrice - adjDep));
-    setBookingCashDateMode('today');
-    setBookingCashDate(getTodayIso());
-    setIsAddBookingOpen(true);
+    setBookingFormTarget({ initial: newBookingForm(currentEvent, getTodayIso()), seq: Date.now() });
   };
 
   // Ricerca e guida "?": "Nuovo evento" apre il modulo evento; "Nuova iscrizione" apre l'iscrizione
@@ -732,44 +567,49 @@ export const EventsView: React.FC<EventsViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequestSeq]);
 
-  const handleCreateBooking = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentEvent || !childName.trim()) return;
+  const handleCreateBooking = (v: BookingFormValues) => {
+    if (!currentEvent || !v.childName.trim()) return;
+    const childName = v.childName.trim();
+    const depositAmount = amountOf(v.deposit) || 0;
+    const balanceAmount = amountOf(v.balance) || 0;
+    const { depositPaid: isDepositPaid, balancePaid: isBalancePaid, discountType: bookingDiscountType } = v;
+    const bookingDiscountValue = bookingDiscountType === 'none' ? 0 : amountOf(v.discountValue) || 0;
+    const bookingDiscountLabel = v.discountLabel;
 
     const calc = calculateDiscountedEventPrice({
-      basePrice: bookingBasePrice,
+      basePrice: currentEvent.memberPrice,
       discountType: bookingDiscountType,
       discountValue: bookingDiscountValue,
-      voucherUsed: bookingVoucherUsed,
+      voucherUsed: amountOf(v.voucher) || 0,
     });
 
     if (bookingDiscountType !== 'none' && bookingDiscountLabel.trim()) {
       persistDiscountLabelIfNew(bookingDiscountLabel);
     }
 
-    const totalPrice = (depositAmount || 0) + (balanceAmount || 0);
-    let finalMemberId = selectedMemberId || undefined;
+    const totalPrice = depositAmount + balanceAmount;
+    let finalMemberId = v.memberId || undefined;
 
     // Check if member already exists by name if not selected
     if (!finalMemberId) {
       const existingByName = members.find(
-        (m) => m.childName.trim().toLowerCase() === childName.trim().toLowerCase()
+        (m) => m.childName.trim().toLowerCase() === childName.toLowerCase()
       );
       if (existingByName) {
         finalMemberId = existingByName.id;
-      } else if (autoSyncToAnagrafica) {
+      } else if (v.addToMembers) {
         const nowIso = getTodayIso();
         const createdMember = onAddMember({
-          childName: childName.trim(),
+          childName,
           birthDate: '',
           birthPlace: '',
           group: '6-11',
           childFiscalCode: '',
           childAddress: '',
-          parentName: parentName.trim(),
+          parentName: v.parentName.trim(),
           parentFiscalCode: '',
-          parentPhone: parentPhone.trim(),
-          parentEmail: parentEmail.trim(),
+          parentPhone: v.parentPhone.trim(),
+          parentEmail: v.parentEmail.trim(),
           membershipCardNumber: '',
           isPaid: false,
           cardIssueDate: nowIso,
@@ -778,7 +618,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
           insuranceType: 'Gold',
           photoConsent: true,
           allergies: '',
-          notesConditions: bookingNotes.trim(),
+          notesConditions: v.notes.trim(),
           formSignedAndArchived: false,
           confirmationEmailSent: false,
         });
@@ -801,38 +641,33 @@ export const EventsView: React.FC<EventsViewProps> = ({
       eventId: currentEvent.id,
       eventName: currentEvent.name,
       memberId: finalMemberId,
-      childName: childName.trim(),
-      parentName: parentName.trim(),
-      parentEmail: parentEmail.trim(),
-      parentPhone: parentPhone.trim(),
+      childName,
+      parentName: v.parentName.trim(),
+      parentEmail: v.parentEmail.trim(),
+      parentPhone: v.parentPhone.trim(),
       confirmed: true,
-      depositAmount: Number(depositAmount) || 0,
-      balanceAmount: Number(balanceAmount) || 0,
+      depositAmount,
+      balanceAmount,
       isDepositPaid,
       isBalancePaid,
       totalPrice,
       basePrice: calc.basePrice,
       discountType: bookingDiscountType,
-      discountValue: bookingDiscountType !== 'none' ? bookingDiscountValue : 0,
+      discountValue: bookingDiscountValue,
       discountAmount: calc.discountAmount,
       discountLabel: bookingDiscountType !== 'none' ? bookingDiscountLabel.trim() : undefined,
       voucherApplied: calc.voucherApplied > 0 ? calc.voucherApplied : undefined,
-      annualCardValid: !extraInsurance,
-      extraInsurancePaid: extraInsurance,
-      paymentMethod,
-      notes: bookingNotes.trim(),
-      confirmationEmailSent: emailSent,
+      annualCardValid: !v.extraInsurance,
+      extraInsurancePaid: v.extraInsurance,
+      paymentMethod: v.method,
+      notes: v.notes.trim(),
+      confirmationEmailSent: v.emailSent,
     });
 
-    if (autoRecordBookingCash) {
-      const paidNow =
-        (isDepositPaid ? Number(depositAmount) || 0 : 0) +
-        (isBalancePaid ? Number(balanceAmount) || 0 : 0);
+    if (v.recordCash) {
+      const paidNow = (isDepositPaid ? depositAmount : 0) + (isBalancePaid ? balanceAmount : 0);
       if (paidNow > 0) {
-        const txDate =
-          bookingCashDateMode === 'today'
-            ? getTodayIso()
-            : bookingCashDate;
+        const txDate = v.cashDate || getTodayIso();
         const cashCat =
           currentEvent.category === 'summer_camp'
             ? 'SummerCamp'
@@ -844,34 +679,24 @@ export const EventsView: React.FC<EventsViewProps> = ({
           category: cashCat,
           income: paidNow,
           expense: null,
-          method: paymentMethod,
+          method: v.method,
           memberId: finalMemberId,
           bookingId: createdBooking ? createdBooking.id : undefined,
           relatedEventId: currentEvent.id,
-          relatedMemberName: childName.trim(),
+          relatedMemberName: childName,
           description: `${
             isDepositPaid && isBalancePaid
               ? 'Quota completa'
               : isDepositPaid
               ? 'Caparra'
               : 'Saldo'
-          } ${currentEvent.name} - ${childName.trim()}`,
+          } ${currentEvent.name} - ${childName}`,
         });
       }
     }
 
-    setIsAddBookingOpen(false);
-    setSelectedMemberId('');
-    setChildName('');
-    setParentName('');
-    setParentEmail('');
-    setParentPhone('');
-    setBookingNotes('');
-    setEmailSent(false);
-    setBookingDiscountType('none');
-    setBookingDiscountValue(0);
-    setBookingDiscountLabel('');
-    setBookingVoucherUsed(0);
+    setBookingFormTarget(null);
+    toast.show({ message: t('events.bookingForm.saved', { name: childName }), tone: 'success' });
   };
 
   const openDiscountBookingModal = (bk: EventBooking) => {
@@ -1766,246 +1591,24 @@ export const EventsView: React.FC<EventsViewProps> = ({
         </div>
       )}
 
-      {/* Modal Crea / Modifica Evento (con Fasce d'Età, Condizioni, Caparra, Sconto Predefinito e Prezzi) */}
-      {isEventModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-xl w-full p-6 my-8">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="font-bold text-slate-900 text-base">
-                {editingEvent
-                  ? `Modifica Evento: ${editingEvent.name}`
-                  : 'Crea Nuovo Evento / Campo / Attività'}
-              </h3>
-              <button
-                onClick={() => setIsEventModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEvent} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block text-slate-700 font-medium mb-1">Nome Evento *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Es. Uscita Rifugio Rossi - Maggio"
-                  value={evName}
-                  onChange={(e) => setEvName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Tipologia *</label>
-                  <select
-                    value={evCat}
-                    onChange={(e) => setEvCat(e.target.value as EventItem['category'])}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="rifugio">Uscita in Rifugio / Viaggio</option>
-                    <option value="summer_camp">Summer Camp Estivo</option>
-                    <option value="wild_camp">Wild Camp</option>
-                    <option value="selva">Selva (Attività Mensile)</option>
-                    <option value="giornata">Escursione Giornaliera</option>
-                    <option value="altro">Altra Attività</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Data Inizio *</label>
-                  <input
-                    type="date"
-                    required
-                    value={evDate}
-                    onChange={(e) => setEvDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Stato Evento</label>
-                  <select
-                    value={evStatus}
-                    onChange={(e) => setEvStatus(e.target.value as EventItem['status'])}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="aperto">Iscrizioni Aperte</option>
-                    <option value="in_corso">In Corso</option>
-                    <option value="concluso">Concluso</option>
-                    <option value="annullato">Annullato</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Località</label>
-                  <input
-                    type="text"
-                    value={evLoc}
-                    onChange={(e) => setEvLoc(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Fasce d'Età Ammesse *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Es. 6-11 anni, 11-14 anni (o 3-6 anni)"
-                    value={evAgeGroups}
-                    onChange={(e) => setEvAgeGroups(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Quota Soci (€)</label>
-                  <input
-                    type="number"
-                    value={evMemberPrice}
-                    onChange={(e) => setEvMemberPrice(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Quota Non Soci (€)
-                  </label>
-                  <input
-                    type="number"
-                    value={evNonMemberPrice}
-                    onChange={(e) => setEvNonMemberPrice(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Caparra Richiesta (€)
-                  </label>
-                  <input
-                    type="number"
-                    value={evDepositDefault}
-                    onChange={(e) => setEvDepositDefault(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">N° Operatori Staff</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={evStaffCount}
-                    onChange={(e) => setEvStaffCount(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-              </div>
-
-              {/* Opzione Sconto / Agevolazione per questo Evento */}
-              <div className="p-3 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-2.5">
-                <div className="flex items-center gap-1.5 font-bold text-indigo-950 uppercase tracking-wider text-[10px]">
-                  <Tag className="w-3.5 h-3.5 text-indigo-700" />
-                  <span>
-                    Opzione Sconto / Copertura Quota per questo Evento (Opzionale, modificabile per ogni iscritto)
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-indigo-900 font-semibold mb-1 text-[11px]">
-                      Tipo Sconto Evento
-                    </label>
-                    <select
-                      value={evDefaultDiscountType}
-                      onChange={(e) =>
-                        setEvDefaultDiscountType(e.target.value as 'none' | 'fixed' | 'percent')
-                      }
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white"
-                    >
-                      <option value="none">Nessuno sconto predefinito</option>
-                      <option value="fixed">Quota Fissa (€)</option>
-                      <option value="percent">Percentuale (%)</option>
-                    </select>
-                  </div>
-                  {evDefaultDiscountType !== 'none' && (
-                    <>
-                      <div>
-                        <label className="block text-indigo-900 font-semibold mb-1 text-[11px]">
-                          Valore Sconto ({evDefaultDiscountType === 'percent' ? '%' : '€'})
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.5"
-                          value={evDefaultDiscountValue}
-                          onChange={(e) => setEvDefaultDiscountValue(Number(e.target.value))}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white font-mono font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-indigo-900 font-semibold mb-1 text-[11px]">
-                          Dicitura in Ricevuta (Salvabile)
-                        </label>
-                        <input
-                          type="text"
-                          list="saved-discount-labels-list"
-                          placeholder="Es. Quota coperta da Comune / ISEE..."
-                          value={evDefaultDiscountLabel}
-                          onChange={(e) => setEvDefaultDiscountLabel(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white"
-                        />
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-medium mb-1">
-                  Condizioni di Partecipazione, Sconti Fratelli & Equipaggiamento
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Es. Richiesta tessera Gold/Platinum, sconto 10% secondo fratello, sacco a pelo..."
-                  value={evConditions}
-                  onChange={(e) => setEvConditions(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-medium mb-1">Note Aggiuntive</label>
-                <input
-                  type="text"
-                  value={evNotes}
-                  onChange={(e) => setEvNotes(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEventModalOpen(false)}
-                  className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
-                >
-                  {editingEvent ? 'Salva Modifiche Evento' : 'Crea Evento'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Nuovo evento / Modifica evento (redesign 2b-1e): pannello laterale */}
+      <SidePanel
+        open={eventFormTarget !== null}
+        title={t(eventFormTarget?.editing ? 'events.eventForm.titleEdit' : 'events.eventForm.titleNew')}
+        onClose={() => setEventFormTarget(null)}
+      >
+        {eventFormTarget && (
+          <EventForm
+            key={eventFormTarget.seq}
+            initial={eventFormTarget.initial}
+            editing={eventFormTarget.editing !== null}
+            profile={profile}
+            labelsListId="saved-discount-labels-list"
+            onSubmit={handleSaveEvent}
+            onCancel={() => setEventFormTarget(null)}
+          />
+        )}
+      </SidePanel>
 
       {/* Datalist diciture sconto salvate per riutilizzo immediato */}
       <datalist id="saved-discount-labels-list">
@@ -2014,407 +1617,24 @@ export const EventsView: React.FC<EventsViewProps> = ({
         ))}
       </datalist>
 
-      {/* Add Booking Modal */}
-      {isAddBookingOpen && currentEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-xl w-full p-6 my-8 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="font-bold text-slate-900 text-base">
-                Iscrivi Partecipante a {currentEvent.name}
-              </h3>
-              <button
-                onClick={() => setIsAddBookingOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateBooking} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-slate-700 font-medium mb-1">
-                  Seleziona dall'Anagrafica Soci (Incrocia automaticamente tessera, allergie e buono spesa)
-                </label>
-                <select
-                  value={selectedMemberId}
-                  onChange={(e) => handleSelectMember(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-50"
-                >
-                  <option value="">-- Nuovo partecipante non presente o seleziona socio --</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.childName} (Genitore: {m.parentName} - Tessera:{' '}
-                      {m.membershipCardNumber || 'N/D'}
-                      {m.voucherBalance && m.voucherBalance > 0
-                        ? ` · Buono disp. € ${m.voucherBalance.toFixed(2)}`
-                        : ''}
-                      )
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Nome Bimbo/a *</label>
-                  <input
-                    type="text"
-                    required
-                    value={childName}
-                    onChange={(e) => setChildName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Nome Genitore *</label>
-                  <input
-                    type="text"
-                    required
-                    value={parentName}
-                    onChange={(e) => setParentName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Email Genitore</label>
-                  <input
-                    type="email"
-                    value={parentEmail}
-                    onChange={(e) => setParentEmail(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Telefono</label>
-                  <input
-                    type="text"
-                    value={parentPhone}
-                    onChange={(e) => setParentPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-              </div>
-
-              {!selectedMemberId && (
-                <label className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoSyncToAnagrafica}
-                    onChange={(e) => setAutoSyncToAnagrafica(e.target.checked)}
-                    className="rounded-sm border-emerald-300 text-emerald-700"
-                  />
-                  <span>
-                    Coordinamento Automatico: inserisci questo partecipante anche in Anagrafica Soci
-                  </span>
-                </label>
-              )}
-
-              {/* SCONTO EVENTO (QUOTA FISSA € O PERCENTUALE %) & BUONO SPESA SOCIO */}
-              <div className="p-3.5 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-bold text-indigo-950 uppercase tracking-wider text-[10px]">
-                    <Tag className="w-3.5 h-3.5 text-indigo-700" />
-                    <span>
-                      Sconto Evento (ISEE / Enti / Fratelli) & Compensazione Buono Spesa
-                    </span>
-                  </div>
-                  <span className="text-[11px] font-mono font-bold text-indigo-900">
-                    Quota Base: {formatEuro(bookingBasePrice)}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-indigo-900 font-semibold mb-1 text-[11px]">
-                      Tipo Sconto per questo Evento
-                    </label>
-                    <select
-                      value={bookingDiscountType}
-                      onChange={(e) => {
-                        const nextType = e.target.value as 'none' | 'fixed' | 'percent';
-                        setBookingDiscountType(nextType);
-                        const nextVal = nextType === 'none' ? 0 : bookingDiscountValue;
-                        if (nextType === 'none') setBookingDiscountValue(0);
-                        applyRecalculatedBookingAmounts(
-                          bookingBasePrice,
-                          nextType,
-                          nextVal,
-                          bookingVoucherUsed,
-                          depositAmount
-                        );
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white"
-                    >
-                      <option value="none">Nessuno sconto</option>
-                      <option value="fixed">Quota Fissa (€)</option>
-                      <option value="percent">Percentuale (%)</option>
-                    </select>
-                  </div>
-
-                  {bookingDiscountType !== 'none' && (
-                    <>
-                      <div>
-                        <label className="block text-indigo-900 font-semibold mb-1 text-[11px]">
-                          Valore Sconto ({bookingDiscountType === 'percent' ? '%' : '€'})
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.5"
-                          value={bookingDiscountValue}
-                          onChange={(e) => {
-                            const val = Math.max(0, Number(e.target.value));
-                            setBookingDiscountValue(val);
-                            applyRecalculatedBookingAmounts(
-                              bookingBasePrice,
-                              bookingDiscountType,
-                              val,
-                              bookingVoucherUsed,
-                              depositAmount
-                            );
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white font-mono font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-indigo-900 font-semibold mb-1 text-[11px]">
-                          Buono Spesa da Usare (€)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.5"
-                          value={bookingVoucherUsed}
-                          onChange={(e) => {
-                            const val = Math.max(0, Number(e.target.value));
-                            setBookingVoucherUsed(val);
-                            applyRecalculatedBookingAmounts(
-                              bookingBasePrice,
-                              bookingDiscountType,
-                              bookingDiscountValue,
-                              val,
-                              depositAmount
-                            );
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-violet-200 bg-white font-mono font-bold text-violet-900"
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  {bookingDiscountType === 'none' && (
-                    <div className="sm:col-span-2">
-                      <label className="block text-violet-900 font-semibold mb-1 text-[11px]">
-                        Usa Buono Spesa Socio (€)
-                        {selectedMemberId ? (() => {
-                          const m = members.find((mem) => mem.id === selectedMemberId);
-                          return m?.voucherBalance ? ` — Disponibili: € ${m.voucherBalance.toFixed(2)}` : '';
-                        })() : ''}
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.5"
-                        value={bookingVoucherUsed}
-                        onChange={(e) => {
-                          const val = Math.max(0, Number(e.target.value));
-                          setBookingVoucherUsed(val);
-                          applyRecalculatedBookingAmounts(
-                            bookingBasePrice,
-                            bookingDiscountType,
-                            bookingDiscountValue,
-                            val,
-                            depositAmount
-                          );
-                        }}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-violet-200 bg-white font-mono font-bold text-violet-900"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {bookingDiscountType !== 'none' && (
-                  <div className="space-y-1.5">
-                    <label className="block text-indigo-900 font-semibold text-[11px]">
-                      Dicitura Sconto / Copertura Quota per la Ricevuta (resta salvata tra le selezionabili)
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <select
-                        value={
-                          savedDiscountLabels.includes(bookingDiscountLabel)
-                            ? bookingDiscountLabel
-                            : ''
-                        }
-                        onChange={(e) => {
-                          if (e.target.value) setBookingDiscountLabel(e.target.value);
-                        }}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-[11px]"
-                      >
-                        <option value="">-- Scegli dicitura salvata o scrivi a fianco --</option>
-                        {savedDiscountLabels.map((lbl) => (
-                          <option key={lbl} value={lbl}>
-                            {lbl}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        list="saved-discount-labels-list"
-                        placeholder="Oppure scrivi nuova dicitura (es. Contributo Associazione X)"
-                        value={bookingDiscountLabel}
-                        onChange={(e) => setBookingDiscountLabel(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-[11px]"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Importo Caparra (€)
-                  </label>
-                  <input
-                    type="number"
-                    value={depositAmount}
-                    onChange={(e) => {
-                      const nextDep = Number(e.target.value);
-                      setDepositAmount(nextDep);
-                      applyRecalculatedBookingAmounts(
-                        bookingBasePrice,
-                        bookingDiscountType,
-                        bookingDiscountValue,
-                        bookingVoucherUsed,
-                        nextDep
-                      );
-                    }}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 font-mono bg-white"
-                  />
-                  <label className="flex items-center gap-2 mt-2 text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={isDepositPaid}
-                      onChange={(e) => setIsDepositPaid(e.target.checked)}
-                    />
-                    <span>Caparra già incassata</span>
-                  </label>
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Importo Saldo Netto (€)
-                  </label>
-                  <input
-                    type="number"
-                    value={balanceAmount}
-                    onChange={(e) => setBalanceAmount(Number(e.target.value))}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 font-mono bg-white"
-                  />
-                  <label className="flex items-center gap-2 mt-2 text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={isBalancePaid}
-                      onChange={(e) => setIsBalancePaid(e.target.checked)}
-                    />
-                    <span>Saldo già incassato</span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Canale Pagamento</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="Bonifico">Bonifico</option>
-                    <option value="Contanti">Contanti</option>
-                    <option value="POS">POS / Carta</option>
-                    <option value="Paypal">Paypal</option>
-                  </select>
-                </div>
-                <div className="flex flex-col justify-end gap-1.5 pb-1">
-                  <label className="flex items-center gap-2 text-slate-700 font-medium">
-                    <input
-                      type="checkbox"
-                      checked={extraInsurance}
-                      onChange={(e) => setExtraInsurance(e.target.checked)}
-                    />
-                    <span>Con assicurazione extra (+10€)</span>
-                  </label>
-                  <label className="flex items-center gap-2 text-slate-700 font-medium">
-                    <input
-                      type="checkbox"
-                      checked={emailSent}
-                      onChange={(e) => setEmailSent(e.target.checked)}
-                    />
-                    <span>Email conferma già inviata</span>
-                  </label>
-                </div>
-              </div>
-
-              {(isDepositPaid || isBalancePaid) && (
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 text-emerald-900 font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoRecordBookingCash}
-                      onChange={(e) => setAutoRecordBookingCash(e.target.checked)}
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span>Registra automaticamente l'incasso nel Flusso di Cassa</span>
-                  </label>
-
-                  {autoRecordBookingCash && (
-                    <TransactionDateSelector
-                      dateMode={bookingCashDateMode}
-                      onDateModeChange={setBookingCashDateMode}
-                      customDate={bookingCashDate}
-                      onCustomDateChange={setBookingCashDate}
-                      label="Con quale data vuoi registrare l'incasso dell'evento nel Flusso di Cassa?"
-                    />
-                  )}
-                </div>
-              )}
-
-              <div>
-                <label className="block text-slate-700 font-medium mb-1">
-                  Note / Richieste specifiche per l'evento
-                </label>
-                <input
-                  type="text"
-                  placeholder="Es. Dieta senza glutine, partenza da Carrara..."
-                  value={bookingNotes}
-                  onChange={(e) => setBookingNotes(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddBookingOpen(false)}
-                  className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
-                >
-                  Conferma Iscrizione
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Aggiungi iscritto (redesign 2b-1e): pannello laterale */}
+      <SidePanel
+        open={bookingFormTarget !== null && currentEvent !== null}
+        title={t('events.bookingForm.title')}
+        onClose={() => setBookingFormTarget(null)}
+      >
+        {bookingFormTarget && currentEvent && (
+          <BookingForm
+            key={bookingFormTarget.seq}
+            event={currentEvent}
+            members={members}
+            initial={bookingFormTarget.initial}
+            labelsListId="saved-discount-labels-list"
+            onSubmit={handleCreateBooking}
+            onCancel={() => setBookingFormTarget(null)}
+          />
+        )}
+      </SidePanel>
 
       {/* Modal Rapido Sconto Evento (ISEE / Enti / Quota Fissa o %) & Buono Spesa */}
       {discountModalBooking && (

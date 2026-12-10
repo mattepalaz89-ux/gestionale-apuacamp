@@ -156,21 +156,21 @@ test.describe('Computer (1280 px)', () => {
     await searchBox(page).fill('nuova iscrizione');
     await searchBox(page).press('Enter');
     await expect(pageTitle(page, 'Eventi e iscrizioni')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Iscrivi Partecipante a Uscita di prova' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Aggiungi iscritto' })).toContainText('Uscita di prova');
   });
 
   test('la ricerca "nuovo evento" apre il modulo del nuovo evento', async ({ page }) => {
     await start(page);
     await searchBox(page).fill('nuovo evento');
     await searchBox(page).press('Enter');
-    await expect(page.locator('form').filter({ hasText: /Crea Evento/ })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Nuovo evento' }).locator('form')).toBeVisible();
   });
 
   test('tornando in Eventi senza la ricerca il modulo del nuovo evento non si riapre', async ({ page }) => {
     await startWithEvent(page);
     await searchBox(page).fill('nuovo evento');
     await searchBox(page).press('Enter');
-    const form = page.locator('form').filter({ hasText: /Crea Evento/ });
+    const form = page.getByRole('dialog', { name: 'Nuovo evento' }).locator('form');
     await expect(form).toBeVisible();
     // "Annulla" del modulo evento.
     await form.getByRole('button', { name: 'Annulla', exact: true }).click();
@@ -191,7 +191,7 @@ test.describe('Computer (1280 px)', () => {
     const guide = page.getByRole('dialog', { name: 'Guida della pagina' });
     await expect(guide.getByRole('heading', { name: 'Cosa puoi fare qui' })).toBeVisible();
     await guide.getByRole('button', { name: 'Crea un nuovo evento' }).click();
-    await expect(page.locator('form').filter({ hasText: /Crea Evento/ })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Nuovo evento' }).locator('form')).toBeVisible();
     await expect(guide).toBeHidden();
   });
 });
