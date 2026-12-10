@@ -20,7 +20,7 @@ import {
   AssociationRole,
 } from '../types';
 import { formatEuro, calculateCashTotals } from '../utils/finance';
-import { NavTab } from './Sidebar';
+import type { NavTab } from '../navigation/sections';
 import { downloadEmptyExcelTemplate } from '../utils/csvExcelImporter';
 import { CriticalDeadlinesWidget } from './CriticalDeadlinesWidget';
 import { getInsuranceDisplayLabel } from '../utils/digitalCard';

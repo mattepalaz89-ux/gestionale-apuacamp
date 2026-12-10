@@ -40,7 +40,10 @@ test.describe('Accesso e caricamento da Google Drive', () => {
     const overlay = page.locator('#drive-loading-overlay');
     await expect(overlay).toBeVisible();
     await expect(overlay).toContainText('Caricamento del database da Google Drive');
-    await expect(page.getByRole('button', { name: /^Configura ASD$/ }).first().click({ timeout: 1500 })).rejects.toThrow();
+    // La voce "Soci" esiste (con o senza numero) ma l'overlay ne impedisce il clic.
+    const membersItem = page.getByRole('navigation', { name: 'Navigazione principale' }).getByRole('button', { name: /^Soci( \d+)?$/ });
+    await expect(membersItem).toHaveCount(1);
+    await expect(membersItem.click({ timeout: 1500 })).rejects.toThrow();
     await waitDriveLoaded(page);
     await expectDriveIntact(page);
   });
@@ -100,7 +103,7 @@ test.describe('Salvataggi ravvicinati', () => {
     await openApp(page, 'saveDelay=700');
     await login(page);
     await waitDriveLoaded(page);
-    await page.getByRole('button', { name: /^Anagrafica Soci \d+$/ }).click();
+    await page.getByRole('button', { name: /^Soci \d+$/ }).click();
     const unpaidOnDrive = () =>
       page.evaluate(() => JSON.parse((window as any).__drive.content).members.filter((m: any) => !m.isPaid).length);
     const paidToggle = () => page.getByRole('button', { name: /Pagata|Da pagare/ }).first();

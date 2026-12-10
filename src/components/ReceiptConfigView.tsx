@@ -73,8 +73,11 @@ import {
 } from '../utils/formAndReceiptTemplates';
 import { todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
+import type { ViewPart } from '../navigation/sections';
 
 interface ReceiptConfigViewProps {
+  /** "registry" = registro delle ricevute; "receipt-settings" = timbro, layout, testi, anteprima. Senza parte si vede tutto. */
+  part?: Extract<ViewPart, 'registry' | 'receipt-settings'>;
   profile: AssociationProfile;
   members: Member[];
   receipts?: IssuedReceipt[];
@@ -86,6 +89,7 @@ interface ReceiptConfigViewProps {
 }
 
 export const ReceiptConfigView: React.FC<ReceiptConfigViewProps> = ({
+  part,
   profile,
   members,
   receipts = [],
@@ -95,6 +99,8 @@ export const ReceiptConfigView: React.FC<ReceiptConfigViewProps> = ({
   onReopenReceiptPdf,
   onResendReceiptEmail,
 }) => {
+  const showRegistry = !part || part === 'registry';
+  const showSettings = !part || part === 'receipt-settings';
   const [activeSubTab, setActiveSubTab] = useState<
     'texts' | 'dynamic_fields' | 'overlays' | 'email_templates'
   >('texts');
@@ -610,6 +616,7 @@ export const ReceiptConfigView: React.FC<ReceiptConfigViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Banner */}
+      {showSettings && (
       <div className="bg-slate-900 text-white p-5 rounded-xl border border-slate-800 shadow-2xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
@@ -659,6 +666,7 @@ export const ReceiptConfigView: React.FC<ReceiptConfigViewProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {savedBanner && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between shadow-2xs">
@@ -675,6 +683,7 @@ export const ReceiptConfigView: React.FC<ReceiptConfigViewProps> = ({
       {/* ================================================================== */}
       {/* REGISTRO PROGRESSIVO RICEVUTE EMESSE & REGOLE DETRAZIONE 730       */}
       {/* ================================================================== */}
+      {showRegistry && (
       <div
         id="receipts-registry-panel"
         className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs space-y-4 text-xs"
@@ -1114,7 +1123,10 @@ export const ReceiptConfigView: React.FC<ReceiptConfigViewProps> = ({
           </div>
         )}
       </div>
+      )}
 
+      {showSettings && (
+      <>
       {/* ALWAYS-VISIBLE FILE INPUTS FOR TIMBRO DELL'ASD & FIRMA DEL PRESIDENTE (BASE64 PROFILE STORAGE) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Card 1: Timbro dell'ASD */}
@@ -3133,6 +3145,8 @@ export const ReceiptConfigView: React.FC<ReceiptConfigViewProps> = ({
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

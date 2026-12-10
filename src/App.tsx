@@ -1,7 +1,19 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { Sidebar, NavTab } from './components/Sidebar';
-import { Header, DriveLiveSyncState } from './components/Header';
+import { AppShell } from './navigation/AppShell';
+import { HeaderControls, type DriveLiveSyncState } from './navigation/HeaderControls';
+import { AccountBox } from './navigation/AccountBox';
+import { GuidePanel } from './navigation/GuidePanel';
+import {
+  DEFAULT_SECTION_ID,
+  getSection,
+  sectionForLegacyTab,
+  type AppIntent,
+  type NavTab,
+  type SectionId,
+} from './navigation/sections';
+import { DESKTOP_QUERY, useMediaQuery } from './navigation/useMediaQuery';
+import type { BackupViewPart } from './components/BackupView';
 import { PageGuideBanner } from './components/PageGuideBanner';
 import { DuplicateTransactionsModal } from './components/DuplicateTransactionsModal';
 import { SyncConflictModal } from './components/SyncConflictModal';
@@ -10,6 +22,9 @@ import { LegalPagesView, LegalPageType } from './components/LegalPagesModal';
 
 const DashboardView = lazy(() =>
   import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const CriticalDeadlinesWidget = lazy(() =>
+  import('./components/CriticalDeadlinesWidget').then((m) => ({ default: m.CriticalDeadlinesWidget }))
 );
 const CashFlowView = lazy(() =>
   import('./components/CashFlowView').then((m) => ({ default: m.CashFlowView }))
@@ -88,7 +103,7 @@ import { anonymizeArchivedHealthData } from './utils/sanitize';
 import { decideSyncAction, decideSaveAction } from './utils/syncOrder';
 import { createSaveQueue, SaveQueue } from './utils/saveQueue';
 import { newId } from './utils/ids';
-import { currentYear, todayIso } from './utils/dates';
+import { buildYearOptions, currentYear, todayIso } from './utils/dates';
 import {
   isFileSystemAccessSupported,
   openLocalDatabaseFileWithPicker,
@@ -114,8 +129,7 @@ import {
   DriveBackupReason,
   IssuedReceipt,
 } from './types';
-import { exportAccountingToExcel } from './utils/export';
-import { calculateCashTotals, formatEuro } from './utils/finance';
+import { formatEuro } from './utils/finance';
 import { generateSystemNotifications } from './utils/notifications';
 import {
   detectDuplicatesForNewTransactions,
@@ -162,12 +176,17 @@ export default function App() {
   const [appState, setAppState] = useState<AppState>(() => loadAppState(null));
   // Blocco 1.3: Block autosave from overwriting snapshot:local until initial auth & local snapshot loading finishes
   const [isStartupResolved, setIsStartupResolved] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isPageGuideExpanded, setIsPageGuideExpanded] = useState<boolean>(false);
+  // Navigazione (redesign tappa 2a): la sezione attiva viene dall'elenco centrale src/navigation/sections.ts.
+  const [activeSectionId, setActiveSectionId] = useState<SectionId>(DEFAULT_SECTION_ID);
+  const [isGuidePanelOpen, setIsGuidePanelOpen] = useState<boolean>(false);
+  const [isNavMenuOpen, setIsNavMenuOpen] = useState<boolean>(false);
+  const [isYearPickerOpen, setIsYearPickerOpen] = useState<boolean>(false);
+  // "Nuovo movimento" chiesto dalla ricerca o da "+ Incasso": il numero cambia a ogni richiesta;
+  // armed torna falso a ogni cambio pagina normale, così tornando in Cassa il modulo non si riapre.
+  const [newTransactionRequest, setNewTransactionRequest] = useState({ seq: 0, armed: false });
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [isFullManualOpen, setIsFullManualOpen] = useState<boolean>(false);
   const [isDuplicatesModalOpen, setIsDuplicatesModalOpen] = useState<boolean>(false);
-  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [driveAuthExpiredNotice, setDriveAuthExpiredNotice] = useState<boolean>(false);
   const [remoteUpdatedNotice, setRemoteUpdatedNotice] = useState<string | null>(null);
   // FIX anti-wipe: the Drive database could not be read -> saving is suspended until a successful retry
@@ -1353,19 +1372,6 @@ export default function App() {
     }
   };
 
-  // Derived financial summary
-  const totals = calculateCashTotals(
-    appState.transactions,
-    appState.initialFund,
-    appState.initialFundBank,
-    appState.initialFundCash,
-    {
-      initialPaypal: appState.profile.initialFundPaypal || 0,
-      paymentAccounts: appState.profile.paymentAccounts,
-      paypalExpenseSourceAccount: appState.profile.paypalExpenseSourceAccount,
-      customPaymentAccounts: appState.profile.customPaymentAccounts,
-    }
-  );
 
   // FIX 9: automatic duplicate check ONLY for newly imported or newly added transactions (targetDuplicateTxIds),
   // each compared only with movements within ±DUPLICATE_WINDOW_DAYS days. Never runs on startup, never on the whole ledger.
@@ -2386,6 +2392,32 @@ export default function App() {
     );
   }
 
+  const activeSection = getSection(activeSectionId);
+  const view = activeSection.view;
+
+  /** Cambio pagina normale: chiude menu, guida e menu dell'anno; il modulo "nuovo movimento" non si riapre. */
+  const navigateToSection = (id: SectionId) => {
+    setActiveSectionId(id);
+    setIsNavMenuOpen(false);
+    setIsGuidePanelOpen(false);
+    setIsYearPickerOpen(false);
+    setNewTransactionRequest((prev) => (prev.armed ? { ...prev, armed: false } : prev));
+  };
+
+  /** Le pagine di prima chiedono ancora una scheda (es. 'backup'): si traduce nella sezione giusta. */
+  const navigateLegacyTab = (tab: NavTab) => navigateToSection(sectionForLegacyTab(tab));
+
+  /** Comandi delle azioni della ricerca e di "+ Incasso" (dopo navigateToSection). */
+  const runIntent = (intent: AppIntent) => {
+    if (intent === 'new-transaction') {
+      setNewTransactionRequest((prev) => ({ seq: prev.seq + 1, armed: true }));
+    } else if (intent === 'open-year-picker') {
+      setIsYearPickerOpen(true);
+      // Sul telefono il menu dell'anno sta in cima al menu.
+      if (!isDesktop) setIsNavMenuOpen(true);
+    }
+  };
+
   return (
     <div className="flex h-screen bg-slate-100 text-slate-900 overflow-hidden font-sans selection:bg-emerald-100 selection:text-emerald-900">
       {/* Hidden input fallback for opening a local PC .json file */}
@@ -2397,97 +2429,79 @@ export default function App() {
         className="hidden"
       />
 
-      {/* Sidebar Navigation (Desktop Fixed + Mobile/Tablet Slide-Over Drawer) */}
-      <Sidebar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        notificationCount={notifications.length}
-        currentBalance={totals.currentTotal}
-        totalMembersCount={appState.members.length}
-        gadgetOrdersCount={appState.gadgetOrders.length}
-        grantsCount={appState.grants.length}
-        activeYear={appState.profile.activeYear}
+      <AppShell
+        activeSectionId={activeSectionId}
+        onNavigate={navigateToSection}
+        badges={{
+          notifications: notifications.length,
+          members: appState.members.length,
+          gadgetOrders: appState.gadgetOrders.length,
+          grants: appState.grants.length,
+        }}
         associationName={appState.profile.name}
-        affiliation={appState.profile.affiliation}
-        profile={appState.profile}
-        onUpdateProfile={handleUpdateProfile}
-        isMobileOpen={isMobileSidebarOpen}
-        onCloseMobile={() => setIsMobileSidebarOpen(false)}
-        googleUserEmail={googleUserEmail}
-        onGoogleSignIn={handleGoogleSignIn}
-        onGoogleLogout={handleGoogleLogout}
-        driveSyncState={driveSyncState}
-        lastDriveSavedAt={lastDriveSavedAt}
-        onReloadFromDrive={
-          googleUserEmail ? () => pullStateFromGoogleDrive(googleUserEmail) : undefined
+        headerControls={
+          <HeaderControls
+            activeYear={appState.profile.activeYear}
+            yearOptions={buildYearOptions(appState.profile.activeYear)}
+            onChangeActiveYear={(yr) => handleUpdateProfile({ ...appState.profile, activeYear: yr })}
+            onOpenYearArchive={() => navigateToSection('anno-archivio')}
+            yearPickerOpen={isYearPickerOpen}
+            onYearPickerOpenChange={setIsYearPickerOpen}
+            googleUserEmail={googleUserEmail}
+            driveSyncState={driveSyncState}
+            lastDriveSavedAt={lastDriveSavedAt}
+            onReloadFromDrive={
+              googleUserEmail ? () => pullStateFromGoogleDrive(googleUserEmail) : undefined
+            }
+            onOpenDriveSettings={() => navigateToSection('drive-backup')}
+            localFileName={localFileName}
+            lastLocalSavedAt={lastLocalSavedAt}
+            onConnectLocalFile={handleConnectLocalFile}
+            onSaveLocalFile={handleSaveLocalFile}
+            canUndo={undoStack.length > 0}
+            lastUndoLabel={undoStack[0]?.label || null}
+            onUndo={handleUndo}
+            canRedo={redoStack.length > 0}
+            onRedo={handleRedo}
+          />
         }
+        accountBox={
+          <AccountBox
+            googleUserEmail={googleUserEmail}
+            driveSyncState={driveSyncState}
+            lastDriveSavedAt={lastDriveSavedAt}
+            onGoogleSignIn={handleGoogleSignIn}
+            onGoogleLogout={handleGoogleLogout}
+            onReloadFromDrive={
+              googleUserEmail ? () => pullStateFromGoogleDrive(googleUserEmail) : undefined
+            }
+          />
+        }
+        onQuickIncome={() => {
+          navigateToSection('cassa');
+          runIntent('new-transaction');
+        }}
+        onRunIntent={runIntent}
+        onOpenGuide={() => setIsGuidePanelOpen(true)}
         onOpenLegalPage={(page) => setModalLegalPage(page)}
-        onOpenOnboardingWizard={() => setIsOnboardingWizardOpen(true)}
-      />
-
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        {/* Top Header */}
-        <Header
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
-          onOpenNewTransaction={() => setActiveTab('cashflow')}
-          onOpenNewMember={() => setActiveTab('members')}
-          onOpenNewBooking={() => setActiveTab('events')}
-          onOpenNewGadgetOrder={() => setActiveTab('gadgets')}
-          onExportExcel={() =>
-            exportAccountingToExcel({
-              transactions: appState.transactions,
-              initialFund: appState.initialFund,
-              initialFundBank: appState.initialFundBank,
-              initialFundCash: appState.initialFundCash,
-              initialFundPaypal: appState.profile.initialFundPaypal || 0,
-              paymentAccounts: appState.profile.paymentAccounts,
-              paypalExpenseSourceAccount: appState.profile.paypalExpenseSourceAccount,
-              customPaymentAccounts: appState.profile.customPaymentAccounts,
-              fiscalYear: appState.profile.activeYear,
-              associationName: appState.profile.name,
-            })
-          }
-          notificationCount={notifications.length}
-          googleUserEmail={googleUserEmail}
-          associationName={appState.profile.name}
-          activeYear={appState.profile.activeYear}
-          onChangeActiveYear={(yr) =>
-            handleUpdateProfile({ ...appState.profile, activeYear: yr })
-          }
-          driveSyncState={driveSyncState}
-          lastDriveSavedAt={lastDriveSavedAt}
-          onReloadFromDrive={
-            googleUserEmail ? () => pullStateFromGoogleDrive(googleUserEmail) : undefined
-          }
-          isPageGuideExpanded={isPageGuideExpanded}
-          onTogglePageGuide={() => setIsPageGuideExpanded((prev) => !prev)}
-          onOpenFullManual={() => setIsFullManualOpen(true)}
-          onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
-          localFileName={localFileName}
-          lastLocalSavedAt={lastLocalSavedAt}
-          onConnectLocalFile={handleConnectLocalFile}
-          onSaveLocalFile={handleSaveLocalFile}
-          canUndo={undoStack.length > 0}
-          lastUndoLabel={undoStack[0]?.label || null}
-          onUndo={handleUndo}
-          canRedo={redoStack.length > 0}
-          onRedo={handleRedo}
-        />
-
-        {/* View Switcher Container */}
-        <main className="p-3 sm:p-6 flex-1 max-w-7xl w-full mx-auto">
+        menuOpen={isNavMenuOpen}
+        onMenuOpenChange={setIsNavMenuOpen}
+      >
+          {/* Il manuale completo resta qui; la guida della pagina è nel pannello "?" (GuidePanel). */}
           <PageGuideBanner
-            activeTab={activeTab}
-            onNavigateTab={setActiveTab}
-            isExpanded={isPageGuideExpanded}
-            onToggleExpanded={() => setIsPageGuideExpanded((prev) => !prev)}
+            activeTab={activeSection.view === 'deadlines' ? 'dashboard' : activeSection.view}
+            onNavigateTab={navigateLegacyTab}
+            isExpanded={false}
+            onToggleExpanded={() => setIsGuidePanelOpen(true)}
             isFullManualOpen={isFullManualOpen}
             onOpenFullManual={() => setIsFullManualOpen(true)}
             onCloseFullManual={() => setIsFullManualOpen(false)}
+          />
+          <GuidePanel
+            open={isGuidePanelOpen}
+            view={activeSection.view}
+            onClose={() => setIsGuidePanelOpen(false)}
+            onOpenFullManual={() => setIsFullManualOpen(true)}
           />
 
           {/* FIX 6: il browser non riesce a salvare i dati sul dispositivo */}
@@ -2538,7 +2552,7 @@ export default function App() {
           )}
 
           {/* Global Clickable Alert Banner when potential duplicate movements exist (on tabs other than cashflow which has its own detailed banner) */}
-          {duplicateGroups.length > 0 && activeTab !== 'cashflow' && (
+          {duplicateGroups.length > 0 && view !== 'cashflow' && (
             <div
               id="global-duplicate-alert-banner"
               onClick={() => setIsDuplicatesModalOpen(true)}
@@ -2588,7 +2602,7 @@ export default function App() {
               </div>
             }
           >
-            {activeTab === 'dashboard' && (
+            {view === 'dashboard' && (
               <DashboardView
                 transactions={appState.transactions}
                 members={appState.members}
@@ -2605,7 +2619,7 @@ export default function App() {
                 localFileName={localFileName}
                 onConnectLocalFile={handleConnectLocalFile}
                 onSaveLocalFile={handleSaveLocalFile}
-                setActiveTab={setActiveTab}
+                setActiveTab={navigateLegacyTab}
                 onUpdateProfile={handleUpdateProfile}
                 onUpdateAssembly={handleUpdateAssembly}
                 onAddGrant={handleAddGrant}
@@ -2613,7 +2627,21 @@ export default function App() {
               />
             )}
 
-          {activeTab === 'cashflow' && (
+            {/* Scadenze: lo stesso riquadro del Cruscotto, come pagina a sé (scelta 6). */}
+            {view === 'deadlines' && (
+              <CriticalDeadlinesWidget
+                profile={appState.profile}
+                assemblies={appState.assemblies}
+                grants={appState.grants}
+                roles={appState.roles}
+                onUpdateProfile={handleUpdateProfile}
+                onUpdateAssembly={handleUpdateAssembly}
+                onAddGrant={handleAddGrant}
+                setActiveTab={navigateLegacyTab}
+              />
+            )}
+
+          {view === 'cashflow' && (
             <CashFlowView
               transactions={appState.transactions}
               archivedYears={appState.archivedYears}
@@ -2639,18 +2667,14 @@ export default function App() {
               onUpdateInitialFunds={handleUpdateInitialFunds}
               onUpdateProfile={handleUpdateProfile}
               onOpenReceiptModalForTransaction={openReceiptForTransaction}
-              onNavigateToArchive={() => setActiveTab('backup')}
-              onOpenReceiptsRegistry={() => setActiveTab('receipts_config')}
+              onNavigateToArchive={() => navigateToSection('anno-archivio')}
+              onOpenReceiptsRegistry={() => navigateToSection('ricevute')}
               receiptsCount={(appState.receipts || []).length}
-              canUndo={undoStack.length > 0}
-              lastUndoLabel={undoStack[0]?.label || null}
-              onUndo={handleUndo}
-              canRedo={redoStack.length > 0}
-              onRedo={handleRedo}
+              openNewTransactionSignal={newTransactionRequest.armed ? newTransactionRequest.seq : 0}
             />
           )}
 
-          {activeTab === 'members' && (
+          {view === 'members' && (
             <MembersView
               members={appState.members}
               bookings={appState.bookings}
@@ -2673,7 +2697,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'cards' && (
+          {view === 'cards' && (
             <CardsView
               members={appState.members}
               bookings={appState.bookings}
@@ -2688,11 +2712,11 @@ export default function App() {
                 })
               }
               onSelectMemberForReceipt={openReceiptForMember}
-              onNavigateToMembers={() => setActiveTab('members')}
+              onNavigateToMembers={() => navigateToSection('soci')}
             />
           )}
 
-          {activeTab === 'events' && (
+          {view === 'events' && (
             <EventsView
               events={appState.events}
               bookings={appState.bookings}
@@ -2717,7 +2741,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'gadgets' && (
+          {view === 'gadgets' && (
             <GadgetsView
               gadgets={appState.gadgets}
               gadgetOrders={appState.gadgetOrders}
@@ -2732,7 +2756,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'staff' && (
+          {view === 'staff' && (
             <StaffView
               staff={appState.staff}
               transactions={appState.transactions}
@@ -2746,7 +2770,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'grants' && (
+          {view === 'grants' && (
             <GrantsView
               grants={appState.grants}
               googleUserEmail={googleUserEmail}
@@ -2756,7 +2780,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'governance' && (
+          {view === 'governance' && (
             <GovernanceView
               roles={appState.roles}
               assemblies={appState.assemblies}
@@ -2772,7 +2796,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'notifications' && (
+          {view === 'notifications' && (
             <NotificationsView
               members={appState.members}
               events={appState.events}
@@ -2789,20 +2813,21 @@ export default function App() {
               onAddGrant={handleAddGrant}
               ignoredDuplicateSignatures={ignoredDuplicateSignatures}
               onOpenDuplicatesModal={() => setIsDuplicatesModalOpen(true)}
-              onNavigateTab={setActiveTab}
+              onNavigateTab={navigateLegacyTab}
               onSelectMember={(member) => {
-                setActiveTab('members');
+                navigateToSection('soci');
                 openReceiptForMember(member);
               }}
               onSelectBooking={(booking) => {
-                setActiveTab('events');
+                navigateToSection('eventi');
                 openReceiptForBooking(booking);
               }}
             />
           )}
 
-          {activeTab === 'receipts_config' && (
+          {view === 'receipts_config' && (
             <ReceiptConfigView
+              part={activeSection.part === 'registry' ? 'registry' : 'receipt-settings'}
               profile={appState.profile}
               members={appState.members}
               receipts={appState.receipts || []}
@@ -2819,8 +2844,9 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'backup' && (
+          {view === 'backup' && (
             <BackupView
+              part={activeSection.part as BackupViewPart}
               appState={appState}
               googleUserEmail={googleUserEmail}
               onGoogleSignIn={handleGoogleSignIn}
@@ -2833,7 +2859,7 @@ export default function App() {
               onUpdateProfile={handleUpdateProfile}
               onImportMembers={handleImportMembers}
               onImportTransactions={handleImportTransactions}
-              onOpenReceiptCustomizer={() => setActiveTab('receipts_config')}
+              onOpenReceiptCustomizer={() => navigateToSection('ricevute-email')}
               onOpenDigitalCardDesigner={() =>
                 setDigitalCardModal({
                   isOpen: true,
@@ -2848,8 +2874,7 @@ export default function App() {
             />
           )}
           </Suspense>
-        </main>
-      </div>
+      </AppShell>
 
       {/* Phase 5.2 & Blocco 1.5: Logout Confirmation Modal with Unsaved Changes Protection */}
       {isLogoutModalOpen && (
@@ -3171,7 +3196,7 @@ export default function App() {
             onUpdateGadgetOrder={handleUpdateGadgetOrder}
             onIssueReceipt={handleIssueReceipt}
             onUpdateReceiptDriveLink={handleUpdateReceiptDriveLink}
-            onOpenFullConfigPanel={() => setActiveTab('receipts_config')}
+            onOpenFullConfigPanel={() => navigateToSection('ricevute-email')}
           />
         </Suspense>
       )}

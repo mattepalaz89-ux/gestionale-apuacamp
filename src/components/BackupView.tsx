@@ -74,8 +74,13 @@ import { compressImageFileToDataUrl } from '../utils/formAndReceiptTemplates';
 import { extractGoogleSpreadsheetId } from '../utils/sanitize';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
+import type { ViewPart } from '../navigation/sections';
+
+/** Parti della pagina Archivio (una per voce di Impostazioni). Senza parte si vede tutto. */
+export type BackupViewPart = Extract<ViewPart, 'association' | 'drive' | 'year' | 'import-export' | 'reset'>;
 
 interface BackupViewProps {
+  part?: BackupViewPart;
   appState: AppState;
   googleUserEmail: string | null;
   onGoogleSignIn: () => Promise<void>;
@@ -100,6 +105,7 @@ interface BackupViewProps {
 }
 
 export const BackupView: React.FC<BackupViewProps> = ({
+  part,
   appState,
   googleUserEmail,
   onGoogleSignIn,
@@ -120,6 +126,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
   onConnectLocalFile,
   onSaveLocalFile,
 }) => {
+  const showPart = (p: BackupViewPart): boolean => !part || part === p;
   const [profileForm, setProfileForm] = useState<AssociationProfile>(appState.profile);
   const [profileSaved, setProfileSaved] = useState(false);
   const [targetNewYear, setTargetNewYear] = useState<number>(appState.profile.activeYear + 1);
@@ -846,9 +853,44 @@ export const BackupView: React.FC<BackupViewProps> = ({
     },
   ];
 
+  // Messaggio delle azioni (Drive, archivio, fogli Google): nel blocco Drive come oggi, in cima nelle altre parti.
+  const statusBanner = workspaceStatus && (
+    <div
+      className={`p-4 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
+        workspaceStatus.type === 'ok'
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          : 'bg-rose-50 border-rose-200 text-rose-900'
+      }`}
+    >
+      <span className="font-medium">{workspaceStatus.text}</span>
+      <div className="flex items-center gap-3">
+        {workspaceStatus.linkUrl && (
+          <a
+            href={workspaceStatus.linkUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 font-bold underline"
+          >
+            <span>{workspaceStatus.linkLabel || 'Apri in Google Drive'}</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        )}
+        <button
+          onClick={() => setWorkspaceStatus(null)}
+          className="font-bold text-slate-500 hover:text-slate-800"
+        >
+          ✕
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-6 max-w-5xl">
+      {part && part !== 'drive' && statusBanner}
+
       {/* SECTION 0A: FILE LOCALE SU PC (COMPATIBILE CON ONEDRIVE / DROPBOX / DISCO FISSO — ZERO MEMORIA BROWSER) */}
+      {showPart('drive') && (
       <div className="bg-white p-6 rounded-xl border-2 border-emerald-200 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -908,8 +950,10 @@ export const BackupView: React.FC<BackupViewProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* SECTION 0: GOOGLE DRIVE FOLDER STRUCTURE "Gestionale ASD" */}
+      {showPart('drive') && (
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-2xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-start gap-3">
@@ -977,36 +1021,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
           </div>
         </div>
 
-        {workspaceStatus && (
-          <div
-            className={`p-4 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
-              workspaceStatus.type === 'ok'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-rose-50 border-rose-200 text-rose-900'
-            }`}
-          >
-            <span className="font-medium">{workspaceStatus.text}</span>
-            <div className="flex items-center gap-3">
-              {workspaceStatus.linkUrl && (
-                <a
-                  href={workspaceStatus.linkUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-bold underline"
-                >
-                  <span>{workspaceStatus.linkLabel || 'Apri in Google Drive'}</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              )}
-              <button
-                onClick={() => setWorkspaceStatus(null)}
-                className="font-bold text-slate-500 hover:text-slate-800"
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-        )}
+        {statusBanner}
 
         {/* 7 Categorized Subfolders Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
@@ -1181,8 +1196,10 @@ export const BackupView: React.FC<BackupViewProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* SECTION 1: CHIUSURA E ARCHIVIAZIONE ANNO SPORTIVO & PASSAGGIO ALL'ANNO NUOVO (2026 E ANNI FUTURI) */}
+      {showPart('year') && (
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-2xs space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
@@ -1225,7 +1242,8 @@ export const BackupView: React.FC<BackupViewProps> = ({
           </div>
         </div>
 
-        {/* Quick Direct Year Selector (anno scorso → due anni avanti, più l'anno attivo) without archiving */}
+        {/* Selettore rapido dell'anno: solo nella pagina intera di prima; con le parti l'anno si cambia dal menu dell'anno nell'intestazione. Quick Direct Year Selector (anno scorso → due anni avanti, più l'anno attivo) without archiving */}
+        {!part && (
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -1264,6 +1282,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
             ))}
           </div>
         </div>
+        )}
 
         {/* Current Year Summary before archiving (Cash Carryover + Member Retention & Card Expiry) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -1477,9 +1496,10 @@ export const BackupView: React.FC<BackupViewProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* SECTION 2: AZIONI RAPIDE GOOGLE SHEETS & MODULI GOOGLE */}
-      {googleUserEmail && (
+      {showPart('import-export') && googleUserEmail && (
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-2xs space-y-4">
           <h3 className="font-bold text-slate-900 text-base">
             Strumenti Google Sheets & Moduli Google (Sincronizzati con "{DRIVE_ROOT_FOLDER_NAME}")
@@ -1611,6 +1631,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
       )}
 
       {/* SECTION 3: DOWNLOADABLE EMPTY EXCEL TEMPLATES (.XLSX) */}
+      {showPart('import-export') && (
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-2xs space-y-4">
         <div>
           <h3 className="font-bold text-slate-900 text-base">
@@ -1664,8 +1685,10 @@ export const BackupView: React.FC<BackupViewProps> = ({
           ))}
         </div>
       </div>
+      )}
 
       {/* SECTION 4: LOCAL BACKUP & EXPORT */}
+      {(showPart('drive') || showPart('import-export')) && (
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-2xs space-y-4">
         <div>
           <h3 className="font-bold text-slate-900 text-base">
@@ -1677,6 +1700,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          {showPart('drive') && (
           <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
             <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">
               <Database className="w-4 h-4 text-emerald-600" />
@@ -1695,7 +1719,9 @@ export const BackupView: React.FC<BackupViewProps> = ({
               <span>Scarica Backup Sul Computer</span>
             </button>
           </div>
+          )}
 
+          {showPart('import-export') && (
           <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
             <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">
               <Upload className="w-4 h-4 text-blue-600" />
@@ -1710,8 +1736,10 @@ export const BackupView: React.FC<BackupViewProps> = ({
               <input type="file" accept=".json" onChange={handleFileUpload} className="hidden" />
             </label>
           </div>
+          )}
         </div>
 
+        {showPart('import-export') && (
         <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-600 font-medium">
             Esportazione rapida contabilità in Excel (.xlsx) e tabelle CSV:
@@ -1755,9 +1783,12 @@ export const BackupView: React.FC<BackupViewProps> = ({
             </button>
           </div>
         </div>
+        )}
       </div>
+      )}
 
       {/* SECTION 5: ASSOCIATION PROFILE SETTINGS (MULTI-ASD READY) */}
+      {showPart('association') && (
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -2118,8 +2149,10 @@ export const BackupView: React.FC<BackupViewProps> = ({
           </div>
         </form>
       </div>
+      )}
 
       {/* SECTION 6: RESET TO EMPTY */}
+      {showPart('reset') && (
       <div className="bg-rose-50/50 p-6 rounded-xl border border-rose-200 shadow-2xs space-y-3">
         <div>
           <h4 className="font-bold text-rose-950 text-sm">
@@ -2146,6 +2179,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
           <span>Azzera e Ripristina Gestionale Vuoto</span>
         </button>
       </div>
+      )}
 
       {/* Custom Google Form Field Builder Modal */}
       <GoogleFormBuilderModal

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   FileSpreadsheet,
   Plus,
@@ -112,6 +112,8 @@ interface CashFlowViewProps {
   onUndo?: () => void;
   canRedo?: boolean;
   onRedo?: () => void;
+  /** Quando cambia e vale più di 0 apre il modulo "nuovo movimento" (ricerca, "+ Incasso"). */
+  openNewTransactionSignal?: number;
 }
 
 export const CashFlowView: React.FC<CashFlowViewProps> = ({
@@ -147,6 +149,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   onUndo,
   canRedo = false,
   onRedo,
+  openNewTransactionSignal = 0,
 }) => {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -222,6 +225,19 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newDateMode, setNewDateMode] = useState<'today' | 'custom'>('today');
   const [newDate, setNewDate] = useState(() => todayIso());
+
+  // Stesso codice del pulsante "Aggiungi Movimento": data di oggi, modulo aperto.
+  const openNewTransactionForm = () => {
+    setNewDateMode('today');
+    setNewDate(todayIso());
+    setIsAddModalOpen(true);
+  };
+
+  useEffect(() => {
+    if (openNewTransactionSignal > 0) openNewTransactionForm();
+    // Solo quando arriva un nuovo segnale.
+  }, [openNewTransactionSignal]);
+
   const [newCategory, setNewCategory] = useState<CashCategory>('Evento');
   const [newMethod, setNewMethod] = useState<PaymentMethod>('Bonifico');
   const [newAccountId, setNewAccountId] = useState<PaymentAccountId | ''>('');
@@ -1294,11 +1310,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
 
           <button
             id="btn-cashflow-add-transaction"
-            onClick={() => {
-              setNewDateMode('today');
-              setNewDate(todayIso());
-              setIsAddModalOpen(true);
-            }}
+            onClick={openNewTransactionForm}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />

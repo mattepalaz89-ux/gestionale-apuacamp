@@ -43,7 +43,7 @@ test.describe('Controllo movimenti duplicati', () => {
     await login(page);
     await waitDriveLoaded(page);
 
-    await page.getByRole('button', { name: 'Flusso di Cassa' }).first().click();
+    await page.getByRole('button', { name: 'Cassa', exact: true }).first().click();
     await expect(page.locator('#btn-cashflow-add-transaction')).toBeVisible();
     await expect(page.getByRole('button', { name: /Simula Duplicati/ })).toHaveCount(0);
 

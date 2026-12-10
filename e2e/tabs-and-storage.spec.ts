@@ -48,7 +48,7 @@ test.describe('Salvataggio sul dispositivo', () => {
     await expect(banner).toBeVisible({ timeout: 10_000 });
     await expect(banner).toContainText('salvate solo su Google Drive');
 
-    await page.getByRole('button', { name: /^Anagrafica Soci \d+$/ }).click();
+    await page.getByRole('button', { name: /^Soci \d+$/ }).click();
     await page.getByRole('button', { name: /Pagata|Da pagare/ }).first().click();
     await expect.poll(async () => (await saves(page)).length, { timeout: 10_000 }).toBe(1);
     await expectDriveIntact(page);

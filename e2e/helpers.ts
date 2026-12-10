@@ -22,9 +22,9 @@ export const driveMembers = (p: Page): Promise<number> =>
 export const driveProfileName = (p: Page): Promise<string> =>
   p.evaluate(() => JSON.parse((window as any).__drive.content).profile.name);
 
-/** Numero di soci mostrato nella barra laterale (voce "Anagrafica Soci N"). */
+/** Numero di soci mostrato nella barra laterale (voce "Soci N"). */
 export const membersShownInApp = async (p: Page): Promise<number | null> => {
-  const button = p.getByRole('button', { name: /^Anagrafica Soci \d+$/ }).first();
+  const button = p.getByRole('button', { name: /^Soci \d+$/ }).first();
   if (!(await button.isVisible().catch(() => false))) return null;
   const m = ((await button.textContent()) || '').match(/(\d+)\s*$/);
   return m ? Number(m[1]) : null;
@@ -65,9 +65,10 @@ export async function waitDriveLoaded(p: Page) {
   await expect.poll(() => membersShownInApp(p)).toBe(SEED_MEMBERS);
 }
 
-/** Cambia il nome dell'associazione dalla procedura "Configura ASD" (una modifica reale ai dati). */
+/** Cambia il nome dell'associazione dalla procedura guidata di "Dati associazione" (una modifica reale ai dati). */
 export async function editAssociationName(p: Page, name: string) {
-  await p.getByRole('button', { name: /^Configura ASD$/ }).first().click({ timeout: 3000 });
+  await p.getByRole('button', { name: /^Dati associazione$/ }).first().click({ timeout: 3000 });
+  await p.getByRole('button', { name: /Configurazione Guidata/ }).first().click({ timeout: 3000 });
   await fillWizardName(p, name);
 }
 
@@ -146,7 +147,7 @@ export const driveUploads = (p: Page): Promise<{ id: string; name: string; exist
 
 /** Apre la ricevuta del primo socio dall'anagrafica. */
 export async function openFirstMemberReceipt(p: Page) {
-  await p.getByRole('button', { name: /^Anagrafica Soci \d+$/ }).click();
+  await p.getByRole('button', { name: /^Soci \d+$/ }).click();
   await p.locator('[title="Emetti Ricevuta / Preventivo PDF o invia via Gmail"]').first().click();
   await expect(receiptDownloadButton(p)).toBeVisible();
 }

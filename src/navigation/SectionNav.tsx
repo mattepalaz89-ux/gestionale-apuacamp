@@ -1,7 +1,7 @@
 import { useId, type JSX } from 'react';
 import { Icon } from '../ui/Icon';
 import { t } from '../i18n';
-import { sectionsByCategory, type BadgeSource, type SectionId } from './sections';
+import { sectionsByCategory, type BadgeSource, type Category, type Section, type SectionId } from './sections';
 
 /** Numeri da mostrare accanto alle voci (notifiche, soci, tessere attive...). */
 export type BadgeCounts = Partial<Record<BadgeSource, number>>;
@@ -18,12 +18,26 @@ const ITEM_IDLE = 'text-foreground hover:bg-surface-muted';
 const ITEM_ACTIVE =
   'bg-primary-soft text-primary font-medium before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-primary';
 
+/** Le categorie senza etichetta e consecutive (Oggi, Andamento) formano un solo gruppo in cima. */
+function renderGroups(): { category: Category; sections: Section[] }[] {
+  const groups: { category: Category; sections: Section[] }[] = [];
+  for (const group of sectionsByCategory()) {
+    const last = groups[groups.length - 1];
+    if (last && !last.category.titleKey && !group.category.titleKey) {
+      last.sections = [...last.sections, ...group.sections];
+    } else {
+      groups.push({ ...group });
+    }
+  }
+  return groups;
+}
+
 /** Menu delle sezioni raggruppate per categoria (spec §7.1). Unica fonte: sections.ts. */
 export function SectionNav({ activeSectionId, badges, onNavigate }: SectionNavProps): JSX.Element {
   const idPrefix = useId();
   return (
     <nav aria-label={t('nav.mainLabel')} className="flex flex-col gap-4">
-      {sectionsByCategory().map(({ category, sections }) => {
+      {renderGroups().map(({ category, sections }) => {
         const headingId = `${idPrefix}-${category.id}`;
         return (
           <div key={category.id} className="flex flex-col gap-1">

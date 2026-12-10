@@ -1,4 +1,4 @@
-import { NavTab } from '../components/Sidebar';
+import type { NavTab } from '../navigation/sections';
 
 export interface PageFeatureStep {
   title: string;

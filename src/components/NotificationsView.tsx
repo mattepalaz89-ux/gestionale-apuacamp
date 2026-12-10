@@ -44,7 +44,7 @@ import {
 import { formatEuro } from '../utils/finance';
 import { nextOccurrenceIso, todayIso, upcomingQuarterEnds } from '../utils/dates';
 import { newId } from '../utils/ids';
-import { NavTab } from './Sidebar';
+import type { NavTab } from '../navigation/sections';
 
 interface NotificationsViewProps {
   members: Member[];

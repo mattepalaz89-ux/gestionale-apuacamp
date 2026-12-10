@@ -55,7 +55,7 @@ test.describe('Dati della propria associazione', () => {
     });
     await login(page);
     await waitDriveLoaded(page);
-    await page.getByRole('button', { name: 'Flusso di Cassa' }).first().click();
+    await page.getByRole('button', { name: 'Cassa', exact: true }).first().click();
     await page.locator('[title="Imposta il fondo cassa di partenza e i conti di pagamento"]').first().click();
 
     await expect(page.locator('body')).not.toContainText('11.805,47');
@@ -70,7 +70,7 @@ test.describe('Dati della propria associazione', () => {
     await openApp(page);
     await login(page);
     await waitDriveLoaded(page);
-    await page.getByRole('button', { name: 'Flusso di Cassa' }).first().click();
+    await page.getByRole('button', { name: 'Cassa', exact: true }).first().click();
     await page.locator('[title="Imposta il fondo cassa di partenza e i conti di pagamento"]').first().click();
     await expect(page.getByRole('button', { name: /Azzera a € 0,00/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Usa Saldo Finale/ })).toHaveCount(0);
@@ -84,7 +84,7 @@ test.describe('Dati della propria associazione', () => {
     });
     await login(page);
     await waitDriveLoaded(page);
-    await page.getByRole('button', { name: /^Anagrafica Soci \d+$/ }).click();
+    await page.getByRole('button', { name: /^Soci \d+$/ }).click();
     await page.locator('[title="Modifica Anagrafica Completa e Buono Spesa"]').first().click();
 
     const issueInput = page.locator('label:has-text("Data Emissione / Attivazione") + input');

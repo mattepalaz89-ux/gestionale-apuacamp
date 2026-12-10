@@ -9,7 +9,7 @@ import {
   ArrowRight,
   Printer,
 } from 'lucide-react';
-import { NavTab } from './Sidebar';
+import type { NavTab } from '../navigation/sections';
 import { getPageGuide, getAllPageGuides, PageGuideContent } from '../utils/pageGuides';
 
 interface PageGuideBannerProps {

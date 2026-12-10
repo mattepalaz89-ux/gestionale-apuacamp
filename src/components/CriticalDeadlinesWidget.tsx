@@ -29,7 +29,7 @@ import {
 } from '../utils/criticalDeadlines';
 import { nextOccurrenceIso, todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
-import { NavTab } from './Sidebar';
+import type { NavTab } from '../navigation/sections';
 
 interface CriticalDeadlinesWidgetProps {
   profile: AssociationProfile;

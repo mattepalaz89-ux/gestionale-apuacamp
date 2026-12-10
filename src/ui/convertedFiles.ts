@@ -25,4 +25,8 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/navigation/FunctionSearch.tsx',
   'src/navigation/PageHeader.tsx',
   'src/navigation/GuidePanel.tsx',
+  'src/navigation/HeaderControls.tsx',
+  'src/navigation/AccountBox.tsx',
+  'src/navigation/AppShell.tsx',
+  'src/navigation/useMediaQuery.ts',
 ];

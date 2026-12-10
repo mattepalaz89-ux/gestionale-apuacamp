@@ -50,7 +50,7 @@ test.describe('Ricevute', () => {
     await page.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
     // Annullamento dal registro prima che il caricamento del PDF finisca
-    await page.getByRole('button', { name: /Modelli Ricevute/ }).first().click();
+    await page.getByRole('button', { name: 'Ricevute', exact: true }).first().click();
     await page.locator('[title="Annulla ricevuta mantenendo la traccia del numero progressivo nel registro"]').first().click();
     await page.getByPlaceholder(/Motivo obbligatorio/).fill('Importo errato');
     await page.getByRole('button', { name: 'Conferma Annullamento' }).click();

@@ -28,7 +28,7 @@ test.describe('Nessun dato di un\'altra associazione in Soci ed Eventi', () => {
     await login(page);
     await waitDriveLoaded(page);
 
-    await page.getByRole('button', { name: /^Anagrafica Soci \d+$/ }).click();
+    await page.getByRole('button', { name: /^Soci \d+$/ }).click();
     await page.locator('[title="Inserisci Nuova Tessera / Rinnova (anche Tessera 365)"]').first().click();
     await page.getByRole('button', { name: 'Conferma Nuova Tessera / Rinnovo' }).click();
 
@@ -59,7 +59,7 @@ test.describe('Nessun dato di un\'altra associazione in Soci ed Eventi', () => {
     await login(page);
     await waitDriveLoaded(page);
 
-    await page.getByRole('button', { name: /Eventi/ }).first().click();
+    await page.getByRole('button', { name: 'Eventi e iscrizioni' }).first().click();
     await page.locator('#btn-event-sync-card-bk-e2e').click();
     await page.locator('#btn-confirm-event-member-sync').click();
 
@@ -78,7 +78,7 @@ test.describe('Nessun dato di un\'altra associazione in Soci ed Eventi', () => {
     await login(page);
     await waitDriveLoaded(page);
 
-    await page.getByRole('button', { name: /Eventi/ }).first().click();
+    await page.getByRole('button', { name: 'Eventi e iscrizioni' }).first().click();
     await page.getByRole('button', { name: /Nuovo Evento|Crea Primo Evento/ }).first().click();
 
     const form = page.locator('form').filter({ hasText: /Crea Evento/ });
