@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { EventBooking, Member } from '../types';
-import { findBookingMember, participantNeeds, paymentState, telHref } from './participants';
+import { findBookingMember, linkBookingToMember, participantNeeds, paymentState, telHref } from './participants';
 
 const booking = (over: Partial<EventBooking> = {}): EventBooking => ({
   id: 'bk-1', eventId: 'ev-1', eventName: 'Uscita', childName: 'Anna Rossi', parentName: 'Ada Rossi',
@@ -80,5 +80,18 @@ describe('telHref: link per chiamare', () => {
   });
   it('meno di 6 cifre → null', () => {
     assert.equal(telHref('12345'), null);
+  });
+});
+
+describe('linkBookingToMember: omonimi (redesign 2b-1f, EVE-32)', () => {
+  it('collega il socio scelto, prende i contatti mancanti e la tessera', () => {
+    const cand = member({ id: 'm-2', parentName: 'Bea Rossi', parentEmail: 'b@x.it', parentPhone: '444', isPaid: true });
+    const b = linkBookingToMember(booking({ parentName: '', parentEmail: 'mio@x.it' }), cand);
+    assert.equal(b.memberId, 'm-2');
+    assert.equal(b.parentName, 'Bea Rossi');
+    assert.equal(b.parentEmail, 'mio@x.it');
+    assert.equal(b.parentPhone, '444');
+    assert.equal(b.annualCardValid, true);
+    assert.equal(linkBookingToMember(booking(), member({ isPaid: false })).annualCardValid, false);
   });
 });

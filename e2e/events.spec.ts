@@ -290,12 +290,12 @@ test.describe('Iscritti (telefono)', () => {
     await expect(card.getByRole('link', { name: 'Chiama' })).toHaveAttribute('href', 'tel:+393331234567');
   });
 
-  test('"Segna saldo pagato" propone la cassa; "No, solo stato iscrizione" e la scheda dice "Saldo pagato"', async ({ page }) => {
+  test('"Segna saldo pagato" propone la cassa; "Solo segna pagato" e la scheda dice "Saldo pagato"', async ({ page }) => {
     await startOnPhoneWithThree(page);
     await participantsBlock(page).getByRole('button', { name: /^Dario Caparra/ }).click();
     const card = panel(page, 'Dario Caparra');
     await card.getByRole('button', { name: /Segna saldo pagato/ }).click();
-    await page.getByRole('button', { name: 'No, solo stato iscrizione' }).click({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Solo segna pagato' }).click({ timeout: 5_000 });
     await expect(card.getByRole('button', { name: /Saldo pagato/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -303,10 +303,10 @@ test.describe('Iscritti (telefono)', () => {
     await startOnPhoneWithThree(page);
     await participantsBlock(page).getByRole('button', { name: /^Carlo Senzafoto/ }).click();
     await panel(page, 'Carlo Senzafoto').getByRole('button', { name: 'Cambia quota o sconto' }).click();
-    await expect(page.getByText('Sconto Evento & Buono Spesa')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Quota di Carlo Senzafoto' })).toBeVisible();
     // La finestra dev'essere usabile (non dietro la scheda): "Annulla" la chiude e la scheda torna.
-    await page.getByRole('button', { name: 'Annulla', exact: true }).click({ timeout: 5_000 });
-    await expect(page.getByText('Sconto Evento & Buono Spesa')).toBeHidden();
+    await page.getByRole('dialog', { name: 'Quota di Carlo Senzafoto' }).getByRole('button', { name: 'Annulla', exact: true }).click({ timeout: 5_000 });
+    await expect(page.getByRole('dialog', { name: 'Quota di Carlo Senzafoto' })).toBeHidden();
     await expect(panel(page, 'Carlo Senzafoto')).toBeVisible();
   });
 
@@ -315,7 +315,7 @@ test.describe('Iscritti (telefono)', () => {
     await participantsBlock(page).getByRole('button', { name: /^Carlo Senzafoto/ }).click();
     await panel(page, 'Carlo Senzafoto').getByRole('button', { name: /Vedi scheda socio|Inserisci o rinnova tessera/ }).click();
     await expect(page.locator('#btn-confirm-event-member-sync')).toBeVisible();
-    await page.getByRole('button', { name: 'Annulla', exact: true }).click({ timeout: 5_000 });
+    await page.getByRole('dialog', { name: 'Tessera di Carlo Senzafoto' }).getByRole('button', { name: 'Annulla', exact: true }).click({ timeout: 5_000 });
     await expect(page.locator('#btn-confirm-event-member-sync')).toHaveCount(0);
     await expect(panel(page, 'Carlo Senzafoto')).toBeVisible();
   });
@@ -739,6 +739,168 @@ test.describe('Pannelli evento e iscrizione (telefono)', () => {
     await header(page).getByRole('button', { name: 'Altro' }).click();
     await page.getByRole('menuitem', { name: 'Modifica evento' }).click();
     await expect(eventPanel(page, 'Modifica evento').getByLabel("Nome dell'evento")).toHaveValue(LONG_NAME);
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
+// Redesign 2b-1f — tessera dall'iscrizione, quota e buono, registra in cassa, omonimi (EVE-24, 25, 27, 32).
+
+const LONG_CHILD = 'Maria Benedetta Antonietta Giovanna Francesca Lucrezia Margherita della Rovere di Montefeltro';
+const DOUBLE = {
+  members: [
+    member('m-d1', 'Anna Doppia', { parentName: 'Paola Prima', birthDate: '2016-03-10', membershipCardNumber: 'T-1' }),
+    member('m-d2', 'Anna Doppia', { parentName: 'Bea Seconda', birthDate: '2018-07-01', membershipCardNumber: 'T-2' }),
+  ],
+};
+const openCard = async (p: Page, name: string) => {
+  await participantsBlock(p).getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+  return panel(p, name);
+};
+
+test.describe('Tessera, quota, cassa e omonimi (computer)', () => {
+  test('tessera per un iscritto nuovo con quota "20,5": socio, iscrizione collegata e incasso in cassa', async ({ page }) => {
+    await startOnEvents(page);
+    await page.locator('#btn-event-sync-card-bk-1').click();
+    const form = panel(page, 'Tessera di Zeno Prova');
+    await expect(form).toContainText('Non è ancora in anagrafica');
+    await form.getByLabel('Quota tessera (€)').fill('20,5');
+    await form.getByLabel("Data dell'incasso").fill('2027-04-03');
+    await form.locator('#btn-confirm-event-member-sync').click();
+    await expect(form).toBeHidden();
+    await expect(toastWith(page, 'Zeno Prova aggiunto ai soci')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const db = await driveDb(page);
+        const m = db.members.find((x: { childName: string }) => x.childName === 'Zeno Prova');
+        const b = db.bookings.find((x: { id: string }) => x.id === 'bk-1');
+        const tx = db.transactions.find((x: { bookingId?: string; category: string }) => x.bookingId === 'bk-1' && x.category === 'Tessere');
+        return m && b.memberId === m.id && tx ? { income: tx.income, date: tx.date, memberId: tx.memberId === m.id } : null;
+      }, { timeout: 15_000 })
+      .toEqual({ income: 20.5, date: '2027-04-03', memberId: true });
+  });
+
+  test('quota: sconto fisso 20 e dicitura nuova → dovuto 80 e dicitura salvata', async ({ page }) => {
+    await startOnEvents(page);
+    const card = await openCard(page, 'Zeno Prova');
+    await card.getByRole('button', { name: 'Cambia quota o sconto' }).click();
+    const form = panel(page, 'Quota di Zeno Prova');
+    await form.getByLabel('Sconto').selectOption('fixed');
+    await form.getByLabel('Sconto (€)').fill('20');
+    await form.getByLabel('Dicitura in ricevuta').fill('Contributo Comune');
+    await expect(form.getByText(/Da pagare 80,00\s€/)).toBeVisible();
+    await form.getByRole('button', { name: 'Salva quota' }).click();
+    await expect(form).toBeHidden();
+    await expect(toastWith(page, 'Quota di Zeno Prova aggiornata')).toBeVisible();
+    await expect(card).toBeVisible();
+    await expect
+      .poll(async () => (await driveDb(page)).bookings.find((b: { id: string }) => b.id === 'bk-1'), { timeout: 15_000 })
+      .toMatchObject({ totalPrice: 80, balanceAmount: 80, discountType: 'fixed', discountAmount: 20, discountLabel: 'Contributo Comune' });
+    expect((await driveDb(page)).profile.savedDiscountLabels).toContain('Contributo Comune');
+  });
+
+  test('quota: buono oltre il disponibile (credito 20 + 5 già usati) → errore e niente salvataggio', async ({ page }) => {
+    await startOnEvents(page, {
+      members: [member('m-anna', 'Anna Buono', { voucherBalance: 20 })],
+      bookings: [booking('bk-v', 'Anna Buono', { memberId: 'm-anna', voucherApplied: 5, totalPrice: 95 })],
+    });
+    const card = await openCard(page, 'Anna Buono');
+    await card.getByRole('button', { name: 'Cambia quota o sconto' }).click();
+    const form = panel(page, 'Quota di Anna Buono');
+    await expect(form.getByText(/Disponibile 25,00\s€/)).toBeVisible();
+    await form.getByLabel('Buono spesa (€)').fill('26');
+    await form.getByRole('button', { name: 'Salva quota' }).click();
+    await expect(form.getByText('Non puoi usare più del buono disponibile.')).toBeVisible();
+    await expect(form.getByLabel('Buono spesa (€)')).toBeFocused();
+    await page.waitForTimeout(500);
+    expect((await driveDb(page)).bookings[0].voucherApplied).toBe(5);
+  });
+
+  test('"Segna caparra pagata" → "Registra in cassa" con un\'altra data e un altro canale', async ({ page }) => {
+    await startOnEvents(page, THREE);
+    const card = await openCard(page, 'Carlo Senzafoto');
+    await card.getByRole('button', { name: /Segna caparra pagata/ }).click();
+    const ask = page.getByRole('dialog', { name: 'Registrare la caparra in cassa?' });
+    await expect(ask).toContainText('Carlo Senzafoto');
+    await expect(ask.getByRole('button', { name: 'Solo segna pagato' })).toBeFocused();
+    await ask.getByLabel('Data del movimento').fill('2027-04-20');
+    await ask.getByLabel('Canale').selectOption('Contanti');
+    await ask.getByRole('button', { name: 'Registra in cassa' }).click();
+    await expect(ask).toBeHidden();
+    await expect(toastWith(page, 'registrato in cassa')).toBeVisible();
+    await expect
+      .poll(async () => (await driveDb(page)).transactions.find((x: { bookingId?: string }) => x.bookingId === 'bk-b'), { timeout: 15_000 })
+      .toMatchObject({ income: 30, date: '2027-04-20', method: 'Contanti', category: 'Evento', description: 'Caparra Uscita al rifugio - Carlo Senzafoto' });
+  });
+
+  test('omonimi: importa un iscritto con due soci omonimi e collega il secondo', async ({ page }) => {
+    await startOnEvents(page, DOUBLE);
+    const csv = 'Nome,Genitore,Email,Telefono,Confermato,Caparra,Caparra pagata,Saldo,Saldo pagato,Metodo,Note\nAnna Doppia,,,,SI,30,NO,70,NO,Bonifico,\n';
+    await header(page).locator('input[type="file"]').setInputFiles({ name: 'iscritti.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    const ask = page.getByRole('dialog', { name: 'Più soci si chiamano Anna Doppia' });
+    await expect(ask).toContainText('genitore Paola Prima');
+    await expect(ask).toContainText('genitore Bea Seconda');
+    await expectNoAxeViolations(page, 'dialog[open]');
+    await ask.getByRole('button', { name: 'Collega Anna Doppia' }).nth(1).click();
+    await expect(ask).toBeHidden();
+    await expect
+      .poll(async () => (await driveDb(page)).bookings.find((b: { childName: string }) => b.childName === 'Anna Doppia'), { timeout: 15_000 })
+      .toMatchObject({ memberId: 'm-d2', parentName: 'Bea Seconda' });
+  });
+
+  test('omonimi: Esc sul primo di due lascia non collegato e mostra il secondo ("2 di 2")', async ({ page }) => {
+    await startOnEvents(page, DOUBLE);
+    const row = 'Anna Doppia,,,,SI,30,NO,70,NO,Bonifico,\n';
+    const csv = 'Nome,Genitore,Email,Telefono,Confermato,Caparra,Caparra pagata,Saldo,Saldo pagato,Metodo,Note\n' + row + row;
+    await header(page).locator('input[type="file"]').setInputFiles({ name: 'iscritti.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    const ask = page.getByRole('dialog', { name: 'Più soci si chiamano Anna Doppia' });
+    await expect(ask).toContainText('1 di 2');
+    await page.keyboard.press('Escape');
+    await expect(ask).toContainText('2 di 2');
+    await ask.getByRole('button', { name: 'Collega Anna Doppia' }).first().click();
+    await expect(ask).toBeHidden();
+    await expect
+      .poll(async () => (await driveDb(page)).bookings.filter((b: { childName: string }) => b.childName === 'Anna Doppia').map((b: { memberId?: string }) => b.memberId ?? 'nessuno').sort(), { timeout: 15_000 })
+      .toEqual(['m-d1', 'nessuno']);
+  });
+
+  test('accessibilità di tessera e cassa (axe)', async ({ page }) => {
+    await startOnEvents(page, THREE);
+    await page.locator('#btn-event-sync-card-bk-c').click();
+    await expect(panel(page, 'Tessera di Dario Caparra')).toBeVisible();
+    await expectNoAxeViolations(page, 'dialog[open]');
+    await page.keyboard.press('Escape');
+    const card = await openCard(page, 'Carlo Senzafoto');
+    await card.getByRole('button', { name: /Segna saldo pagato/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Registrare il saldo in cassa?' })).toBeVisible();
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
+test.describe('Tessera e quota (telefono)', () => {
+  test('dalla scheda: Esc chiude solo la quota e si torna alla scheda; nome lunghissimo senza scorrimento; axe', async ({ page }) => {
+    await startOnEvents(page, { bookings: [booking('bk-l', LONG_CHILD)] });
+    await page.setViewportSize(PHONE);
+    const card = await openCard(page, LONG_CHILD);
+    await card.getByRole('button', { name: 'Cambia quota o sconto' }).click();
+    const form = panel(page, `Quota di ${LONG_CHILD}`);
+    await expect(form).toBeVisible();
+    const fits = async (l: Locator) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
+      expect(await l.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(PHONE.width);
+      const overflow = await l.evaluate((el) =>
+        Math.max(...[el, ...el.querySelectorAll('div, form, section, h2')].map((n) => n.scrollWidth - n.clientWidth)),
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+    };
+    await fits(form);
+    await expectNoAxeViolations(page, 'dialog[open]');
+    await page.keyboard.press('Escape');
+    await expect(form).toBeHidden();
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: /Vedi scheda socio|Inserisci o rinnova tessera/ }).click();
+    const tessera = panel(page, `Tessera di ${LONG_CHILD}`);
+    await expect(tessera.getByLabel('Nome e cognome')).toHaveValue(LONG_CHILD);
+    await fits(tessera);
     await expectNoAxeViolations(page, 'dialog[open]');
   });
 });

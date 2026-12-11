@@ -1,23 +1,12 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-  CreditCard,
-  UserCheck,
-  UserPlus,
-  Ticket,
-} from 'lucide-react';
-import {
   EventItem,
   EventBooking,
-  EventDiscountType,
   Member,
   StaffMember,
-  PaymentMethod,
   AssociationProfile,
   GoogleFormFieldConfig,
   CashTransaction,
-  InsuranceType,
-  AgeGroup,
-  CardValidityType,
 } from '../types';
 import {
   formatEuro,
@@ -33,8 +22,6 @@ import {
   downloadEmptyExcelTemplate,
   readUploadedSpreadsheetRows,
   normalizePaymentMethod,
-  isTessera365Eligible,
-  calculateCardExpiryDate,
 } from '../utils/csvExcelImporter';
 import {
   createGoogleFormForActivity,
@@ -54,19 +41,23 @@ import { EventForm } from '../events/EventForm';
 import { BookingForm } from '../events/BookingForm';
 import { amountOf, eventFormFrom, eventFromForm, newEventForm, type EventFormValues } from '../events/eventForm';
 import { newBookingForm, type BookingFormValues } from '../events/bookingForm';
+import { MemberCardForm } from '../events/MemberCardForm';
+import { DiscountForm } from '../events/DiscountForm';
+import { PaymentCashDialog } from '../events/PaymentCashDialog';
+import { HomonymDialog } from '../events/HomonymDialog';
+import { bookingFromCard, cardFormFrom, cardTransaction, memberFromCard, type CardFormValues } from '../events/cardForm';
+import { bookingWithDiscount, discountFormFrom, voucherAvailable, voucherDelta, type DiscountFormValues } from '../events/discountForm';
+import { paymentTransaction, type PaymentCashPrompt } from '../events/paymentCash';
 import { SidePanel } from '../ui/SidePanel';
 import { useToast } from '../ui/Toast';
 import { ParticipantPanel } from '../events/ParticipantPanel';
 import { WithdrawBookingDialog } from '../events/WithdrawBookingDialog';
 import type { ParticipantHandlers, ParticipantView } from '../events/participantBadges';
-import { findBookingMember, participantNeeds, paymentState } from '../events/participants';
+import { findBookingMember, linkBookingToMember, participantNeeds, paymentState } from '../events/participants';
 import { DESKTOP_QUERY, useMediaQuery } from '../navigation/useMediaQuery';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { t, tPlural } from '../i18n';
-import { TransactionDateSelector } from './TransactionDateSelector';
-import { getInsuranceDisplayLabel } from '../utils/digitalCard';
+import { formatCurrency, t, tPlural } from '../i18n';
 import { todayIso as getTodayIso } from '../utils/dates';
-import { pendingCardNumberLabel } from '../utils/affiliation';
 import {
   matchMemberForRegistration,
   calculateStaffAnnualSummary,
@@ -130,17 +121,17 @@ export const EventsView: React.FC<EventsViewProps> = ({
   const [eventFormTarget, setEventFormTarget] = useState<{ initial: EventFormValues; editing: EventItem | null; seq: number } | null>(null);
   const [bookingFormTarget, setBookingFormTarget] = useState<{ initial: BookingFormValues; seq: number } | null>(null);
   const toast = useToast();
-  const [pendingPaymentTxPrompt, setPendingPaymentTxPrompt] = useState<{
-    booking: EventBooking;
-    kind: 'deposit' | 'balance';
-    amount: number;
-    method: PaymentMethod;
-    date: string;
-  } | null>(null);
+  const [pendingPaymentTxPrompt, setPendingPaymentTxPrompt] = useState<PaymentCashPrompt | null>(null);
   const [withdrawTarget, setWithdrawTarget] = useState<{ booking: EventBooking; linkedCount: number } | null>(null);
   const [ambiguousBookingDisambiguations, setAmbiguousBookingDisambiguations] = useState<
     { bookingId: string; childName: string; candidates: Member[] }[]
   >([]);
+  // Iscrizioni già collegate (o lasciate) nella coda degli omonimi: serve per "1 di N".
+  const [homonymsDone, setHomonymsDone] = useState(0);
+  const nextHomonym = () => {
+    setHomonymsDone((n) => (ambiguousBookingDisambiguations.length > 1 ? n + 1 : 0));
+    setAmbiguousBookingDisambiguations((prev) => prev.slice(1));
+  };
   const [statusMsg, setStatusMsg] = useState<{
     text: string;
     linkUrl?: string;
@@ -150,14 +141,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
   const todayIso = getTodayIso();
 
-  // Modal Rapido "Sconto Evento & Buono Spesa" per un iscritto esistente
-  const [discountModalBooking, setDiscountModalBooking] = useState<EventBooking | null>(null);
-  const [editBkBasePrice, setEditBkBasePrice] = useState<number>(130);
-  const [editBkDiscountType, setEditBkDiscountType] = useState<EventDiscountType>('none');
-  const [editBkDiscountValue, setEditBkDiscountValue] = useState<number>(0);
-  const [editBkDiscountLabel, setEditBkDiscountLabel] = useState<string>('');
-  const [editBkVoucherUsed, setEditBkVoucherUsed] = useState<number>(0);
-  const [editBkDeposit, setEditBkDeposit] = useState<number>(70);
+  // Pannelli "Tessera di …" e "Quota di …" (redesign 2b-1f): valori di partenza a ogni apertura; null = chiuso.
+  const [cardTarget, setCardTarget] = useState<{ booking: EventBooking; member: Member | undefined; initial: CardFormValues; seq: number } | null>(null);
+  const [discountTarget, setDiscountTarget] = useState<{ booking: EventBooking; member: Member | undefined; initial: DiscountFormValues; seq: number } | null>(null);
 
   const savedDiscountLabels = useMemo(
     () => mergeSavedDiscountLabels(profile.savedDiscountLabels),
@@ -176,32 +162,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
     }
   };
 
-  // Popup di Coordinamento Automatico Evento <-> Anagrafica Soci & Tessere
-  const [syncBookingTarget, setSyncBookingTarget] = useState<EventBooking | null>(null);
-  const [syncExistingMember, setSyncExistingMember] = useState<Member | null>(null);
-  const [syncChildName, setSyncChildName] = useState('');
-  const [syncBirthDate, setSyncBirthDate] = useState('');
-  const [syncBirthPlace, setSyncBirthPlace] = useState('');
-  const [syncGroup, setSyncGroup] = useState<AgeGroup>('6-11');
-  const [syncChildFiscalCode, setSyncChildFiscalCode] = useState('');
-  const [syncChildAddress, setSyncChildAddress] = useState('');
-  const [syncParentName, setSyncParentName] = useState('');
-  const [syncParentPhone, setSyncParentPhone] = useState('');
-  const [syncParentEmail, setSyncParentEmail] = useState('');
-  const [syncCardNumber, setSyncCardNumber] = useState('');
-  const [syncInsurance, setSyncInsurance] = useState<InsuranceType>('Gold');
-  const [syncIssueDate, setSyncIssueDate] = useState<string>(todayIso);
-  const [syncValidityType, setSyncValidityType] = useState<CardValidityType>('solare');
-  const [syncExpiryDate, setSyncExpiryDate] = useState<string>(`${profile.activeYear}-12-31`);
-  const [syncIsCardPaid, setSyncIsCardPaid] = useState<boolean>(true);
-  const [syncAllergies, setSyncAllergies] = useState('');
-  const [syncNotesConditions, setSyncNotesConditions] = useState('');
-  const [syncPhotoConsent, setSyncPhotoConsent] = useState<boolean>(true);
-  const [syncRecordCardCash, setSyncRecordCardCash] = useState<boolean>(false);
-  const [syncCardAmount, setSyncCardAmount] = useState<number>(20);
-  const [syncCardMethod, setSyncCardMethod] = useState<PaymentMethod>('Bonifico');
-  const [syncCardCashDateMode, setSyncCardCashDateMode] = useState<'today' | 'custom'>('today');
-  const [syncCardCashDate, setSyncCardCashDate] = useState<string>(todayIso);
 
   const currentEvent = events.find((e) => e.id === selectedEventId) || events[0] || null;
   const bookingCounts = useMemo(() => {
@@ -345,172 +305,34 @@ export const EventsView: React.FC<EventsViewProps> = ({
     if (openBookingId && !openParticipant) setOpenBookingId(null);
   }, [openBookingId, openParticipant]);
 
-  // Open the Popup that coordinates Event Participant <-> Anagrafica Soci & Tessere
-  const openSyncMemberModalForBooking = (bk: EventBooking) => {
-    const matched = members.find(
-      (m) =>
-        (bk.memberId && m.id === bk.memberId) ||
-        m.childName.trim().toLowerCase() === bk.childName.trim().toLowerCase()
-    );
-    const nowIso = getTodayIso();
-    setSyncBookingTarget(bk);
-    setSyncExistingMember(matched || null);
-
-    if (matched) {
-      setSyncChildName(matched.childName);
-      setSyncBirthDate(matched.birthDate || '');
-      setSyncBirthPlace(matched.birthPlace || '');
-      setSyncGroup(matched.group || '6-11');
-      setSyncChildFiscalCode(matched.childFiscalCode || '');
-      setSyncChildAddress(matched.childAddress || '');
-      setSyncParentName(matched.parentName || bk.parentName || '');
-      setSyncParentPhone(matched.parentPhone || bk.parentPhone || '');
-      setSyncParentEmail(matched.parentEmail || bk.parentEmail || '');
-      setSyncCardNumber(matched.membershipCardNumber || '');
-      setSyncInsurance(matched.insuranceType || 'Gold');
-      const issue = matched.cardIssueDate || nowIso;
-      setSyncIssueDate(issue);
-      setSyncValidityType(matched.cardValidityType || 'solare');
-      setSyncExpiryDate(
-        matched.expiryDate || calculateCardExpiryDate(issue, matched.cardValidityType || 'solare')
-      );
-      setSyncIsCardPaid(matched.isPaid);
-      setSyncAllergies(matched.allergies || '');
-      setSyncNotesConditions(matched.notesConditions || bk.notes || '');
-      setSyncPhotoConsent(matched.photoConsent);
-      setSyncRecordCardCash(false);
-    } else {
-      // Not yet in Anagrafica Soci: pre-fill with booking data so user doesn't retype anything
-      const can365 = isTessera365Eligible(nowIso);
-      const valType: CardValidityType = can365 ? 'tessera_365' : 'solare';
-      setSyncChildName(bk.childName);
-      setSyncBirthDate('');
-      setSyncBirthPlace('');
-      setSyncGroup('6-11');
-      setSyncChildFiscalCode('');
-      setSyncChildAddress('');
-      setSyncParentName(bk.parentName || '');
-      setSyncParentPhone(bk.parentPhone || '');
-      setSyncParentEmail(bk.parentEmail || '');
-      setSyncCardNumber('');
-      setSyncInsurance('Gold');
-      setSyncIssueDate(nowIso);
-      setSyncValidityType(valType);
-      setSyncExpiryDate(calculateCardExpiryDate(nowIso, valType));
-      setSyncIsCardPaid(true);
-      setSyncAllergies('');
-      setSyncNotesConditions(bk.notes || '');
-      setSyncPhotoConsent(true);
-      setSyncRecordCardCash(true);
-    }
-    setSyncCardAmount(20);
-    setSyncCardMethod(bk.paymentMethod || 'Bonifico');
-    setSyncCardCashDateMode('today');
-    setSyncCardCashDate(nowIso);
+  // Tessera dall'iscrizione (EVE-25): il socio si cerca prima per memberId, poi per nome.
+  const openCardPanel = (bk: EventBooking) => {
+    const member = findBookingMember(bk, members);
+    setCardTarget({ booking: bk, member, initial: cardFormFrom(bk, member, getTodayIso()), seq: Date.now() });
   };
 
-  const handleConfirmSyncMemberAndCard = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!syncBookingTarget || !syncChildName.trim()) return;
-
-    const can365 = isTessera365Eligible(syncIssueDate);
-    const effectiveValidity: CardValidityType =
-      syncValidityType === 'tessera_365' && can365 ? 'tessera_365' : 'solare';
-    const finalExpiry =
-      syncExpiryDate.trim() || calculateCardExpiryDate(syncIssueDate, effectiveValidity);
-
-    let linkedMemberId = syncExistingMember?.id;
-
-    if (syncExistingMember) {
-      const updatedMember: Member = {
-        ...syncExistingMember,
-        childName: syncChildName.trim(),
-        birthDate: syncBirthDate.trim(),
-        birthPlace: syncBirthPlace.trim(),
-        group: syncGroup,
-        childFiscalCode: syncChildFiscalCode.trim().toUpperCase(),
-        childAddress: syncChildAddress.trim(),
-        parentName: syncParentName.trim(),
-        parentPhone: syncParentPhone.trim(),
-        parentEmail: syncParentEmail.trim(),
-        membershipCardNumber: syncCardNumber.trim() || pendingCardNumberLabel(profile),
-        cardIssueDate: syncIssueDate,
-        expiryDate: finalExpiry,
-        cardValidityType: effectiveValidity,
-        insuranceType: syncInsurance,
-        isPaid: syncIsCardPaid,
-        allergies: syncAllergies.trim(),
-        notesConditions: syncNotesConditions.trim(),
-        photoConsent: syncPhotoConsent,
-      };
-      onUpdateMember(updatedMember);
-      linkedMemberId = updatedMember.id;
+  // Salva insieme anagrafica soci, tessera, iscrizione ed eventuale incasso della tessera.
+  const handleSaveCard = (v: CardFormValues) => {
+    if (!cardTarget) return;
+    const { booking, member } = cardTarget;
+    const fields = memberFromCard(v, member, profile);
+    let memberId: string;
+    if (member) {
+      onUpdateMember({ ...fields, id: member.id });
+      memberId = member.id;
     } else {
-      const created = onAddMember({
-        childName: syncChildName.trim(),
-        birthDate: syncBirthDate.trim(),
-        birthPlace: syncBirthPlace.trim(),
-        group: syncGroup,
-        childFiscalCode: syncChildFiscalCode.trim().toUpperCase(),
-        childAddress: syncChildAddress.trim(),
-        parentName: syncParentName.trim(),
-        parentFiscalCode: '',
-        parentPhone: syncParentPhone.trim(),
-        parentEmail: syncParentEmail.trim(),
-        membershipCardNumber: syncCardNumber.trim() || pendingCardNumberLabel(profile),
-        isPaid: syncIsCardPaid,
-        cardIssueDate: syncIssueDate,
-        expiryDate: finalExpiry,
-        cardValidityType: effectiveValidity,
-        insuranceType: syncInsurance,
-        photoConsent: syncPhotoConsent,
-        allergies: syncAllergies.trim(),
-        notesConditions: syncNotesConditions.trim(),
-        formSignedAndArchived: false,
-        confirmationEmailSent: false,
-      });
-      linkedMemberId = created.id;
+      memberId = onAddMember(fields).id;
     }
-
-    // Update the EventBooking so all sections stay 100% coordinated
-    onUpdateBooking({
-      ...syncBookingTarget,
-      memberId: linkedMemberId,
-      childName: syncChildName.trim(),
-      parentName: syncParentName.trim(),
-      parentPhone: syncParentPhone.trim(),
-      parentEmail: syncParentEmail.trim(),
-      annualCardValid: syncIsCardPaid,
+    onUpdateBooking(bookingFromCard(booking, v, memberId));
+    const tx = cardTransaction(v, booking, memberId);
+    if (tx) onAddTransaction(tx);
+    toast.show({
+      message: member
+        ? t('events.cardForm.savedExisting', { name: fields.childName })
+        : t('events.cardForm.savedNew', { name: fields.childName, date: fields.expiryDate }),
+      tone: 'success',
     });
-
-    if (syncRecordCardCash && syncIsCardPaid && syncCardAmount > 0) {
-      const txDate =
-        syncCardCashDateMode === 'today'
-          ? getTodayIso()
-          : syncCardCashDate;
-      onAddTransaction({
-        date: txDate,
-        category: 'Tessere',
-        income: syncCardAmount,
-        expense: null,
-        method: syncCardMethod,
-        memberId: linkedMemberId,
-        bookingId: syncBookingTarget.id,
-        relatedEventId: syncBookingTarget.eventId,
-        relatedMemberName: syncChildName.trim(),
-        description: `Tessera ${
-          effectiveValidity === 'tessera_365' ? '365' : 'Annuale'
-        } (${syncInsurance}) - ${syncChildName.trim()} (da Evento ${syncBookingTarget.eventName})`,
-      });
-    }
-
-    setStatusMsg({
-      text: syncExistingMember
-        ? `Dati di "${syncChildName.trim()}" aggiornati in automatico in Evento, Anagrafica Soci e Sezione Tessere!`
-        : `"${syncChildName.trim()}" inserito automaticamente in Anagrafica Soci e Sezione Tessere (Scad. ${finalExpiry})!`,
-    });
-    setSyncBookingTarget(null);
-    setSyncExistingMember(null);
+    setCardTarget(null);
   };
 
   const openCreateEventModal = () => {
@@ -699,80 +521,28 @@ export const EventsView: React.FC<EventsViewProps> = ({
     toast.show({ message: t('events.bookingForm.saved', { name: childName }), tone: 'success' });
   };
 
-  const openDiscountBookingModal = (bk: EventBooking) => {
-    const base =
-      bk.basePrice !== undefined && bk.basePrice > 0
-        ? bk.basePrice
-        : currentEvent?.memberPrice || bk.totalPrice;
-    setDiscountModalBooking(bk);
-    setEditBkBasePrice(base);
-    setEditBkDiscountType(bk.discountType || 'none');
-    setEditBkDiscountValue(bk.discountValue || 0);
-    setEditBkDiscountLabel(bk.discountLabel || '');
-    setEditBkVoucherUsed(bk.voucherApplied || 0);
-    setEditBkDeposit(bk.depositAmount);
+  // Quota, sconto e buono di un iscritto (EVE-27).
+  const openDiscountPanel = (bk: EventBooking) => {
+    const member = findBookingMember(bk, members);
+    setDiscountTarget({ booking: bk, member, initial: discountFormFrom(bk, currentEvent), seq: Date.now() });
   };
 
-  const handleSaveBookingDiscountAndVoucher = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!discountModalBooking) return;
-
-    const calc = calculateDiscountedEventPrice({
-      basePrice: editBkBasePrice,
-      discountType: editBkDiscountType,
-      discountValue: editBkDiscountValue,
-      voucherUsed: editBkVoucherUsed,
-    });
-
-    if (editBkDiscountType !== 'none' && editBkDiscountLabel.trim()) {
-      persistDiscountLabelIfNew(editBkDiscountLabel);
+  const handleSaveDiscount = (v: DiscountFormValues) => {
+    if (!discountTarget) return;
+    const { booking, member } = discountTarget;
+    if (v.discountType !== 'none' && v.discountLabel.trim()) persistDiscountLabelIfNew(v.discountLabel);
+    // Il buono usato in più (o in meno) si toglie (o si rende) al credito del socio.
+    const delta = voucherDelta(booking, v);
+    if (delta !== 0 && member) {
+      onUpdateMember({ ...member, voucherBalance: Math.max(0, (member.voucherBalance || 0) - delta) });
     }
-
-    // Adjust member voucher balance if voucher delta changed
-    const prevVoucher = discountModalBooking.voucherApplied || 0;
-    const deltaVoucher = calc.voucherApplied - prevVoucher;
-    if (deltaVoucher !== 0) {
-      const matchedMember = members.find(
-        (m) =>
-          (discountModalBooking.memberId && m.id === discountModalBooking.memberId) ||
-          m.childName.trim().toLowerCase() === discountModalBooking.childName.trim().toLowerCase()
-      );
-      if (matchedMember) {
-        onUpdateMember({
-          ...matchedMember,
-          voucherBalance: Math.max(0, (matchedMember.voucherBalance || 0) - deltaVoucher),
-        });
-      }
-    }
-
-    const adjDeposit = Math.min(editBkDeposit, calc.finalNetPrice);
-    const adjBalance = Math.max(0, calc.finalNetPrice - adjDeposit);
-
-    onUpdateBooking({
-      ...discountModalBooking,
-      basePrice: calc.basePrice,
-      discountType: editBkDiscountType,
-      discountValue: editBkDiscountType !== 'none' ? editBkDiscountValue : 0,
-      discountAmount: calc.discountAmount,
-      discountLabel: editBkDiscountType !== 'none' ? editBkDiscountLabel.trim() : undefined,
-      voucherApplied: calc.voucherApplied > 0 ? calc.voucherApplied : undefined,
-      depositAmount: adjDeposit,
-      balanceAmount: adjBalance,
-      totalPrice: calc.finalNetPrice,
+    const updated = bookingWithDiscount(booking, v);
+    onUpdateBooking(updated);
+    toast.show({
+      message: t('events.discountForm.saved', { name: booking.childName, amount: formatCurrency(updated.totalPrice) }),
+      tone: 'success',
     });
-
-    setStatusMsg({
-      text: `Quota aggiornata per "${discountModalBooking.childName}": Totale Netto ${formatEuro(
-        calc.finalNetPrice
-      )}${
-        calc.discountAmount > 0
-          ? ` (Sconto -${formatEuro(calc.discountAmount)}: ${
-              editBkDiscountLabel.trim() || 'Agevolazione'
-            })`
-          : ''
-      }${calc.voucherApplied > 0 ? ` (Buono Spesa -${formatEuro(calc.voucherApplied)})` : ''}.`,
-    });
-    setDiscountModalBooking(null);
+    setDiscountTarget(null);
   };
 
   const handleImportBookingsExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1076,8 +846,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
   };
 
 
-  const syncEligible365 = isTessera365Eligible(syncIssueDate);
-
   // Caparra e saldo: segna pagato e propone la registrazione in cassa (logica di prima, ora in funzioni).
   const toggleDepositPaid = (bk: EventBooking) => {
     const nextPaid = !bk.isDepositPaid;
@@ -1107,18 +875,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
     }
   };
 
-  // La scheda è un <dialog> modale: sta sopra a tutto e rende inerte il resto della pagina. Mentre è aperta
-  // una finestra nello stile di oggi (cassa, sconto, tessera) la scheda si fa da parte e poi ricompare.
-  const oldStyleWindowOpen = Boolean(pendingPaymentTxPrompt || discountModalBooking || syncBookingTarget);
-
   const participantHandlers: ParticipantHandlers = {
     onOpen: (bookingId) => setOpenBookingId(bookingId),
     onToggleConfirmed: (bk) => onUpdateBooking({ ...bk, confirmed: !bk.confirmed }),
     onToggleDeposit: toggleDepositPaid,
     onToggleBalance: toggleBalancePaid,
     onToggleEmail: (bk) => onUpdateBooking({ ...bk, confirmationEmailSent: !bk.confirmationEmailSent }),
-    onOpenCard: (bk) => openSyncMemberModalForBooking(bk),
-    onOpenDiscount: (bk) => openDiscountBookingModal(bk),
+    onOpenCard: (bk) => openCardPanel(bk),
+    onOpenDiscount: (bk) => openDiscountPanel(bk),
     onReceipt: (bk) => {
       // La finestra della ricevuta è dell'App: la scheda si chiude per non coprirla.
       setOpenBookingId(null);
@@ -1153,7 +917,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <EventHeader
         events={events}
         bookingCounts={bookingCounts}
@@ -1183,7 +947,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
               canOpenCard={(id) => eventBookings.some((b) => b.id === id)}
               onOpenCard={(id) => {
                 const bk = eventBookings.find((b) => b.id === id);
-                if (bk) openSyncMemberModalForBooking(bk);
+                if (bk) openCardPanel(bk);
               }}
             />
           )}
@@ -1197,7 +961,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
             onAddBooking={handleOpenAddBooking}
           />
           <ParticipantPanel
-            row={oldStyleWindowOpen ? null : openParticipant}
+            row={openParticipant}
             eventName={currentEvent.name}
             handlers={participantHandlers}
             onClose={() => setOpenBookingId(null)}
@@ -1229,367 +993,23 @@ export const EventsView: React.FC<EventsViewProps> = ({
         </>
       )}
 
-      {/* =====================================================================
-          POPUP COORDINAMENTO AUTOMATICO: EVENTO <-> ANAGRAFICA SOCI & TESSERE
-         ===================================================================== */}
-      {syncBookingTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full p-6 my-8 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-start justify-between pb-3 border-b border-slate-100 mb-4">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      syncExistingMember
-                        ? 'bg-emerald-100 text-emerald-900'
-                        : 'bg-amber-100 text-amber-900'
-                    }`}
-                  >
-                    {syncExistingMember
-                      ? 'Socio Già Presente in Anagrafica (Modifica Diretta)'
-                      : 'Nuovo Socio da Inserire in Anagrafica'}
-                  </span>
-                  <span className="text-xs text-slate-400 font-mono">
-                    Evento: {syncBookingTarget.eventName}
-                  </span>
-                </div>
-                <h3 className="font-bold text-slate-900 text-base mt-1 flex items-center gap-2">
-                  {syncExistingMember ? (
-                    <UserCheck className="w-4 h-4 text-emerald-600" />
-                  ) : (
-                    <UserPlus className="w-4 h-4 text-amber-600" />
-                  )}
-                  <span>
-                    Scheda Coordinata Anagrafica & Tessera: {syncBookingTarget.childName}
-                  </span>
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {syncExistingMember
-                    ? "Ecco i dati attuali presenti in Anagrafica Soci. Qualsiasi modifica salvata qui aggiorna in automatico sia l'Evento, sia l'Anagrafica Soci, sia la Sezione Tessere."
-                    : "Questo iscritto non era ancora in Anagrafica Soci: i dati dell'evento sono già precompilati qui sotto. Salvando verrà inserito automaticamente anche in Anagrafica Soci e nella Sezione Tessere."}
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setSyncBookingTarget(null);
-                  setSyncExistingMember(null);
-                }}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmSyncMemberAndCard} className="space-y-4 text-xs">
-              {/* 1. Dati Anagrafici & Contatti */}
-              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-                <div className="font-bold text-slate-900 uppercase tracking-wider text-[10px]">
-                  1. Dati Attuali Socio & Genitore (Sincronizzati con Anagrafica Soci)
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Nome e Cognome Bimbo/a *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={syncChildName}
-                      onChange={(e) => setSyncChildName(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">Fascia d'Età</label>
-                    <select
-                      value={syncGroup}
-                      onChange={(e) => setSyncGroup(e.target.value as AgeGroup)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white"
-                    >
-                      <option value="3-6">3-6 anni</option>
-                      <option value="6-11">6-11 anni</option>
-                      <option value="11-14">11-14 anni</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">Data Nascita</label>
-                    <input
-                      type="text"
-                      placeholder="GG/MM/AAAA"
-                      value={syncBirthDate}
-                      onChange={(e) => setSyncBirthDate(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">Luogo Nascita</label>
-                    <input
-                      type="text"
-                      value={syncBirthPlace}
-                      onChange={(e) => setSyncBirthPlace(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Codice Fiscale Bimbo/a
-                    </label>
-                    <input
-                      type="text"
-                      value={syncChildFiscalCode}
-                      onChange={(e) => setSyncChildFiscalCode(e.target.value.toUpperCase())}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono uppercase"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">Genitore / Tutore</label>
-                    <input
-                      type="text"
-                      value={syncParentName}
-                      onChange={(e) => setSyncParentName(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">Telefono</label>
-                    <input
-                      type="text"
-                      value={syncParentPhone}
-                      onChange={(e) => setSyncParentPhone(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">Email Genitore</label>
-                    <input
-                      type="email"
-                      value={syncParentEmail}
-                      onChange={(e) => setSyncParentEmail(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. Dati Tessera US ACLI & Copertura Assicurativa */}
-              <div className="p-3.5 bg-emerald-50/60 rounded-xl border border-emerald-200 space-y-3">
-                <div className="font-bold text-emerald-950 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
-                  <CreditCard className="w-3.5 h-3.5 text-emerald-700" />
-                  <span>2. Tessera Associativa & Copertura Assicurativa (Sincronizzata con Sezione Tessere)</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Numero Tessera US ACLI
-                    </label>
-                    <input
-                      id="input-event-sync-card-number"
-                      type="text"
-                      placeholder="Es. 26ACLI00123"
-                      value={syncCardNumber}
-                      onChange={(e) => setSyncCardNumber(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Copertura Assicurativa
-                    </label>
-                    <select
-                      value={syncInsurance}
-                      onChange={(e) => setSyncInsurance(e.target.value as InsuranceType)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold"
-                    >
-                      <option value="Gold">{getInsuranceDisplayLabel('Gold', profile)}</option>
-                      <option value="Platinum">{getInsuranceDisplayLabel('Platinum', profile)}</option>
-                      <option value="Summer">{getInsuranceDisplayLabel('Summer', profile)}</option>
-                      <option value="Base">{getInsuranceDisplayLabel('Base', profile)}</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Data Emissione Tessera
-                    </label>
-                    <input
-                      type="date"
-                      value={syncIssueDate}
-                      onChange={(e) => {
-                        const nextDate = e.target.value;
-                        setSyncIssueDate(nextDate);
-                        const can365 = isTessera365Eligible(nextDate);
-                        const nextVal: CardValidityType =
-                          syncValidityType === 'tessera_365' && can365 ? 'tessera_365' : 'solare';
-                        setSyncValidityType(nextVal);
-                        setSyncExpiryDate(calculateCardExpiryDate(nextDate, nextVal));
-                      }}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Formula Validità Tessera
-                    </label>
-                    <select
-                      value={syncValidityType}
-                      onChange={(e) => {
-                        const val = e.target.value as CardValidityType;
-                        setSyncValidityType(val);
-                        setSyncExpiryDate(calculateCardExpiryDate(syncIssueDate, val));
-                      }}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white"
-                    >
-                      <option value="solare">Ordinaria Solare (Scade 31 Dicembre)</option>
-                      <option value="tessera_365" disabled={!syncEligible365}>
-                        Tessera 365 (12 mesi — attivabile dal 1° Settembre)
-                      </option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Scadenza Tessera
-                    </label>
-                    <input
-                      type="text"
-                      value={syncExpiryDate}
-                      onChange={(e) => setSyncExpiryDate(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono font-bold"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-4 pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer font-semibold text-emerald-950">
-                    <input
-                      type="checkbox"
-                      checked={syncIsCardPaid}
-                      onChange={(e) => setSyncIsCardPaid(e.target.checked)}
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span>Quota Tessera Regolarizzata / Pagata</span>
-                  </label>
-
-                  {syncIsCardPaid && (
-                    <label className="flex items-center gap-2 cursor-pointer font-medium text-emerald-900">
-                      <input
-                        type="checkbox"
-                        checked={syncRecordCardCash}
-                        onChange={(e) => setSyncRecordCardCash(e.target.checked)}
-                        className="rounded-sm border-slate-300 text-emerald-600"
-                      />
-                      <span>Registra incasso tessera anche nel Flusso di Cassa</span>
-                    </label>
-                  )}
-                </div>
-
-                {syncIsCardPaid && syncRecordCardCash && (
-                  <div className="pt-2 space-y-2.5 border-t border-emerald-200">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-slate-700 font-medium mb-1">
-                          Importo Quota Tessera (€)
-                        </label>
-                        <input
-                          type="number"
-                          step="1"
-                          value={syncCardAmount}
-                          onChange={(e) => setSyncCardAmount(Number(e.target.value))}
-                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-700 font-medium mb-1">
-                          Canale Pagamento Tessera
-                        </label>
-                        <select
-                          value={syncCardMethod}
-                          onChange={(e) => setSyncCardMethod(e.target.value as PaymentMethod)}
-                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white"
-                        >
-                          <option value="Bonifico">Bonifico</option>
-                          <option value="Contanti">Contanti</option>
-                          <option value="POS">POS</option>
-                          <option value="Paypal">Paypal</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <TransactionDateSelector
-                      dateMode={syncCardCashDateMode}
-                      onDateModeChange={setSyncCardCashDateMode}
-                      customDate={syncCardCashDate}
-                      onCustomDateChange={setSyncCardCashDate}
-                      label="Con quale data vuoi registrare l'incasso della tessera nel Flusso di Cassa?"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* 3. Allergie, Esigenze Speciali e Consenso Foto */}
-              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-                <div className="font-bold text-slate-900 uppercase tracking-wider text-[10px]">
-                  3. Salute, Allergie, Bisogni Speciali & Liberatoria Foto
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Allergie / Intolleranze / Farmaci Salvavita
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Es. Nessuna, oppure polline, lattosio..."
-                      value={syncAllergies}
-                      onChange={(e) => setSyncAllergies(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Note / Bisogni Speciali / Autonomie
-                    </label>
-                    <input
-                      type="text"
-                      value={syncNotesConditions}
-                      onChange={(e) => setSyncNotesConditions(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white"
-                    />
-                  </div>
-                </div>
-                <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={syncPhotoConsent}
-                    onChange={(e) => setSyncPhotoConsent(e.target.checked)}
-                    className="rounded-sm border-slate-300 text-emerald-600"
-                  />
-                  <span>Consenso Foto / Video Autorizzato</span>
-                </label>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSyncBookingTarget(null);
-                    setSyncExistingMember(null);
-                  }}
-                  className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium"
-                >
-                  Annulla
-                </button>
-                <button
-                  id="btn-confirm-event-member-sync"
-                  type="submit"
-                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold shadow-xs"
-                >
-                  {syncExistingMember
-                    ? 'Salva Modifiche in Evento, Anagrafica e Tessere'
-                    : 'Inserisci in Anagrafica Soci e Regolarizza Tessera'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Tessera dall'iscrizione (redesign 2b-1f): pannello laterale */}
+      <SidePanel
+        open={cardTarget !== null}
+        title={t('events.cardForm.title', { name: cardTarget?.booking.childName ?? '' })}
+        onClose={() => setCardTarget(null)}
+      >
+        {cardTarget && (
+          <MemberCardForm
+            key={cardTarget.seq}
+            initial={cardTarget.initial}
+            existing={cardTarget.member !== undefined}
+            profile={profile}
+            onSubmit={handleSaveCard}
+            onCancel={() => setCardTarget(null)}
+          />
+        )}
+      </SidePanel>
 
       {/* Nuovo evento / Modifica evento (redesign 2b-1e): pannello laterale */}
       <SidePanel
@@ -1636,184 +1056,23 @@ export const EventsView: React.FC<EventsViewProps> = ({
         )}
       </SidePanel>
 
-      {/* Modal Rapido Sconto Evento (ISEE / Enti / Quota Fissa o %) & Buono Spesa */}
-      {discountModalBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-6 my-8">
-            <div className="flex items-start justify-between pb-3 border-b border-slate-100 mb-4">
-              <div>
-                <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 text-[10px] font-bold uppercase">
-                  Sconto Evento & Buono Spesa
-                </span>
-                <h3 className="font-bold text-slate-900 text-base mt-1">
-                  {discountModalBooking.childName} · {discountModalBooking.eventName}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Imposta uno sconto in Quota Fissa (€) o Percentuale (%) valido per questo evento e scegli o inserisci la dicitura che comparirà anche nella ricevuta.
-                </p>
-              </div>
-              <button
-                onClick={() => setDiscountModalBooking(null)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveBookingDiscountAndVoucher} className="space-y-4 text-xs">
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">
-                    Quota Base Evento (€)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    value={editBkBasePrice}
-                    onChange={(e) => setEditBkBasePrice(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Tipo Sconto</label>
-                  <select
-                    value={editBkDiscountType}
-                    onChange={(e) => {
-                      const t = e.target.value as 'none' | 'fixed' | 'percent';
-                      setEditBkDiscountType(t);
-                      if (t === 'none') setEditBkDiscountValue(0);
-                    }}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-semibold"
-                  >
-                    <option value="none">Nessuno sconto</option>
-                    <option value="fixed">Quota Fissa (€)</option>
-                    <option value="percent">Percentuale (%)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">
-                    Valore Sconto ({editBkDiscountType === 'percent' ? '%' : '€'})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    disabled={editBkDiscountType === 'none'}
-                    value={editBkDiscountValue}
-                    onChange={(e) => setEditBkDiscountValue(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono font-bold disabled:bg-slate-100"
-                  />
-                </div>
-              </div>
-
-              {editBkDiscountType !== 'none' && (
-                <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-200 space-y-2">
-                  <label className="block text-indigo-950 font-bold text-[11px]">
-                    Dicitura Sconto / Copertura Quota per la Ricevuta (resta salvata tra le selezionabili per altri soci ed eventi)
-                  </label>
-                  <select
-                    value={savedDiscountLabels.includes(editBkDiscountLabel) ? editBkDiscountLabel : ''}
-                    onChange={(e) => {
-                      if (e.target.value) setEditBkDiscountLabel(e.target.value);
-                    }}
-                    className="w-full px-3 py-1.5 rounded-lg border border-indigo-200 bg-white"
-                  >
-                    <option value="">-- Seleziona una dicitura salvata --</option>
-                    {savedDiscountLabels.map((lbl) => (
-                      <option key={lbl} value={lbl}>
-                        {lbl}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    list="saved-discount-labels-list"
-                    placeholder="Oppure scrivi una nuova dicitura (es. Contributo Associazione X / Riduzione ISEE)"
-                    value={editBkDiscountLabel}
-                    onChange={(e) => setEditBkDiscountLabel(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-indigo-200 bg-white"
-                  />
-                </div>
-              )}
-
-              <div className="p-3 bg-violet-50 rounded-xl border border-violet-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-violet-950 font-bold text-[11px] flex items-center gap-1.5">
-                    <Ticket className="w-3.5 h-3.5 text-violet-700" />
-                    <span>Buono Spesa applicato a questo evento (€)</span>
-                  </label>
-                  {(() => {
-                    const m = members.find(
-                      (mem) =>
-                        (discountModalBooking.memberId && mem.id === discountModalBooking.memberId) ||
-                        mem.childName.trim().toLowerCase() ===
-                          discountModalBooking.childName.trim().toLowerCase()
-                    );
-                    return m && (m.voucherBalance || 0) > 0 ? (
-                      <span className="text-[10px] font-mono font-bold text-violet-800">
-                        Credito Socio in Anagrafica: {formatEuro(m.voucherBalance || 0)}
-                      </span>
-                    ) : null;
-                  })()}
-                </div>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.5"
-                  value={editBkVoucherUsed}
-                  onChange={(e) => setEditBkVoucherUsed(Math.max(0, Number(e.target.value)))}
-                  className="w-full px-3 py-1.5 rounded-lg border border-violet-200 bg-white font-mono font-bold text-violet-900"
-                />
-              </div>
-
-              {(() => {
-                const preview = calculateDiscountedEventPrice({
-                  basePrice: editBkBasePrice,
-                  discountType: editBkDiscountType,
-                  discountValue: editBkDiscountValue,
-                  voucherUsed: editBkVoucherUsed,
-                });
-                return (
-                  <div className="p-3 bg-slate-900 text-white rounded-xl flex items-center justify-between text-xs">
-                    <div className="space-y-0.5">
-                      <div className="text-slate-400 text-[10px]">
-                        Lordo: {formatEuro(preview.basePrice)}
-                        {preview.discountAmount > 0
-                          ? ` · Sconto: -${formatEuro(preview.discountAmount)}`
-                          : ''}
-                        {preview.voucherApplied > 0
-                          ? ` · Buono: -${formatEuro(preview.voucherApplied)}`
-                          : ''}
-                      </div>
-                      <div className="font-bold">Totale Netto Evento per il Socio</div>
-                    </div>
-                    <div className="text-lg font-mono font-bold text-emerald-400">
-                      {formatEuro(preview.finalNetPrice)}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="pt-2 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDiscountModalBooking(null)}
-                  className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg font-semibold"
-                >
-                  Salva Sconto / Buono
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Quota, sconto e buono di un iscritto (redesign 2b-1f): pannello laterale */}
+      <SidePanel
+        open={discountTarget !== null}
+        title={t('events.discountForm.title', { name: discountTarget?.booking.childName ?? '' })}
+        onClose={() => setDiscountTarget(null)}
+      >
+        {discountTarget && (
+          <DiscountForm
+            key={discountTarget.seq}
+            initial={discountTarget.initial}
+            available={voucherAvailable(discountTarget.booking, discountTarget.member)}
+            labelsListId="saved-discount-labels-list"
+            onSubmit={handleSaveDiscount}
+            onCancel={() => setDiscountTarget(null)}
+          />
+        )}
+      </SidePanel>
 
       {/* Custom Google Form Field Builder Modal for Event */}
       {currentEvent && (
@@ -1841,105 +1100,19 @@ export const EventsView: React.FC<EventsViewProps> = ({
         />
       )}
 
-      {/* Modal Phase 4.2: Proposta registrazione movimento di cassa quando Caparra o Saldo passa a Pagato */}
-      {pendingPaymentTxPrompt && currentEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4 text-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">
-                Registrare il movimento in Cassa?
-              </h3>
-              <button
-                type="button"
-                onClick={() => setPendingPaymentTxPrompt(null)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="text-slate-700 leading-relaxed">
-              Hai segnato{' '}
-              <strong>
-                {pendingPaymentTxPrompt.kind === 'deposit' ? 'la Caparra' : 'il Saldo'}
-              </strong>{' '}
-              di <strong>{pendingPaymentTxPrompt.booking.childName}</strong> (
-              <strong className="font-mono">{formatEuro(pendingPaymentTxPrompt.amount)}</strong>)
-              come pagato per l&apos;evento <strong>{currentEvent.name}</strong>. Vuoi registrare
-              anche il movimento nel Flusso di Cassa collegato a questa iscrizione (`bookingId`)?
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Data Movimento</label>
-                <input
-                  type="date"
-                  value={pendingPaymentTxPrompt.date}
-                  onChange={(e) =>
-                    setPendingPaymentTxPrompt((prev) =>
-                      prev ? { ...prev, date: e.target.value } : null
-                    )
-                  }
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Metodo Pagamento</label>
-                <select
-                  value={pendingPaymentTxPrompt.method}
-                  onChange={(e) =>
-                    setPendingPaymentTxPrompt((prev) =>
-                      prev ? { ...prev, method: e.target.value as PaymentMethod } : null
-                    )
-                  }
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
-                >
-                  <option value="Bonifico">Bonifico</option>
-                  <option value="Contanti">Contanti</option>
-                  <option value="POS">POS / Bancomat</option>
-                  <option value="Paypal">PayPal</option>
-                </select>
-              </div>
-            </div>
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingPaymentTxPrompt(null)}
-                className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
-              >
-                No, solo stato iscrizione
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const cashCat =
-                    currentEvent.category === 'summer_camp'
-                      ? 'SummerCamp'
-                      : currentEvent.category === 'selva'
-                        ? 'Selva'
-                        : 'Evento';
-                  onAddTransaction({
-                    date: pendingPaymentTxPrompt.date || getTodayIso(),
-                    category: cashCat,
-                    income: pendingPaymentTxPrompt.amount,
-                    expense: null,
-                    method: pendingPaymentTxPrompt.method,
-                    bookingId: pendingPaymentTxPrompt.booking.id,
-                    memberId: pendingPaymentTxPrompt.booking.memberId,
-                    relatedEventId: currentEvent.id,
-                    relatedMemberName: pendingPaymentTxPrompt.booking.childName,
-                    description: `${
-                      pendingPaymentTxPrompt.kind === 'deposit' ? 'Caparra' : 'Saldo'
-                    } ${currentEvent.name} - ${pendingPaymentTxPrompt.booking.childName}`,
-                  });
-                  setPendingPaymentTxPrompt(null);
-                }}
-                className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
-              >
-                Sì, Registra in Cassa
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Caparra o saldo segnati pagati: registrarli anche in cassa? (redesign 2b-1f) */}
+      <PaymentCashDialog
+        prompt={currentEvent ? pendingPaymentTxPrompt : null}
+        eventName={currentEvent?.name ?? ''}
+        onChange={setPendingPaymentTxPrompt}
+        onSkip={() => setPendingPaymentTxPrompt(null)}
+        onRecord={() => {
+          if (!pendingPaymentTxPrompt || !currentEvent) return;
+          onAddTransaction(paymentTransaction(currentEvent, pendingPaymentTxPrompt));
+          toast.show({ message: t('events.cashPrompt.saved', { amount: formatCurrency(pendingPaymentTxPrompt.amount) }), tone: 'success' });
+          setPendingPaymentTxPrompt(null);
+        }}
+      />
 
       {/* Ritiro di un'iscrizione con movimenti collegati: scelta sui movimenti (redesign 2b-1b) */}
       <WithdrawBookingDialog
@@ -1951,65 +1124,20 @@ export const EventsView: React.FC<EventsViewProps> = ({
         onCancel={() => setWithdrawTarget(null)}
       />
 
-      {/* Modal Phase 4.2: Disambiguazione omonimi in importazione iscrizioni / Google Form */}
-      {ambiguousBookingDisambiguations.length > 0 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-6 space-y-4 text-xs">
-            <h3 className="font-bold text-slate-900 text-base">
-              Più soci omonimi trovati in Anagrafica ({ambiguousBookingDisambiguations[0].childName})
-            </h3>
-            <p className="text-slate-600">
-              Seleziona a quale scheda socio dell&apos;Anagrafica collegare l&apos;iscrizione di{' '}
-              <strong>{ambiguousBookingDisambiguations[0].childName}</strong>:
-            </p>
-            <div className="space-y-2">
-              {ambiguousBookingDisambiguations[0].candidates.map((cand) => (
-                <button
-                  key={cand.id}
-                  type="button"
-                  onClick={() => {
-                    const currentItem = ambiguousBookingDisambiguations[0];
-                    const targetBk = bookings.find((b) => b.id === currentItem.bookingId);
-                    if (targetBk) {
-                      onUpdateBooking({
-                        ...targetBk,
-                        memberId: cand.id,
-                        parentName: targetBk.parentName || cand.parentName,
-                        parentEmail: targetBk.parentEmail || cand.parentEmail,
-                        parentPhone: targetBk.parentPhone || cand.parentPhone,
-                        annualCardValid: !!cand.isPaid,
-                      });
-                    }
-                    setAmbiguousBookingDisambiguations((prev) => prev.slice(1));
-                  }}
-                  className="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/40 transition-colors flex items-center justify-between"
-                >
-                  <div>
-                    <div className="font-bold text-slate-900">
-                      {cand.childName} (Nato/a il {cand.birthDate || '-'})
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      C.F. {cand.childFiscalCode || '-'} · Genitore: {cand.parentName || '-'} · Tessera: {cand.membershipCardNumber || '-'}
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold text-[11px]">
-                    Collega questo socio
-                  </span>
-                </button>
-              ))}
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setAmbiguousBookingDisambiguations((prev) => prev.slice(1))}
-                className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600 font-semibold"
-              >
-                Lascia non collegato
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Omonimi in anagrafica dopo un'importazione (redesign 2b-1f): a quale socio collegare l'iscrizione? */}
+      {/* key: ogni iscrizione della coda rimonta la finestra, così si riapre anche dopo un Esc sulla precedente. */}
+      <HomonymDialog
+        key={ambiguousBookingDisambiguations[0]?.bookingId ?? 'none'}
+        item={ambiguousBookingDisambiguations[0] ?? null}
+        position={homonymsDone + 1}
+        total={homonymsDone + ambiguousBookingDisambiguations.length}
+        onLink={(cand) => {
+          const targetBk = bookings.find((b) => b.id === ambiguousBookingDisambiguations[0]?.bookingId);
+          if (targetBk) onUpdateBooking(linkBookingToMember(targetBk, cand));
+          nextHomonym();
+        }}
+        onSkip={nextHomonym}
+      />
       <ConfirmDialog
         open={confirmDeleteEvent !== null}
         tone="danger"

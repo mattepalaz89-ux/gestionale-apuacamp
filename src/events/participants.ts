@@ -53,3 +53,15 @@ export function telHref(phone: string | undefined): string | null {
   if (digits.length < 6) return null;
   return `tel:${raw.startsWith('+') ? '+' : ''}${digits}`;
 }
+
+/** Omonimi (EVE-32): collega l'iscrizione al socio scelto; i contatti mancanti si prendono dalla sua scheda. */
+export function linkBookingToMember(bk: EventBooking, m: Member): EventBooking {
+  return {
+    ...bk,
+    memberId: m.id,
+    parentName: bk.parentName || m.parentName,
+    parentEmail: bk.parentEmail || m.parentEmail,
+    parentPhone: bk.parentPhone || m.parentPhone,
+    annualCardValid: !!m.isPaid,
+  };
+}
