@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AssociationProfile, Member } from '../types';
+import type { AssociationProfile, CashTransaction, Member } from '../types';
 import { INITIAL_ASSOCIATION_PROFILE } from '../data/initialData';
 import { formatCurrency } from '../i18n';
 import {
@@ -12,7 +12,9 @@ import {
   savedMessage,
   shownAccountId,
   showAccountField,
+  transactionFormFrom,
   transactionFromForm,
+  transactionUpdatedFromForm,
   validateTransaction,
   withMethod,
   withType,
@@ -199,5 +201,132 @@ describe('savedMessage', () => {
     assert.equal(formatCurrency(20.5).replace(/\s/g, ' '), '20,50 €');
     assert.equal(savedMessage({ income: 20.5, expense: null }), `Incasso di ${formatCurrency(20.5)} registrato`);
     assert.equal(savedMessage({ income: null, expense: 12 }), `Spesa di ${formatCurrency(12)} registrata`);
+  });
+});
+
+// Redesign tappa 2b-2c — modifica di un movimento nello stesso pannello (scelta 20).
+
+const saved: CashTransaction = {
+  id: 'tx-9',
+  date: '2027-05-15',
+  category: 'Evento',
+  method: 'Paypal',
+  description: 'Quota rifugio',
+  income: 12.5,
+  expense: null,
+  relatedEventId: 'ev-1',
+  invoiceArchivedUrl: 'https://drive.google.com/file/d/x',
+  invoiceFileName: 'fattura.pdf',
+  recurringPlanId: 'rp-1',
+  recurringInstallmentNumber: 2,
+  receiptId: 'rc-1',
+};
+
+describe('transactionFormFrom', () => {
+  it('un incasso diventa il modulo con l’importo scritto con la virgola', () => {
+    const v = transactionFormFrom(saved, profile);
+    assert.equal(v.type, 'income');
+    assert.equal(v.amount, '12,5');
+    assert.equal(v.date, '2027-05-15');
+    assert.equal(v.category, 'Evento');
+    assert.equal(v.method, 'Paypal');
+    assert.equal(v.relatedEventId, 'ev-1');
+    assert.equal(v.description, 'Quota rifugio');
+    assert.equal(v.memberId, '');
+    assert.equal(v.staffId, '');
+    assert.equal(v.staffPaymentKind, 'compenso_sportivo');
+  });
+
+  it('PayPal senza conto salvato: il conto della regola di oggi', () => {
+    assert.equal(transactionFormFrom(saved, profile).accountId, 'paypal');
+    const spesa = { ...saved, income: null, expense: 30 };
+    assert.equal(transactionFormFrom(spesa, profile).accountId, 'banca');
+    assert.equal(transactionFormFrom(spesa, withPaypalSource).accountId, 'conto-carta');
+    assert.equal(transactionFormFrom({ ...saved, method: 'Bonifico' }, profile).accountId, '');
+    assert.equal(
+      transactionFormFrom({ ...saved, method: 'Bonifico', accountId: 'satispay' }, withCustom).accountId,
+      'satispay',
+    );
+  });
+
+  it('una spesa: tipo, importo, socio e collaboratore', () => {
+    const v = transactionFormFrom(
+      {
+        ...saved,
+        method: 'Contanti',
+        income: null,
+        expense: 80,
+        category: 'Staff',
+        staffId: 's-1',
+        staffPaymentKind: 'rimborso_spese',
+        memberId: 'm-1',
+      },
+      profile,
+    );
+    assert.equal(v.type, 'expense');
+    assert.equal(v.amount, '80');
+    assert.equal(v.staffId, 's-1');
+    assert.equal(v.staffPaymentKind, 'rimborso_spese');
+    assert.equal(v.memberId, 'm-1');
+  });
+
+  it('una data scritta all’italiana diventa una data del modulo', () => {
+    assert.equal(transactionFormFrom({ ...saved, date: '15/05/2027' }, profile).date, '2027-05-15');
+  });
+});
+
+describe('transactionUpdatedFromForm', () => {
+  it('cambia solo i campi del modulo: giustificativo, rata ricorrente e ricevuta restano', () => {
+    const v = { ...transactionFormFrom(saved, profile), amount: '15', description: '  Quota rifugio Anna ' };
+    const updated = transactionUpdatedFromForm(saved, v, [], profile);
+    assert.deepEqual(updated, {
+      ...saved,
+      income: 15,
+      expense: null,
+      description: 'Quota rifugio Anna',
+      accountId: 'paypal',
+      memberId: undefined,
+      relatedMemberName: undefined,
+      staffId: undefined,
+      staffPaymentKind: undefined,
+    });
+    assert.equal(updated.id, 'tx-9');
+    assert.equal(updated.invoiceArchivedUrl, saved.invoiceArchivedUrl);
+    assert.equal(updated.recurringPlanId, 'rp-1');
+    assert.equal(updated.receiptId, 'rc-1');
+  });
+
+  it('il nome della persona resta se il socio non cambia (anche senza socio collegato)', () => {
+    const imported = { ...saved, relatedMemberName: 'Mario Bianchi' };
+    const kept = transactionUpdatedFromForm(imported, transactionFormFrom(imported, profile), [], profile);
+    assert.equal(kept.relatedMemberName, 'Mario Bianchi');
+    const removedMember = { ...saved, memberId: 'm-gone', relatedMemberName: 'Luca Verdi' };
+    const stillKept = transactionUpdatedFromForm(
+      removedMember,
+      transactionFormFrom(removedMember, profile),
+      [anna],
+      profile,
+    );
+    assert.equal(stillKept.memberId, 'm-gone');
+    assert.equal(stillKept.relatedMemberName, 'Luca Verdi');
+  });
+
+  it('cambiando il socio il nome segue il socio; togliendolo il nome sparisce', () => {
+    const withMember = { ...saved, memberId: 'm-gone', relatedMemberName: 'Luca Verdi' };
+    const v = transactionFormFrom(withMember, profile);
+    assert.equal(
+      transactionUpdatedFromForm(withMember, { ...v, memberId: 'm-1' }, [anna], profile).relatedMemberName,
+      'Anna Rossi',
+    );
+    const cleared = transactionUpdatedFromForm(withMember, { ...v, memberId: '' }, [anna], profile);
+    assert.equal(cleared.memberId, undefined);
+    assert.equal(cleared.relatedMemberName, undefined);
+  });
+
+  it('da incasso a spesa: l’importo passa nelle uscite', () => {
+    const v = { ...transactionFormFrom({ ...saved, method: 'Bonifico' }, profile), type: 'expense' as const };
+    const updated = transactionUpdatedFromForm({ ...saved, method: 'Bonifico' }, v, [], profile);
+    assert.equal(updated.income, null);
+    assert.equal(updated.expense, 12.5);
   });
 });

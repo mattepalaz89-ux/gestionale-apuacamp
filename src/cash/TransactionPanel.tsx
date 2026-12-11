@@ -1,5 +1,5 @@
 // Pannello "Registra incasso / spesa" (redesign 2b-2a, spec §7.4 flusso 4, CAS-18): quattro campi visibili,
-// il resto in "Altri dettagli".
+// il resto in "Altri dettagli". In modifica (2b-2c) è lo stesso pannello, con gli id della finestra di oggi.
 import { useId, useRef, useState, type FormEvent, type JSX } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Button } from '../ui/Button';
@@ -46,7 +46,23 @@ export interface TransactionPanelProps {
   events: EventItem[];
   onSubmit(v: TransactionFormValues): void;
   onClose(): void;
+  /** 'edit': "Modifica movimento" e "Salva modifiche" (redesign 2b-2c). */
+  mode?: 'new' | 'edit';
+  /** Apre "Altri dettagli" all'avvio (es. "Associa a un evento"). */
+  initialDetailsOpen?: boolean;
 }
+
+/** Gli id di oggi: quelli del modulo nuovo e quelli della finestra di modifica. */
+const IDS = {
+  new: { amount: 'input-cashflow-new-amount', event: 'select-cashflow-new-event' },
+  edit: {
+    amount: 'input-cashflow-edit-amount',
+    event: 'select-cashflow-edit-event',
+    date: 'input-cashflow-edit-date',
+    description: 'input-cashflow-edit-description',
+    submit: 'btn-cashflow-save-edit',
+  },
+} as const;
 
 const KINDS: TransactionKind[] = ['income', 'expense'];
 const STAFF_KINDS: { value: StaffPaymentKind; label: MessageKey }[] = [
@@ -60,11 +76,12 @@ function hasDetails(v: TransactionFormValues, today: string): boolean {
 }
 
 export function TransactionPanel(props: TransactionPanelProps): JSX.Element {
-  const { open, initial, today, profile, onSubmit, onClose } = props;
+  const { open, initial, today, profile, onSubmit, onClose, mode = 'new' } = props;
+  const ids: { amount: string; event: string; date?: string; description?: string; submit?: string } = IDS[mode];
   const [v, setV] = useState(initial);
   const [errors, setErrors] = useState<FormErrors<ErrorField>>({});
   const [attempt, setAttempt] = useState(0);
-  const [detailsOpen, setDetailsOpen] = useState(() => hasDetails(initial, today));
+  const [detailsOpen, setDetailsOpen] = useState(() => Boolean(props.initialDetailsOpen) || hasDetails(initial, today));
   const formRef = useRef<HTMLFormElement>(null);
   const detailsId = useId();
   useFocusFirstError(formRef, attempt);
@@ -74,7 +91,8 @@ export function TransactionPanel(props: TransactionPanelProps): JSX.Element {
     if (field && errors[field]) setErrors((e) => ({ ...e, [field]: undefined }));
   };
   const err = (key: ErrorField) => (errors[key] ? t(errors[key] as MessageKey) : undefined);
-  const title = t(v.type === 'income' ? 'cash.form.titleIncome' : 'cash.form.titleExpense');
+  const newTitle = t(v.type === 'income' ? 'cash.form.titleIncome' : 'cash.form.titleExpense');
+  const title = mode === 'edit' ? t('cash.form.titleEdit') : newTitle;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -116,7 +134,7 @@ export function TransactionPanel(props: TransactionPanelProps): JSX.Element {
             ))}
           </div>
 
-          <Field id="input-cashflow-new-amount" label={t('cash.form.amount')} error={err('amount')}>
+          <Field id={ids.amount} label={t('cash.form.amount')} error={err('amount')}>
             {(c) => (
               <input
                 {...c}
@@ -161,7 +179,12 @@ export function TransactionPanel(props: TransactionPanelProps): JSX.Element {
               </select>
             )}
           </Field>
-          <Field label={t('cash.form.description')} hint={t('cash.form.descriptionHint')} error={err('description')}>
+          <Field
+            id={ids.description}
+            label={t('cash.form.description')}
+            hint={t('cash.form.descriptionHint')}
+            error={err('description')}
+          >
             {(c) => (
               <input
                 {...c}
@@ -186,7 +209,7 @@ export function TransactionPanel(props: TransactionPanelProps): JSX.Element {
             </button>
             {detailsOpen && (
               <div id={detailsId} className="flex flex-col gap-4">
-                <Details {...props} v={v} update={update} dateError={err('date')} />
+                <Details {...props} v={v} update={update} dateError={err('date')} ids={ids} />
               </div>
             )}
           </div>
@@ -195,7 +218,9 @@ export function TransactionPanel(props: TransactionPanelProps): JSX.Element {
             <Button variant="secondary" onClick={onClose}>
               {t('common.actions.cancel')}
             </Button>
-            <Button type="submit">{title}</Button>
+            <Button type="submit" id={ids.submit}>
+              {mode === 'edit' ? t('cash.form.saveEdit') : newTitle}
+            </Button>
           </div>
         </form>
       )}
@@ -211,11 +236,16 @@ function Details({
   members,
   staff,
   events,
+  ids,
 }: TransactionPanelProps & {
   v: TransactionFormValues;
   update(next: TransactionFormValues, field?: ErrorField): void;
   dateError?: string;
+  ids: { event: string; date?: string };
 }): JSX.Element {
+  // In modifica, un socio o un collaboratore tolto dall'elenco resta scelto (e il nome della persona resta).
+  const memberMissing = Boolean(v.memberId) && !members.some((m) => m.id === v.memberId);
+  const staffMissing = Boolean(v.staffId) && !staff.some((s) => s.id === v.staffId);
   const accountLabel =
     v.method === 'Paypal'
       ? t(v.type === 'expense' ? 'cash.form.accountPaypalExpense' : 'cash.form.accountPaypalIncome')
@@ -223,7 +253,7 @@ function Details({
 
   return (
     <>
-      <Field label={t('cash.form.date')} error={dateError}>
+      <Field id={ids.date} label={t('cash.form.date')} error={dateError}>
         {(c) => (
           <input
             {...c}
@@ -264,6 +294,7 @@ function Details({
             onChange={(e) => update({ ...v, memberId: e.target.value })}
           >
             <option value="">{t('cash.form.noMember')}</option>
+            {memberMissing && <option value={v.memberId}>{t('cash.form.memberMissing')}</option>}
             {members.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.membershipCardNumber
@@ -287,6 +318,7 @@ function Details({
               onChange={(e) => update({ ...v, staffId: e.target.value })}
             >
               <option value="">{t('cash.form.noStaff')}</option>
+              {staffMissing && <option value={v.staffId}>{t('cash.form.staffMissing')}</option>}
               {staff.map((s) => (
                 <option key={s.id} value={s.id}>
                   {`${s.name} (${s.role})`}
@@ -320,7 +352,7 @@ function Details({
         </Field>
       )}
       {events.length > 0 && (
-        <Field id="select-cashflow-new-event" label={t('cash.form.event')} hint={t('cash.form.eventHint')}>
+        <Field id={ids.event} label={t('cash.form.event')} hint={t('cash.form.eventHint')}>
           {(c) => (
             <select
               {...c}

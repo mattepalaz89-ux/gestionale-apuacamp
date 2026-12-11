@@ -87,6 +87,7 @@ const headerProps = (over: Partial<CashHeaderProps> = {}): CashHeaderProps => ({
   onAddExpense: noop,
   onOpenDuplicates: noop,
   onExportExcel: noop,
+  onExportCsv: noop,
   onImportFile: noop,
   onDownloadTemplate: noop,
   onSyncSheet: noop,
@@ -113,6 +114,7 @@ describe('CashHeader', () => {
       [
         'Controlla duplicati',
         'Esporta contabilità Excel',
+        'Esporta i movimenti mostrati (CSV)',
         'Importa movimenti da Excel',
         'Importa e sostituisci i movimenti',
         'Scarica modello vuoto',

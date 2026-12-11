@@ -1,26 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
-  FileSpreadsheet,
-  Search,
-  Trash2,
-  Printer,
-  Edit3,
-  HardDrive,
-  ExternalLink,
-  Paperclip,
-  AlertTriangle,
-  CheckSquare,
-  Square,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-} from 'lucide-react';
-import {
   CashTransaction,
-  CashCategory,
-  PaymentMethod,
-  PaymentAccountId,
-  StaffPaymentKind,
   Member,
   StaffMember,
   AssociationProfile,
@@ -32,10 +12,6 @@ import {
 import {
   formatEuro,
   calculateCashTotals,
-  parseAmount,
-  sortCashTransactions,
-  CashSortField,
-  CashSortDirection,
 } from '../utils/finance';
 import { todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
@@ -43,18 +19,18 @@ import { RecurringExpensesPanel } from './RecurringExpensesPanel';
 import { CashHeader, type ImportMode } from '../cash/CashHeader';
 import { TransactionPanel } from '../cash/TransactionPanel';
 import {
-  CASH_CATEGORIES,
-  PAYMENT_METHODS,
   newTransactionForm,
   savedMessage,
+  transactionFormFrom,
   transactionFromForm,
+  transactionUpdatedFromForm,
   type LastChoice,
   type TransactionFormValues,
   type TransactionKind,
 } from '../cash/transactionForm';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/Toast';
-import { t } from '../i18n';
+import { t, tPlural } from '../i18n';
 import {
   exportTransactionsToCSV,
   exportAccountingToExcel,
@@ -80,6 +56,10 @@ import {
 import { CashNotices, type CashStatusMessage } from '../cash/CashNotices';
 import { CashSummary } from '../cash/CashSummary';
 import { FundPanel } from '../cash/FundPanel';
+import type { TransactionRemoval } from '../utils/storage';
+import { NO_FILTERS, filterLedger, type LedgerFilters, type LedgerSort } from '../cash/ledger';
+import { LedgerSection, type LedgerRowHandlers } from '../cash/LedgerSection';
+import { DESKTOP_QUERY, useMediaQuery } from '../navigation/useMediaQuery';
 
 interface CashFlowViewProps {
   transactions: CashTransaction[];
@@ -104,9 +84,12 @@ interface CashFlowViewProps {
   onRegisterRecurringOccurrences?: (newTransactions: Omit<CashTransaction, 'id'>[]) => void;
   /** Restituisce il movimento creato, oppure niente se l'app ha rifiutato la modifica. */
   onAddTransaction: (tx: Omit<CashTransaction, 'id'>) => CashTransaction | void;
-  onUpdateTransaction?: (tx: CashTransaction) => void;
-  onDeleteTransaction: (id: string) => void;
-  onDeleteMultipleTransactions?: (ids: string[]) => void;
+  /** `false` se l'app rifiuta la modifica. */
+  onUpdateTransaction?: (tx: CashTransaction) => boolean;
+  /** Ciò che serve ad Annulla, o `null` se non è stato eliminato niente (redesign 2b-2c). */
+  onDeleteTransaction: (id: string) => TransactionRemoval[] | null;
+  onDeleteMultipleTransactions?: (ids: string[]) => TransactionRemoval[] | null;
+  onRestoreTransactions?: (removals: TransactionRemoval[]) => boolean;
   onImportTransactions: (
     txs: CashTransaction[],
     mode: 'append' | 'replace',
@@ -146,6 +129,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   onUpdateTransaction,
   onDeleteTransaction,
   onDeleteMultipleTransactions,
+  onRestoreTransactions,
   onImportTransactions,
   onSaveFunds,
   onUpdateProfile,
@@ -156,51 +140,35 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   newTransactionRequest = null,
   fundsRequest = null,
 }) => {
-  const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [selectedMethod, setSelectedMethod] = useState<string>('ALL');
-  const [selectedType, setSelectedType] = useState<'ALL' | 'INCOME' | 'EXPENSE'>('ALL');
-  const [sortField, setSortField] = useState<CashSortField>('date');
-  const [sortDirection, setSortDirection] = useState<CashSortDirection>('desc');
+  // Movimenti (redesign 2b-2c): filtri, ordinamento e modifica nello stesso pannello di "Registra incasso".
+  const [filters, setFilters] = useState<LedgerFilters>(NO_FILTERS);
+  const [sort, setSort] = useState<LedgerSort>({ field: 'date', dir: 'desc' });
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [bannerMsg, setBannerMsg] = useState<CashStatusMessage | null>(null);
   const [isSyncingGoogle, setIsSyncingGoogle] = useState(false);
 
   // Multi-select state for bulk deletion
   const [selectedTxIds, setSelectedTxIds] = useState<Set<string>>(new Set());
 
-  // Edit existing transaction modal state
-  const [editingTx, setEditingTx] = useState<CashTransaction | null>(null);
-  const [editDate, setEditDate] = useState<string>('');
-  const [editType, setEditType] = useState<'income' | 'expense'>('income');
-  const [editAmount, setEditAmount] = useState<string>('');
-  const [editCategory, setEditCategory] = useState<CashCategory>('Evento');
-  const [editMethod, setEditMethod] = useState<PaymentMethod>('Bonifico');
-  const [editAccountId, setEditAccountId] = useState<PaymentAccountId | ''>('');
-  const [editMemberId, setEditMemberId] = useState<string>('');
-  const [editStaffId, setEditStaffId] = useState<string>('');
-  const [editStaffPaymentKind, setEditStaffPaymentKind] =
-    useState<StaffPaymentKind>('compenso_sportivo');
-  const [editRelatedEventId, setEditRelatedEventId] = useState<string>('');
-  const [editDescription, setEditDescription] = useState<string>('');
+  const [editTx, setEditTx] = useState<{
+    seq: number;
+    tx: CashTransaction;
+    initial: TransactionFormValues;
+    detailsOpen: boolean;
+  } | null>(null);
+  const editTxSeq = useRef(0);
+  // "Carica giustificativo su Drive" dal menu della riga: un solo campo file, per il movimento scelto.
+  const invoiceInput = useRef<HTMLInputElement>(null);
+  const invoiceTarget = useRef<CashTransaction | null>(null);
 
-  // Set of transaction IDs involved in any duplicate group
-  const duplicateTxInfoMap = useMemo(() => {
-    const map = new Map<string, { isSuggestedDuplicate: boolean; personName: string; daysSpan: number }>();
+  // Movimenti che fanno parte di un gruppo di possibili doppi.
+  const duplicateIds = useMemo(() => {
+    const ids = new Set<string>();
     for (const grp of duplicateGroups) {
-      map.set(grp.originalTransaction.id, {
-        isSuggestedDuplicate: false,
-        personName: grp.personName,
-        daysSpan: grp.daysSpan,
-      });
-      for (const dup of grp.duplicateTransactions) {
-        map.set(dup.id, {
-          isSuggestedDuplicate: true,
-          personName: grp.personName,
-          daysSpan: grp.daysSpan,
-        });
-      }
+      ids.add(grp.originalTransaction.id);
+      for (const dup of grp.duplicateTransactions) ids.add(dup.id);
     }
-    return map;
+    return ids;
   }, [duplicateGroups]);
 
   const totalExtraDuplicatesCount = useMemo(
@@ -221,8 +189,20 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   const lastChoice = useRef<LastChoice | undefined>(undefined);
   const [isZeroConfirmOpen, setIsZeroConfirmOpen] = useState(false);
   // Il messaggio di conferma agisce dopo il salvataggio: usa le funzioni più recenti.
-  const latest = useRef({ onDeleteTransaction, onOpenReceiptModalForTransaction, onSaveFunds });
-  latest.current = { onDeleteTransaction, onOpenReceiptModalForTransaction, onSaveFunds };
+  const latest = useRef({
+    onDeleteTransaction,
+    onOpenReceiptModalForTransaction,
+    onSaveFunds,
+    onUpdateTransaction,
+    onRestoreTransactions,
+  });
+  latest.current = {
+    onDeleteTransaction,
+    onOpenReceiptModalForTransaction,
+    onSaveFunds,
+    onUpdateTransaction,
+    onRestoreTransactions,
+  };
 
   const openNewTransaction = (kind: TransactionKind) => {
     newTxSeq.current += 1;
@@ -252,53 +232,10 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     }
   );
 
-  const categories = CASH_CATEGORIES;
-  const methods = PAYMENT_METHODS;
-
-  const filteredTransactions = useMemo(() => {
-    const filtered = transactions.filter((t) => {
-      if (selectedCategory !== 'ALL' && t.category !== selectedCategory) return false;
-      if (selectedMethod !== 'ALL' && t.method !== selectedMethod) return false;
-      if (selectedType === 'INCOME' && (!t.income || t.income <= 0)) return false;
-      if (selectedType === 'EXPENSE' && (!t.expense || t.expense <= 0)) return false;
-      if (search) {
-        const q = search.toLowerCase();
-        const descMatch = (t.description || '').toLowerCase().includes(q);
-        const catMatch = (t.category || '').toLowerCase().includes(q);
-        const methMatch = (t.method || '').toLowerCase().includes(q);
-        const dateMatch = (t.date || '').toLowerCase().includes(q);
-        const memberNameMatch = (t.relatedMemberName || '').toLowerCase().includes(q);
-        return descMatch || catMatch || methMatch || dateMatch || memberNameMatch;
-      }
-      return true;
-    });
-    return sortCashTransactions(filtered, sortField, sortDirection);
-  }, [transactions, selectedCategory, selectedMethod, selectedType, search, sortField, sortDirection]);
-
-  const handleToggleSortColumn = (field: CashSortField) => {
-    if (sortField === field) {
-      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortField(field);
-      // Text fields default to A->Z ('asc'), dates and amounts default to 'desc' (most recent / largest)
-      setSortDirection(
-        field === 'category' || field === 'description' || field === 'method' || field === 'type'
-          ? 'asc'
-          : 'desc'
-      );
-    }
-  };
-
-  const renderSortIcon = (field: CashSortField) => {
-    if (sortField !== field) {
-      return <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover/th:text-slate-500 shrink-0" />;
-    }
-    return sortDirection === 'asc' ? (
-      <ArrowUp className="w-3 h-3 text-emerald-700 shrink-0" />
-    ) : (
-      <ArrowDown className="w-3 h-3 text-emerald-700 shrink-0" />
-    );
-  };
+  const filteredTransactions = useMemo(
+    () => filterLedger(transactions, filters, sort.field, sort.dir),
+    [transactions, filters, sort],
+  );
 
   // Keep only valid existing IDs in selectedTxIds
   const activeSelectedIds = useMemo(() => {
@@ -342,95 +279,64 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     }
   };
 
-  const handleBulkDeleteSelected = () => {
-    if (activeSelectedIds.length === 0) return;
-    if (
-      !confirm(
-        `Confermi l'eliminazione simultanea di ${activeSelectedIds.length} ${
-          activeSelectedIds.length === 1 ? 'movimento selezionato' : 'movimenti selezionati'
-        }?\n\n(Potrai comunque annullare l'operazione con il pulsante "Annulla" in alto).`
-      )
-    ) {
-      return;
-    }
-    if (onDeleteMultipleTransactions) {
-      onDeleteMultipleTransactions(activeSelectedIds);
-    } else {
-      activeSelectedIds.forEach((id) => onDeleteTransaction(id));
-    }
-    setSelectedTxIds(new Set());
-    setBannerMsg({
-      type: 'ok',
-      text: `Eliminati ${activeSelectedIds.length} movimenti di cassa. Usa "Annulla" se vuoi ripristinarli.`,
+  const forgetSelected = (ids: string[]) =>
+    setSelectedTxIds((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => next.delete(id));
+      return next;
     });
-  };
 
-  const handleOpenEditModal = (tx: CashTransaction) => {
-    setEditingTx(tx);
-    setEditDate(tx.date);
-    const isInc = (tx.income ?? 0) > 0;
-    setEditType(isInc ? 'income' : 'expense');
-    setEditAmount(String(isInc ? tx.income : tx.expense || 0));
-    setEditCategory(tx.category);
-    setEditMethod(tx.method);
-    setEditAccountId(
-      tx.accountId ||
-        (tx.method === 'Paypal'
-          ? isInc
-            ? 'paypal'
-            : profile.paypalExpenseSourceAccount || 'banca'
-          : '')
-    );
-    setEditMemberId(tx.memberId || '');
-    setEditStaffId(tx.staffId || '');
-    setEditStaffPaymentKind(tx.staffPaymentKind || 'compenso_sportivo');
-    setEditRelatedEventId(tx.relatedEventId || '');
-    setEditDescription(tx.description);
-  };
-
-  const handleSaveEditedTransaction = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingTx || !onUpdateTransaction) return;
-    const parsed = parseAmount(editAmount);
-    if (parsed <= 0 || !editDescription.trim()) return;
-
-    const linkedMember = editMemberId
-      ? members.find((m) => m.id === editMemberId)
-      : undefined;
-    const effectiveAccountId: PaymentAccountId | undefined =
-      editMethod === 'Paypal'
-        ? editAccountId ||
-          (editType === 'expense'
-            ? profile.paypalExpenseSourceAccount || 'banca'
-            : 'paypal')
-        : editAccountId || undefined;
-
-    onUpdateTransaction({
-      ...editingTx,
-      date: editDate || editingTx.date,
-      category: editCategory,
-      method: editMethod,
-      accountId: effectiveAccountId,
-      memberId: editMemberId || undefined,
-      relatedMemberName: linkedMember
-        ? linkedMember.childName
-        : editMemberId
-        ? editingTx.relatedMemberName
+  /** Elimina senza "Sei sicuro?": il messaggio offre Annulla (redesign 2b-2c, scelta 21). */
+  const showDeleted = (removals: TransactionRemoval[]) => {
+    toast.show({
+      message: tPlural('cash.ledger.deleted', removals.length, { count: String(removals.length) }),
+      undo: latest.current.onRestoreTransactions
+        ? () => latest.current.onRestoreTransactions?.(removals)
         : undefined,
-      staffId: editCategory === 'Staff' && editStaffId ? editStaffId : undefined,
-      staffPaymentKind:
-        editCategory === 'Staff' && editStaffId ? editStaffPaymentKind : undefined,
-      relatedEventId: editRelatedEventId || undefined,
-      income: editType === 'income' ? parsed : null,
-      expense: editType === 'expense' ? parsed : null,
-      description: editDescription.trim(),
     });
+  };
 
-    setEditingTx(null);
-    setBannerMsg({
-      type: 'ok',
-      text: `Movimento "${editDescription.trim()}" aggiornato con successo!`,
-    });
+  const handleDeleteOne = (tx: CashTransaction) => {
+    const removals = onDeleteTransaction(tx.id);
+    if (!removals) return;
+    forgetSelected([tx.id]);
+    showDeleted(removals);
+  };
+
+  const handleBulkDeleteSelected = () => {
+    const ids = activeSelectedIds;
+    if (ids.length === 0) return;
+    const removals = onDeleteMultipleTransactions
+      ? onDeleteMultipleTransactions(ids)
+      : ids.flatMap((id) => onDeleteTransaction(id) ?? []);
+    if (!removals || removals.length === 0) return;
+    setSelectedTxIds(new Set());
+    showDeleted(removals);
+  };
+
+  const openEditTransaction = (tx: CashTransaction, detailsOpen = false) => {
+    editTxSeq.current += 1;
+    setEditTx({ seq: editTxSeq.current, tx, initial: transactionFormFrom(tx, profile), detailsOpen });
+  };
+
+  const handleSaveEditedTransaction = (v: TransactionFormValues) => {
+    if (!editTx || !onUpdateTransaction) return;
+    const previous = editTx.tx;
+    // Modifica rifiutata (Drive non caricato, sola lettura): il pannello resta aperto con i dati scritti.
+    if (!onUpdateTransaction(transactionUpdatedFromForm(previous, v, members, profile))) return;
+    setEditTx(null);
+    toast.show({ message: t('cash.ledger.updated'), undo: () => latest.current.onUpdateTransaction?.(previous) });
+  };
+
+  const rowHandlers: LedgerRowHandlers = {
+    onEdit: (tx) => openEditTransaction(tx),
+    onAssociateEvent: (tx) => openEditTransaction(tx, true),
+    onReceipt: (tx) => onOpenReceiptModalForTransaction(tx),
+    onUploadInvoice: (tx) => {
+      invoiceTarget.current = tx;
+      invoiceInput.current?.click();
+    },
+    onDelete: handleDeleteOne,
   };
 
   const handleSaveNewTransaction = (v: TransactionFormValues) => {
@@ -665,6 +571,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         onAddExpense={() => openNewTransaction('expense')}
         onOpenDuplicates={onOpenDuplicatesModal}
         onExportExcel={handleExportAccountingExcel}
+        onExportCsv={() => exportTransactionsToCSV(filteredTransactions)}
         onImportFile={handleUploadCashFile}
         onDownloadTemplate={() => downloadEmptyExcelTemplate('cassa', profile.name, profile.activeYear)}
         onSyncSheet={handleSyncAccountingGoogleSheet}
@@ -727,754 +634,37 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         />
       )}
 
-      {/* Control Bar: Search, Category Filter, Method Filter, Actions */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1">
-          <div className="relative min-w-[200px] flex-1 sm:flex-initial">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Filtra per data, causale o socio..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full text-xs pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 focus:border-emerald-500 focus:outline-hidden"
-            />
-          </div>
-
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700"
-          >
-            <option value="ALL">Tutte le Categorie ({categories.length})</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={selectedMethod}
-            onChange={(e) => setSelectedMethod(e.target.value)}
-            className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700"
-          >
-            <option value="ALL">Tutti i Canali</option>
-            {methods.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-
-          <div className="flex items-center border border-slate-200 rounded-lg p-0.5 bg-slate-50">
-            <button
-              onClick={() => setSelectedType('ALL')}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                selectedType === 'ALL'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tutti ({transactions.length})
-            </button>
-            <button
-              onClick={() => setSelectedType('INCOME')}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                selectedType === 'INCOME'
-                  ? 'bg-white text-emerald-800 shadow-2xs font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Entrate
-            </button>
-            <button
-              onClick={() => setSelectedType('EXPENSE')}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                selectedType === 'EXPENSE'
-                  ? 'bg-white text-rose-800 shadow-2xs font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Uscite
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <select
-              id="select-cashflow-sort"
-              aria-label="Ordina movimenti del Libro Cassa"
-              value={`${sortField}:${sortDirection}`}
-              onChange={(e) => {
-                const [f, d] = e.target.value.split(':') as [CashSortField, CashSortDirection];
-                setSortField(f);
-                setSortDirection(d);
-              }}
-              className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium"
-              title="Ordina il Libro Cassa per data, categoria, causale, canale, tipologia o importo (A→Z e Z→A)"
-            >
-              <option value="date:desc">Ordina: Data (dal più recente Z→A)</option>
-              <option value="date:asc">Ordina: Data (cronologico A→Z)</option>
-              <option value="category:asc">Ordina: Categoria / Tipologia (A → Z)</option>
-              <option value="category:desc">Ordina: Categoria / Tipologia (Z → A)</option>
-              <option value="description:asc">Ordina: Causale &amp; Dettagli (A → Z)</option>
-              <option value="description:desc">Ordina: Causale &amp; Dettagli (Z → A)</option>
-              <option value="method:asc">Ordina: Canale pagamento (A → Z)</option>
-              <option value="method:desc">Ordina: Canale pagamento (Z → A)</option>
-              <option value="type:asc">Ordina: Tipologia (prima Entrate A→Z)</option>
-              <option value="type:desc">Ordina: Tipologia (prima Uscite Z→A)</option>
-              <option value="amount:desc">Ordina: Importo (dal più alto)</option>
-              <option value="amount:asc">Ordina: Importo (dal più basso)</option>
-              <option value="income:desc">Ordina: Entrata (importo decrescente)</option>
-              <option value="income:asc">Ordina: Entrata (importo crescente)</option>
-              <option value="expense:desc">Ordina: Uscita (importo decrescente)</option>
-              <option value="expense:asc">Ordina: Uscita (importo crescente)</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {filteredTransactions.length > 0 && (
-            <button
-              id="btn-cashflow-select-all-filtered"
-              type="button"
-              onClick={handleToggleSelectAllFiltered}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
-              title="Seleziona o deseleziona tutti i movimenti mostrati per eliminarli insieme"
-            >
-              {allFilteredSelected ? (
-                <CheckSquare className="w-3.5 h-3.5 text-emerald-700" />
-              ) : (
-                <Square className="w-3.5 h-3.5 text-slate-400" />
-              )}
-              <span>
-                {allFilteredSelected
-                  ? 'Deseleziona Tutti'
-                  : `Seleziona Tutti (${filteredTransactions.length})`}
-              </span>
-            </button>
-          )}
-
-          <button
-            onClick={() => exportTransactionsToCSV(filteredTransactions)}
-            title="Esporta Movimenti Filtrati in CSV"
-            aria-label="Esporta Movimenti Filtrati in CSV"
-            className="flex items-center justify-center p-2 text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors shadow-2xs"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-          </button>
-        </div>
-      </div>
-
-      {/* Bulk Multi-Select Action Bar when 1 or more transactions are checked */}
-      {activeSelectedIds.length > 0 && (
-        <div
-          id="cashflow-bulk-selection-bar"
-          className="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs animate-in fade-in duration-150"
-        >
-          <div className="flex items-center gap-3 flex-wrap">
-            <span className="px-2.5 py-1 rounded-md bg-emerald-600 font-mono font-bold text-white">
-              {activeSelectedIds.length}{' '}
-              {activeSelectedIds.length === 1 ? 'voce selezionata' : 'voci selezionate'}
-            </span>
-            <span className="text-slate-300">
-              Puoi eliminare tutte le voci selezionate con un solo clic oppure deselezionarle.
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {!allFilteredSelected && filteredTransactions.length > activeSelectedIds.length && (
-              <button
-                type="button"
-                onClick={handleToggleSelectAllFiltered}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition-colors"
-              >
-                Seleziona tutti i {filteredTransactions.length} filtrati
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setSelectedTxIds(new Set())}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium transition-colors"
-            >
-              Deseleziona
-            </button>
-            <button
-              id="btn-cashflow-bulk-delete-selected"
-              type="button"
-              onClick={handleBulkDeleteSelected}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold transition-colors shadow-xs"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Elimina Selezionati ({activeSelectedIds.length})</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Ledger Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                <th className="py-3 pl-4 pr-2 w-10 text-center">
-                  <input
-                    id="checkbox-cashflow-select-all"
-                    type="checkbox"
-                    checked={allFilteredSelected}
-                    onChange={handleToggleSelectAllFiltered}
-                    disabled={filteredTransactions.length === 0}
-                    className="w-3.5 h-3.5 rounded-xs border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                    title="Seleziona o deseleziona tutti i movimenti mostrati"
-                  />
-                </th>
-                <th className="py-3 px-3 w-28">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSortColumn('date')}
-                    className="group/th inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-900 transition-colors cursor-pointer"
-                    title="Clicca per ordinare cronologicamente per Data (A→Z / Z→A)"
-                  >
-                    <span>Data</span>
-                    {renderSortIcon('date')}
-                  </button>
-                </th>
-                <th className="py-3 px-3 w-36">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSortColumn('category')}
-                    className="group/th inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-900 transition-colors cursor-pointer"
-                    title="Clicca per ordinare alfabeticamente per Categoria / Tipologia (A→Z / Z→A)"
-                  >
-                    <span>Categoria</span>
-                    {renderSortIcon('category')}
-                  </button>
-                </th>
-                <th className="py-3 px-4">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSortColumn('description')}
-                    className="group/th inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-900 transition-colors cursor-pointer"
-                    title="Clicca per ordinare alfabeticamente per Causale & Dettagli (A→Z / Z→A)"
-                  >
-                    <span>Causale &amp; Dettagli</span>
-                    {renderSortIcon('description')}
-                  </button>
-                </th>
-                <th className="py-3 px-3 w-28">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSortColumn('method')}
-                    className="group/th inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-900 transition-colors cursor-pointer"
-                    title="Clicca per ordinare alfabeticamente per Canale di pagamento (A→Z / Z→A)"
-                  >
-                    <span>Canale</span>
-                    {renderSortIcon('method')}
-                  </button>
-                </th>
-                <th className="py-3 px-3 text-right w-28">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSortColumn('income')}
-                    className="group/th inline-flex items-center justify-end gap-1 uppercase tracking-wider hover:text-slate-900 transition-colors cursor-pointer ml-auto"
-                    title="Clicca per ordinare per importo Entrata (crescente / decrescente)"
-                  >
-                    <span>Entrata</span>
-                    {renderSortIcon('income')}
-                  </button>
-                </th>
-                <th className="py-3 px-3 text-right w-28">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSortColumn('expense')}
-                    className="group/th inline-flex items-center justify-end gap-1 uppercase tracking-wider hover:text-slate-900 transition-colors cursor-pointer ml-auto"
-                    title="Clicca per ordinare per importo Uscita (crescente / decrescente)"
-                  >
-                    <span>Uscita</span>
-                    {renderSortIcon('expense')}
-                  </button>
-                </th>
-                <th className="py-3 px-4 text-center w-36">Azioni &amp; Modifica</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredTransactions.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center">
-                    <div className="max-w-md mx-auto space-y-1.5">
-                      <div className="text-slate-700 font-bold text-sm">
-                        {transactions.length === 0
-                          ? `Libro Cassa ${profile.activeYear} pronto (0 movimenti)`
-                          : 'Nessun movimento trovato per i filtri selezionati'}
-                      </div>
-                      <p className="text-xs text-slate-400">
-                        {transactions.length === 0
-                          ? 'Aggiungi un nuovo movimento o importa un foglio Excel/CSV compilato.'
-                          : 'Modifica i filtri sopra per visualizzare altri movimenti.'}
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredTransactions.map((tx) => {
-                  const dupInfo = duplicateTxInfoMap.get(tx.id);
-                  const isSelected = selectedTxIds.has(tx.id);
-                  return (
-                    <tr
-                      key={tx.id}
-                      className={`transition-colors group ${
-                        isSelected
-                          ? 'bg-emerald-50/70 hover:bg-emerald-50'
-                          : dupInfo?.isSuggestedDuplicate
-                          ? 'bg-amber-50/60 hover:bg-amber-50'
-                          : 'hover:bg-slate-50/80'
-                      }`}
-                    >
-                      <td className="py-2.5 pl-4 pr-2 text-center whitespace-nowrap">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => handleToggleSelectRow(tx.id)}
-                          aria-label={`Seleziona movimento ${tx.description}`}
-                          className="w-3.5 h-3.5 rounded-xs border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                        />
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-slate-600 tabular-nums whitespace-nowrap">
-                        {tx.date}
-                      </td>
-                      <td className="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
-                        {tx.category}
-                      </td>
-                      <td className="py-2.5 px-4 text-slate-900">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-medium line-clamp-1">{tx.description}</span>
-                          {tx.recurringPlanId && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[10px] font-bold uppercase">
-                              Spesa Ricorrente
-                              {tx.recurringInstallmentNumber ? ` #${tx.recurringInstallmentNumber}` : ''}
-                            </span>
-                          )}
-                          {dupInfo && onOpenDuplicatesModal && (
-                            <button
-                              type="button"
-                              onClick={onOpenDuplicatesModal}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm font-mono text-[10px] font-bold uppercase transition-colors ${
-                                dupInfo.isSuggestedDuplicate
-                                  ? 'bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300'
-                                  : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
-                              }`}
-                              title="Clicca per aprire il popup di verifica ed eliminazione movimenti duplicati"
-                            >
-                              <AlertTriangle className="w-2.5 h-2.5" />
-                              <span>
-                                {dupInfo.isSuggestedDuplicate
-                                  ? 'Possibile Duplicato (Verifica)'
-                                  : 'Coppia Simile entro 10 gg'}
-                              </span>
-                            </button>
-                          )}
-                        </div>
-                        {events.length > 0 && onUpdateTransaction && (
-                          <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                            <select
-                              aria-label={`Associa movimento ${tx.description} a un evento`}
-                              value={tx.relatedEventId || ''}
-                              onChange={(e) => {
-                                const nextEvId = e.target.value || undefined;
-                                onUpdateTransaction({
-                                  ...tx,
-                                  relatedEventId: nextEvId,
-                                });
-                              }}
-                              className={`text-[10px] px-2 py-0.5 rounded border font-semibold transition cursor-pointer ${
-                                tx.relatedEventId
-                                  ? 'bg-indigo-50 text-indigo-900 border-indigo-200'
-                                  : 'bg-slate-50 text-slate-500 border-slate-200 hover:border-slate-300'
-                              }`}
-                              title="Associa questo movimento o costo a un evento per farlo entrare nel report economico del singolo evento"
-                            >
-                              <option value="">+ Associa a un Evento...</option>
-                              {events.map((ev) => (
-                                <option key={ev.id} value={ev.id}>
-                                  Evento: {ev.name} ({ev.date})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
-                        {tx.invoiceArchivedUrl && (
-                          <a
-                            href={tx.invoiceArchivedUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 hover:underline mt-0.5"
-                          >
-                            <HardDrive className="w-2.5 h-2.5" />
-                            <span>Giustificativo su Drive (02_Contabilita)</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
-                        <span className="inline-block text-[11px] text-slate-500">{tx.method}</span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700 tabular-nums whitespace-nowrap">
-                        {tx.income ? `+${formatEuro(tx.income)}` : ''}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-700 tabular-nums whitespace-nowrap">
-                        {tx.expense ? `-${formatEuro(tx.expense)}` : ''}
-                      </td>
-                      <td className="py-2.5 px-4 text-center whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-1">
-                          {onUpdateTransaction && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditModal(tx)}
-                              title="Modifica questo movimento (data, importo, categoria, causale)"
-                              className="p-1 text-slate-500 hover:text-indigo-700 rounded-md hover:bg-indigo-50 transition-colors"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {tx.income && tx.income > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenReceiptModalForTransaction(tx)}
-                              title="Genera ricevuta di pagamento"
-                              className="p-1 text-slate-400 hover:text-emerald-700 rounded-md hover:bg-slate-100"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <label
-                            title="Carica fattura/ricevuta in Gestionale ASD / 02_Contabilita_e_Cassa su Drive"
-                            className="p-1 text-slate-400 hover:text-blue-600 rounded-md hover:bg-slate-100 cursor-pointer"
-                          >
-                            <Paperclip className="w-3.5 h-3.5" />
-                            <input
-                              type="file"
-                              onChange={(e) => handleUploadInvoiceToDrive(e, tx)}
-                              className="hidden"
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (
-                                confirm(
-                                  `Confermi l'eliminazione del movimento: "${tx.description}"?`
-                                )
-                              ) {
-                                onDeleteTransaction(tx.id);
-                              }
-                            }}
-                            title="Elimina movimento"
-                            className="p-1 text-slate-400 hover:text-rose-600 rounded-md hover:bg-slate-100"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="py-3 px-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <span>
-            Mostrati {filteredTransactions.length} di {transactions.length} movimenti
-            {activeSelectedIds.length > 0 ? ` · ${activeSelectedIds.length} selezionati` : ''}
-          </span>
-          <div className="flex items-center gap-4 font-mono font-medium">
-            <span className="text-emerald-800">
-              Entrate filtrate: +
-              {formatEuro(filteredTransactions.reduce((acc, t) => acc + (t.income || 0), 0))}
-            </span>
-            <span className="text-rose-800">
-              Uscite filtrate: -
-              {formatEuro(filteredTransactions.reduce((acc, t) => acc + (t.expense || 0), 0))}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Edit Existing Transaction Modal */}
-      {editingTx && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-6">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
-                <Edit3 className="w-4 h-4 text-indigo-600" />
-                <span>Modifica Movimento Cassa</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingTx(null)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditedTransaction} className="space-y-4 text-xs">
-              <div className="flex rounded-lg border border-slate-200 p-1 bg-slate-50">
-                <button
-                  type="button"
-                  onClick={() => setEditType('income')}
-                  className={`flex-1 py-2 rounded-md font-semibold text-center transition-all ${
-                    editType === 'income'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Entrata (+)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditType('expense')}
-                  className={`flex-1 py-2 rounded-md font-semibold text-center transition-all ${
-                    editType === 'expense'
-                      ? 'bg-rose-700 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Uscita / Spesa (-)
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Data Movimento *
-                  </label>
-                  <input
-                    id="input-cashflow-edit-date"
-                    type="date"
-                    required
-                    value={editDate}
-                    onChange={(e) => setEditDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Importo (€) *</label>
-                  <input
-                    id="input-cashflow-edit-amount"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={editAmount}
-                    onChange={(e) => setEditAmount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Categoria *</label>
-                  <select
-                    value={editCategory}
-                    onChange={(e) => setEditCategory(e.target.value as CashCategory)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    {categories.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Canale Pagamento *
-                  </label>
-                  <select
-                    value={editMethod}
-                    onChange={(e) => {
-                      const nextM = e.target.value as PaymentMethod;
-                      setEditMethod(nextM);
-                      if (nextM === 'Paypal') {
-                        setEditAccountId(
-                          editType === 'expense'
-                            ? profile.paypalExpenseSourceAccount || 'banca'
-                            : 'paypal'
-                        );
-                      } else {
-                        setEditAccountId('');
-                      }
-                    }}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    {methods.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {(editMethod === 'Paypal' ||
-                (profile.customPaymentAccounts && profile.customPaymentAccounts.length > 0)) && (
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
-                  <label className="block text-slate-800 font-semibold">
-                    {editMethod === 'Paypal'
-                      ? editType === 'expense'
-                        ? 'Strumento di pagamento usato dentro PayPal (da quale conto esce?)'
-                        : 'Conto di destinazione entrata PayPal'
-                      : 'Conto su cui registrare il movimento'}
-                  </label>
-                  <select
-                    value={
-                      editAccountId ||
-                      (editMethod === 'Paypal'
-                        ? editType === 'expense'
-                          ? profile.paypalExpenseSourceAccount || 'banca'
-                          : 'paypal'
-                        : editMethod === 'Contanti'
-                        ? 'cassa'
-                        : 'banca')
-                    }
-                    onChange={(e) => setEditAccountId(e.target.value as PaymentAccountId)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="banca">
-                      Conto Corrente Bancario (carta/IBAN collegato - predefinito per uscite)
-                    </option>
-                    <option value="paypal">Saldo Conto PayPal</option>
-                    <option value="cassa">Cassa Contanti</option>
-                    {(profile.customPaymentAccounts || []).map((ca) => (
-                      <option key={ca.id} value={ca.id}>
-                        {ca.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Socio collegato (opzionale)
-                  </label>
-                  <select
-                    value={editMemberId}
-                    onChange={(e) => setEditMemberId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="">-- Nessun socio collegato --</option>
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.childName}{' '}
-                        {m.membershipCardNumber ? `(Tess. ${m.membershipCardNumber})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {editCategory === 'Staff' && staff.length > 0 && (
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Collaboratore sportivo collegato
-                    </label>
-                    <select
-                      value={editStaffId}
-                      onChange={(e) => setEditStaffId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                    >
-                      <option value="">-- Nessun collaboratore --</option>
-                      {staff.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.role})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {editCategory === 'Staff' && editStaffId && (
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Natura erogazione collaboratore (D.Lgs. 36/2021)
-                  </label>
-                  <select
-                    value={editStaffPaymentKind}
-                    onChange={(e) =>
-                      setEditStaffPaymentKind(e.target.value as StaffPaymentKind)
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="compenso_sportivo">
-                      Compenso sportivo / collaboratore (concorre alle soglie 5.000 € / 15.000 €)
-                    </option>
-                    <option value="rimborso_spese">
-                      Rimborso spese documentato / piè di lista (escluso dalle soglie)
-                    </option>
-                  </select>
-                </div>
-              )}
-
-              {events.length > 0 && (
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Evento associato (opzionale — entra nel report costi/incassi del singolo evento)
-                  </label>
-                  <select
-                    id="select-cashflow-edit-event"
-                    value={editRelatedEventId}
-                    onChange={(e) => setEditRelatedEventId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="">-- Nessun evento associato --</option>
-                    {events.map((ev) => (
-                      <option key={ev.id} value={ev.id}>
-                        {ev.name} ({ev.date})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-slate-700 font-medium mb-1">
-                  Descrizione / Causale *
-                </label>
-                <input
-                  id="input-cashflow-edit-description"
-                  type="text"
-                  required
-                  value={editDescription}
-                  onChange={(e) => setEditDescription(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingTx(null)}
-                  className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium"
-                >
-                  Annulla
-                </button>
-                <button
-                  id="btn-cashflow-save-edit"
-                  type="submit"
-                  className="px-4 py-2 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg font-semibold shadow-xs"
-                >
-                  Salva Modifiche
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <LedgerSection
+        year={profile.activeYear}
+        total={transactions.length}
+        rows={filteredTransactions}
+        events={events}
+        isDesktop={isDesktop}
+        filters={filters}
+        sort={sort}
+        onFiltersChange={setFilters}
+        onSortChange={setSort}
+        selected={new Set(activeSelectedIds)}
+        onToggleRow={handleToggleSelectRow}
+        onToggleAllShown={handleToggleSelectAllFiltered}
+        onClearSelection={() => setSelectedTxIds(new Set())}
+        onDeleteSelected={handleBulkDeleteSelected}
+        duplicateIds={duplicateIds}
+        onOpenDuplicates={onOpenDuplicatesModal}
+        handlers={rowHandlers}
+        onAddIncome={() => openNewTransaction('income')}
+      />
+      <input
+        ref={invoiceInput}
+        type="file"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="hidden"
+        onChange={(e) => {
+          const tx = invoiceTarget.current;
+          if (tx) void handleUploadInvoiceToDrive(e, tx);
+        }}
+      />
 
       <FundPanel
         key={fundPanel?.seq ?? 0}
@@ -1500,6 +690,23 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         onSubmit={handleSaveNewTransaction}
         onClose={() => setNewTx(null)}
       />
+
+      {onUpdateTransaction && (
+        <TransactionPanel
+          key={`edit-${editTx?.seq ?? 0}`}
+          mode="edit"
+          open={editTx !== null}
+          initial={editTx?.initial ?? newTransactionForm('income', todayIso())}
+          initialDetailsOpen={editTx?.detailsOpen}
+          today={todayIso()}
+          profile={profile}
+          members={members}
+          staff={staff}
+          events={events}
+          onSubmit={handleSaveEditedTransaction}
+          onClose={() => setEditTx(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={isZeroConfirmOpen}

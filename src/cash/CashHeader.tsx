@@ -8,6 +8,7 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  FileText,
   HardDrive,
   Minus,
   Plus,
@@ -34,6 +35,8 @@ export interface CashHeaderProps {
   onAddExpense(): void;
   onOpenDuplicates?(): void;
   onExportExcel(): void;
+  /** Esporta in CSV i movimenti mostrati (con i filtri di oggi) — redesign 2b-2c. */
+  onExportCsv(): void;
   onImportFile(e: ChangeEvent<HTMLInputElement>, mode: ImportMode): void;
   onDownloadTemplate(): void;
   onSyncSheet(): void;
@@ -60,6 +63,7 @@ export function cashMenuItems(p: CashHeaderProps, pickFile: (mode: ImportMode) =
   }
   items.push(
     { id: 'export', label: t('cash.more.exportExcel'), icon: FileSpreadsheet, onSelect: p.onExportExcel },
+    { id: 'export-csv', label: t('cash.more.exportCsv'), icon: FileText, onSelect: p.onExportCsv },
     { id: 'import', label: t('cash.more.importAppend'), icon: Upload, onSelect: () => pickFile('append') },
     { id: 'import-replace', label: t('cash.more.importReplace'), icon: Upload, onSelect: () => pickFile('replace') },
     { id: 'template', label: t('cash.more.template'), icon: Download, onSelect: p.onDownloadTemplate },

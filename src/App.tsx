@@ -85,7 +85,10 @@ import {
   deleteBookingFromState,
   captureBookingRemoval,
   captureTransactionRemoval,
+  captureTransactionRemovals,
   restoreTransactionRemoval,
+  restoreTransactionRemovals,
+  type TransactionRemoval,
   restoreBookingRemoval,
   deleteGadgetOrderFromState,
   deleteTransactionsFromState,
@@ -1731,29 +1734,41 @@ export default function App() {
     return tx;
   };
 
-  const handleUpdateTransaction = (updatedTx: CashTransaction) => {
+  /** Redesign 2b-2c: `false` se l'app rifiuta la modifica (il pannello resta aperto). */
+  const handleUpdateTransaction = (updatedTx: CashTransaction): boolean =>
     applyAction('Modifica movimento cassa', (prev) => ({
       ...prev,
       transactions: prev.transactions.map((t) => (t.id === updatedTx.id ? updatedTx : t)),
     }));
-  };
 
-  const handleDeleteTransaction = (id: string) => {
+  /** Redesign 2b-2c: restituisce ciò che serve ad Annulla, o `null` se non è stato eliminato niente. */
+  const handleDeleteTransaction = (id: string): TransactionRemoval[] | null => {
+    const removals = captureTransactionRemovals(appStateRef.current, [id]);
     setTargetDuplicateTxIds((prev) => prev.filter((item) => item !== id));
-    applyAction('Eliminazione movimento cassa', (prev) =>
+    const applied = applyAction('Eliminazione movimento cassa', (prev) =>
       deleteTransactionsFromState(prev, [id])
     );
+    return applied && removals.length > 0 ? removals : null;
   };
 
-  const handleDeleteMultipleTransactions = (ids: string[]) => {
-    if (ids.length === 0) return;
+  const handleDeleteMultipleTransactions = (ids: string[]): TransactionRemoval[] | null => {
+    if (ids.length === 0) return null;
+    const removals = captureTransactionRemovals(appStateRef.current, ids);
     triggerPreActionDriveBackup('pre-bulk-delete');
     const idSet = new Set(ids);
     setTargetDuplicateTxIds((prev) => prev.filter((item) => !idSet.has(item)));
-    applyAction(`Eliminazione ${ids.length} movimenti`, (prev) =>
+    const applied = applyAction(`Eliminazione ${ids.length} movimenti`, (prev) =>
       deleteTransactionsFromState(prev, ids)
     );
+    return applied && removals.length > 0 ? removals : null;
   };
+
+  /** Annulla dell'eliminazione: rimette i movimenti e i collegamenti delle ricevute. */
+  const handleRestoreTransactions = (removals: TransactionRemoval[]): boolean =>
+    applyAction(
+      removals.length === 1 ? 'Ripristino movimento cassa' : `Ripristino ${removals.length} movimenti`,
+      (prev) => restoreTransactionRemovals(prev, removals)
+    );
 
   const handleImportTransactions = (
     txs: CashTransaction[],
@@ -2746,6 +2761,7 @@ export default function App() {
               onUpdateTransaction={handleUpdateTransaction}
               onDeleteTransaction={handleDeleteTransaction}
               onDeleteMultipleTransactions={handleDeleteMultipleTransactions}
+              onRestoreTransactions={handleRestoreTransactions}
               onImportTransactions={handleImportTransactions}
               onSaveFunds={handleSaveFunds}
               onUpdateProfile={handleUpdateProfile}

@@ -10,7 +10,7 @@ import type {
 } from '../types';
 import { formatCurrency, t, type MessageKey } from '../i18n';
 import { readAmount, type FormErrors } from '../events/reportForms';
-import { isValidCalendarYMD } from '../utils/dates';
+import { isValidCalendarYMD, parseToIsoDate } from '../utils/dates';
 
 // Redesign tappa 2b-2a — modulo "Registra incasso / spesa" (CAS-18). Stesse regole del modulo di oggi.
 
@@ -154,6 +154,46 @@ export function transactionFromForm(
     income: v.type === 'income' ? amount : null,
     expense: v.type === 'expense' ? amount : null,
     description: v.description.trim(),
+  };
+}
+
+// Redesign tappa 2b-2c — modifica nello stesso pannello (scelta 20).
+
+/** Il modulo di modifica di un movimento salvato (stesse regole della finestra di modifica di oggi). */
+export function transactionFormFrom(tx: CashTransaction, profile: AssociationProfile): TransactionFormValues {
+  const type: TransactionKind = (tx.income ?? 0) > 0 ? 'income' : 'expense';
+  const amount = type === 'income' ? tx.income : tx.expense;
+  return {
+    type,
+    date: parseToIsoDate(tx.date) || tx.date,
+    amount: String(amount || 0).replace('.', ','),
+    category: tx.category,
+    method: tx.method,
+    accountId: tx.accountId || (tx.method === 'Paypal' ? paypalAccount(type, profile) : ''),
+    memberId: tx.memberId || '',
+    staffId: tx.staffId || '',
+    staffPaymentKind: tx.staffPaymentKind || 'compenso_sportivo',
+    relatedEventId: tx.relatedEventId || '',
+    description: tx.description,
+  };
+}
+
+/**
+ * Il movimento modificato: cambiano solo i campi del modulo, gli altri (giustificativo, rata ricorrente,
+ * ricevuta…) restano. Il nome della persona resta finché non si cambia il socio.
+ */
+export function transactionUpdatedFromForm(
+  tx: CashTransaction,
+  v: TransactionFormValues,
+  members: Member[],
+  profile: AssociationProfile,
+): CashTransaction {
+  const fields = transactionFromForm(v, members, profile);
+  const memberUnchanged = v.memberId === (tx.memberId || '');
+  return {
+    ...tx,
+    ...fields,
+    relatedMemberName: fields.relatedMemberName ?? (memberUnchanged ? tx.relatedMemberName : undefined),
   };
 }
 

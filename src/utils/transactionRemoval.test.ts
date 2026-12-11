@@ -1,7 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppState, CashTransaction, IssuedReceipt } from '../types';
-import { captureTransactionRemoval, deleteTransactionsFromState, resetToEmpty2027, restoreTransactionRemoval } from './storage';
+import {
+  captureTransactionRemoval,
+  captureTransactionRemovals,
+  deleteTransactionsFromState,
+  resetToEmpty2027,
+  restoreTransactionRemoval,
+  restoreTransactionRemovals,
+} from './storage';
 
 // Redesign tappa 2b-1d — Annulla dopo aver eliminato un costo o un compenso dell'evento.
 
@@ -66,5 +73,42 @@ describe('eliminazione e ripristino di un movimento', () => {
     const restored = restoreTransactionRemoval(relinked, removal);
     assert.equal(restored.receipts.find((r) => r.id === 'rc-1')?.transactionId, 'tx-a');
     assert.ok(restored.transactions.some((t) => t.id === 'tx-1'));
+  });
+});
+
+// Redesign tappa 2b-2c — Annulla dopo aver eliminato uno o più movimenti dalla Cassa (scelta 21).
+
+describe('eliminazione e ripristino di più movimenti', () => {
+  it('eliminazione + ripristino = stato iniziale (ordine e ricevute collegate)', () => {
+    const start = populated();
+    const removals = captureTransactionRemovals(start, ['tx-b', 'tx-1']);
+    assert.deepEqual(removals.map((r) => r.transaction.id), ['tx-1', 'tx-b']);
+    const removed = deleteTransactionsFromState(start, ['tx-b', 'tx-1']);
+    assert.deepEqual(removed.transactions.map((t) => t.id), ['tx-a']);
+    assert.deepEqual(snapshot(restoreTransactionRemovals(removed, removals)), snapshot(start));
+  });
+
+  it('i movimenti che non esistono si ignorano', () => {
+    assert.deepEqual(captureTransactionRemovals(populated(), ['tx-nessuno']), []);
+    assert.deepEqual(captureTransactionRemovals(populated(), ['tx-a', 'tx-nessuno']).map((r) => r.transaction.id), ['tx-a']);
+  });
+
+  it('un movimento arrivato nel frattempo resta, e tornano i movimenti e le ricevute', () => {
+    const start = populated();
+    const removals = captureTransactionRemovals(start, ['tx-1', 'tx-b']);
+    const removed = deleteTransactionsFromState(start, ['tx-1', 'tx-b']);
+    const withNew = { ...removed, transactions: [tx('tx-new'), ...removed.transactions] };
+    const restored = restoreTransactionRemovals(withNew, removals);
+    assert.deepEqual(restored.transactions.map((t) => t.id).sort(), ['tx-1', 'tx-a', 'tx-b', 'tx-new']);
+    assert.equal(restored.receipts.find((r) => r.id === 'rc-1')?.transactionId, 'tx-1');
+    assert.equal(restored.receipts.find((r) => r.id === 'rc-2')?.transactionId, 'tx-b');
+    assert.equal(restored.receipts.find((r) => r.id === 'rc-3')?.transactionId, undefined);
+  });
+
+  it('due ripristini non duplicano i movimenti', () => {
+    const start = populated();
+    const removals = captureTransactionRemovals(start, ['tx-1', 'tx-b']);
+    const once = restoreTransactionRemovals(deleteTransactionsFromState(start, ['tx-1', 'tx-b']), removals);
+    assert.deepEqual(snapshot(restoreTransactionRemovals(once, removals)), snapshot(once));
   });
 });

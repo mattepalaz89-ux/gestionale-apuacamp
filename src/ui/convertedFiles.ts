@@ -65,6 +65,12 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/cash/CashHeader.tsx',
   // Redesign 2b-2b — Cassa: avvisi, saldi, fondo iniziale e conti.
   'src/cash/fundForm.ts',
+  'src/cash/ledger.ts',
+  'src/cash/ledgerRow.tsx',
+  'src/cash/LedgerFilterBar.tsx',
+  'src/cash/LedgerList.tsx',
+  'src/cash/LedgerSection.tsx',
+  'src/cash/LedgerTable.tsx',
   'src/cash/CashNotices.tsx',
   'src/cash/CashSummary.tsx',
   'src/cash/FundPanel.tsx',

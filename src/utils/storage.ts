@@ -571,6 +571,21 @@ export function restoreTransactionRemoval(state: AppState, removal: TransactionR
   };
 }
 
+/** Redesign 2b-2c: l'istantanea di più movimenti prima di eliminarli, nell'ordine in cui stanno. */
+export function captureTransactionRemovals(state: AppState, ids: string[]): TransactionRemoval[] {
+  const wanted = new Set(ids);
+  return state.transactions.flatMap((tx) => {
+    if (!wanted.has(tx.id)) return [];
+    const removal = captureTransactionRemoval(state, tx.id);
+    return removal ? [removal] : [];
+  });
+}
+
+/** Rimette i movimenti eliminati insieme, ciascuno al suo posto, con le stesse regole di `restoreTransactionRemoval`. */
+export function restoreTransactionRemovals(state: AppState, removals: TransactionRemoval[]): AppState {
+  return [...removals].sort((a, b) => a.index - b.index).reduce(restoreTransactionRemoval, state);
+}
+
 /**
  * Pure referential-integrity helper: deletes a gadget order while preserving accounting transactions
  * and receipts (unlinking `gadgetOrderId` to `undefined`).

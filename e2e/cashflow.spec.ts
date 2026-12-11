@@ -1,7 +1,9 @@
 // Redesign tappa 2b-2a — Cassa: incasso rapido (spec §7.4 flusso 4) e testata con il menu "Altro" (finto Google Drive).
 // Redesign tappa 2b-2b — avvisi, saldi e "Fondo iniziale e conti".
+// Redesign tappa 2b-2c — movimenti: filtri, tabella e lista, selezione, modifica, elimina con Annulla.
 // SE UN TEST FALLISCE: un incasso o il fondo iniziale potrebbero non essere salvati, essere salvati sbagliati o in
 // silenzio, oppure un comando della Cassa non si trova più. Correggi la modifica, non il test.
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { login, openApp, receiptDownloadButton, setDriveDb, waitDriveLoaded } from './helpers';
@@ -517,5 +519,295 @@ test.describe('Saldi e fondo iniziale (telefono)', () => {
         return body.scrollWidth <= body.clientWidth;
       }),
     ).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Redesign tappa 2b-2c — movimenti (CAS-16, 17, 19…26): filtri, tabella/lista, selezione, modifica, elimina.
+
+interface DriveReceipt {
+  id: string;
+  transactionId?: string;
+}
+interface DriveLedgerTx extends DriveTx {
+  relatedMemberName?: string;
+  invoiceArchivedUrl?: string;
+}
+
+const driveLedger = (p: Page): Promise<{ transactions: DriveLedgerTx[]; receipts: DriveReceipt[] }> =>
+  p.evaluate(() => {
+    const db = JSON.parse((window as any).__drive.content);
+    return { transactions: db.transactions || [], receipts: db.receipts || [] };
+  });
+const ledger = (p: Page) => p.getByRole('region', { name: 'Movimenti' });
+const ledgerRows = (p: Page) => ledger(p).locator('tbody tr');
+const editPanel = (p: Page) => p.getByRole('dialog', { name: 'Modifica movimento' });
+const rowMenu = (p: Page, description: string) =>
+  ledger(p).getByRole('button', { name: `Altre azioni per ${description}` });
+
+const LEDGER_TXS = [
+  { id: 'tx-a', date: '2027-05-15', category: 'Evento', income: 120, expense: null, method: 'Bonifico',
+    description: 'Quota rifugio Anna', relatedMemberName: 'Anna Rossi' },
+  { id: 'tx-b', date: '2027-04-02', category: 'Staff', income: null, expense: 80, method: 'Contanti',
+    description: 'Compenso guida' },
+  { id: 'tx-c', date: '2027-06-20', category: 'Tessere', income: 15, expense: null, method: 'Paypal',
+    accountId: 'paypal', description: 'Tessera Bruno' },
+  { id: 'tx-d', date: '2027-01-10', category: 'Marketing', income: null, expense: 40.5, method: 'POS',
+    description: 'Volantini' },
+];
+const LEDGER_RECEIPT = {
+  id: 'rc-1', year: 2027, progressive: 1, number: '1/2027', issueDate: '2027-05-15', status: 'emessa',
+  payerName: 'Anna Rossi', description: 'Quota rifugio', amount: 120, paymentMethod: 'Bonifico', transactionId: 'tx-a',
+};
+
+/** Cassa 2027 con quattro movimenti, una ricevuta collegata a "Quota rifugio Anna" e un evento. */
+async function startOnLedger(page: Page) {
+  await openApp(page);
+  await setDriveDb(
+    page,
+    new Function(
+      'db',
+      `db.profile = { ...db.profile, activeYear: 2027 };
+       db.transactions = ${JSON.stringify(LEDGER_TXS)};
+       db.receipts = [${JSON.stringify(LEDGER_RECEIPT)}];
+       db.events = [${JSON.stringify({
+         id: 'ev-1', name: 'Uscita al rifugio', category: 'rifugio', date: '2027-05-15', location: 'Rifugio',
+         memberPrice: 100, nonMemberPrice: 120, status: 'aperto',
+       })}];`,
+    ) as (db: any) => void,
+  );
+  await login(page);
+  await waitDriveLoaded(page);
+  await page.getByRole('button', { name: 'Cassa', exact: true }).first().click();
+  await expect(ledger(page)).toBeVisible();
+}
+
+/** Nessuna finestra del browser ("Sei sicuro?") deve comparire. */
+function failOnBrowserDialogs(page: Page) {
+  page.on('dialog', (d) => {
+    throw new Error(`Finestra del browser inattesa: ${d.message()}`);
+  });
+}
+
+test.describe('Movimenti (computer)', () => {
+  test('ricerca, filtri, "Togli i filtri", ordinamento e CSV dei mostrati', async ({ page }) => {
+    await startOnLedger(page);
+    await expect(ledgerRows(page)).toHaveCount(4);
+    await expect(ledger(page)).toContainText('4 di 4');
+    // Dal più recente, con date leggibili.
+    await expect(ledgerRows(page).first()).toContainText('20/06/2027');
+
+    await ledger(page).getByRole('searchbox', { name: 'Cerca nei movimenti' }).fill('anna');
+    await expect(ledgerRows(page)).toHaveCount(1);
+    await expect(ledger(page)).toContainText('1 di 4');
+    const download = page.waitForEvent('download');
+    await header(page).getByRole('button', { name: 'Altro' }).click();
+    await page.getByRole('menuitem', { name: 'Esporta i movimenti mostrati (CSV)' }).click();
+    const csv = readFileSync((await (await download).path())!, 'utf8');
+    expect(csv).toContain('Quota rifugio Anna');
+    expect(csv).not.toContain('Volantini');
+
+    await ledger(page).getByRole('button', { name: 'Togli i filtri' }).first().click();
+    await expect(ledgerRows(page)).toHaveCount(4);
+
+    await ledger(page).getByRole('button', { name: 'Uscite', exact: true }).click();
+    await expect(ledgerRows(page)).toHaveCount(2);
+    await ledger(page).getByLabel('Categoria').selectOption('Staff');
+    await expect(ledgerRows(page)).toHaveCount(1);
+    await expect(ledgerRows(page).first()).toContainText('Compenso guida');
+    await ledger(page).getByRole('button', { name: 'Togli i filtri' }).first().click();
+
+    await ledger(page).getByRole('button', { name: 'Causale', exact: true }).click();
+    await expect(ledger(page).locator('th[aria-sort="ascending"]')).toContainText('Causale');
+    await expect(ledgerRows(page).first()).toContainText('Compenso guida');
+    await page.locator('#select-cashflow-sort').selectOption('amount:desc');
+    await expect(ledgerRows(page).first()).toContainText('Quota rifugio Anna');
+  });
+
+  test('"Modifica" con gli id di oggi: si salva, il nome della persona resta, Annulla rimette com\'era', async ({ page }) => {
+    await startOnLedger(page);
+    await ledger(page).getByRole('button', { name: 'Modifica Quota rifugio Anna' }).click();
+    await expect(editPanel(page)).toBeVisible();
+    await expect(page.locator('#input-cashflow-edit-amount')).toHaveValue('120');
+    await page.locator('#input-cashflow-edit-amount').fill('125,5');
+    await page.locator('#input-cashflow-edit-description').fill('Quota rifugio Anna R.');
+    await page.locator('#btn-cashflow-save-edit').click();
+    await expect(editPanel(page)).toBeHidden();
+    const toast = toastWith(page, 'Movimento aggiornato');
+    await expect(toast).toBeVisible();
+    await expect
+      .poll(async () => (await driveLedger(page)).transactions.find((t) => t.id === 'tx-a'))
+      .toMatchObject({ income: 125.5, description: 'Quota rifugio Anna R.', relatedMemberName: 'Anna Rossi' });
+
+    await toast.getByRole('button', { name: 'Annulla' }).click();
+    await expect
+      .poll(async () => (await driveLedger(page)).transactions.find((t) => t.id === 'tx-a'))
+      .toMatchObject({ income: 120, description: 'Quota rifugio Anna', relatedMemberName: 'Anna Rossi' });
+  });
+
+  test('importo vuoto in modifica: errore sotto il campo, niente salvato', async ({ page }) => {
+    await startOnLedger(page);
+    await ledger(page).getByRole('button', { name: 'Modifica Volantini' }).click();
+    await page.locator('#input-cashflow-edit-amount').fill('');
+    await page.locator('#btn-cashflow-save-edit').click();
+    await expect(editPanel(page).getByText('Scrivi un importo maggiore di zero, es. 20,50')).toBeVisible();
+    await expect(page.locator('#input-cashflow-edit-amount')).toBeFocused();
+    expect((await driveLedger(page)).transactions.find((t) => t.id === 'tx-d')?.expense).toBe(40.5);
+  });
+
+  test('"Elimina" senza "Sei sicuro?"; Annulla rimette il movimento e il collegamento della ricevuta', async ({ page }) => {
+    failOnBrowserDialogs(page);
+    await startOnLedger(page);
+    await rowMenu(page, 'Quota rifugio Anna').click();
+    await page.getByRole('menuitem', { name: 'Elimina', exact: true }).click();
+    const toast = toastWith(page, 'Movimento eliminato');
+    await expect(toast).toBeVisible();
+    await expect(ledgerRows(page)).toHaveCount(3);
+    await expect.poll(async () => (await driveLedger(page)).transactions.map((t) => t.id)).toEqual(['tx-b', 'tx-c', 'tx-d']);
+    expect((await driveLedger(page)).receipts[0].transactionId).toBeUndefined();
+
+    await toast.getByRole('button', { name: 'Annulla' }).click();
+    await expect
+      .poll(async () => (await driveLedger(page)).transactions.map((t) => t.id))
+      .toEqual(['tx-a', 'tx-b', 'tx-c', 'tx-d']);
+    expect((await driveLedger(page)).receipts[0].transactionId).toBe('tx-a');
+  });
+
+  test('selezione multipla: barra, "Elimina selezionati (2)" senza conferma, Annulla li rimette in ordine', async ({ page }) => {
+    failOnBrowserDialogs(page);
+    await startOnLedger(page);
+    await ledger(page).getByRole('checkbox', { name: 'Seleziona Compenso guida' }).check();
+    await ledger(page).getByRole('checkbox', { name: 'Seleziona Volantini' }).check();
+    const bar = page.locator('#cashflow-bulk-selection-bar');
+    await expect(bar).toContainText('2 selezionati');
+    await expect(page.locator('#btn-cashflow-select-all-filtered')).toHaveText('Seleziona tutti i 4 mostrati');
+    await page.locator('#btn-cashflow-select-all-filtered').click();
+    await expect(bar).toContainText('4 selezionati');
+    await expect(page.locator('#checkbox-cashflow-select-all')).toBeChecked();
+    await bar.getByRole('button', { name: 'Deseleziona' }).click();
+    await expect(bar).toHaveCount(0);
+
+    await ledger(page).getByRole('checkbox', { name: 'Seleziona Compenso guida' }).check();
+    await ledger(page).getByRole('checkbox', { name: 'Seleziona Volantini' }).check();
+    await page.locator('#btn-cashflow-bulk-delete-selected').click();
+    const toast = toastWith(page, '2 movimenti eliminati');
+    await expect(toast).toBeVisible();
+    await expect.poll(async () => (await driveLedger(page)).transactions.map((t) => t.id)).toEqual(['tx-a', 'tx-c']);
+    await toast.getByRole('button', { name: 'Annulla' }).click();
+    await expect
+      .poll(async () => (await driveLedger(page)).transactions.map((t) => t.id))
+      .toEqual(['tx-a', 'tx-b', 'tx-c', 'tx-d']);
+  });
+
+  test('"Associa a un evento" apre la modifica sul campo Evento; il movimento entra nell\'evento', async ({ page }) => {
+    await startOnLedger(page);
+    await rowMenu(page, 'Compenso guida').click();
+    await page.getByRole('menuitem', { name: 'Associa a un evento' }).click();
+    await expect(editPanel(page)).toBeVisible();
+    await page.locator('#select-cashflow-edit-event').selectOption('ev-1');
+    await page.locator('#btn-cashflow-save-edit').click();
+    await expect
+      .poll(async () => (await driveLedger(page)).transactions.find((t) => t.id === 'tx-b')?.relatedEventId)
+      .toBe('ev-1');
+    await expect(ledger(page).getByRole('row', { name: /Compenso guida/ })).toContainText('Evento: Uscita al rifugio');
+  });
+
+  test('"Emetti ricevuta" solo per le entrate', async ({ page }) => {
+    await startOnLedger(page);
+    await rowMenu(page, 'Volantini').click();
+    await expect(page.getByRole('menuitem', { name: 'Emetti ricevuta' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await rowMenu(page, 'Tessera Bruno').click();
+    await expect(page.getByRole('menuitem', { name: 'Emetti ricevuta' })).toBeVisible();
+  });
+
+  test('"Carica giustificativo su Drive": conferma del browser, file su Drive, link nella riga', async ({ page }) => {
+    await startOnLedger(page);
+    page.once('dialog', (d) => d.accept());
+    const chooser = page.waitForEvent('filechooser');
+    await rowMenu(page, 'Volantini').click();
+    await page.getByRole('menuitem', { name: 'Carica giustificativo su Drive' }).click();
+    await (await chooser).setFiles({ name: 'fattura.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    await expect
+      .poll(async () => (await driveLedger(page)).transactions.find((t) => t.id === 'tx-d')?.invoiceArchivedUrl ?? '')
+      .not.toBe('');
+    await expect(ledger(page).getByRole('row', { name: /Volantini/ }).getByRole('link', { name: 'Giustificativo su Drive' })).toBeVisible();
+  });
+
+  test('"Possibile doppio" nella riga mentre la finestra dei duplicati è aperta', async ({ page }) => {
+    const nine = new Date(Date.now() - 9 * 86_400_000);
+    const old = `${nine.getFullYear()}-${String(nine.getMonth() + 1).padStart(2, '0')}-${String(nine.getDate()).padStart(2, '0')}`;
+    await startWithFunds(
+      page,
+      `db.profile.activeYear = ${new Date().getFullYear()};
+       db.transactions = [{ id: 'tx-old', date: '${old}', category: 'Evento', income: 130, expense: null, method: 'Bonifico',
+         description: 'Caparra Rifugio Mario Rossi' }];`,
+    );
+    await registerIncome(page, '130', 'Saldo Rifugio Rossi Mario');
+    await expect(page.locator('#duplicate-modal-title')).toBeVisible();
+    await expect(ledger(page).getByText('Possibile doppio')).toHaveCount(2);
+    await page.getByTitle('Chiudi popup').click();
+    await expect(ledger(page).getByText('Possibile doppio')).toHaveCount(0);
+  });
+
+  test('con la scheda in sola lettura la modifica non si salva e il pannello resta aperto', async ({ context }) => {
+    const first = await context.newPage();
+    await startOnLedger(first);
+    await ledger(first).getByRole('button', { name: 'Modifica Volantini' }).click();
+    await first.locator('#input-cashflow-edit-amount').fill('99');
+    const second = await context.newPage();
+    await second.goto('/');
+    await second.locator('#other-tab-overlay').getByRole('button', { name: 'Usa questa scheda' }).click();
+    await expect(first.locator('#other-tab-overlay')).toBeVisible({ timeout: 10_000 });
+
+    // Si chiama il pulsante direttamente, per provare che è l'app a rifiutare.
+    await first.locator('#btn-cashflow-save-edit').dispatchEvent('click');
+    await expect(first.getByText('Modifica NON salvata')).toBeVisible();
+    await first.waitForTimeout(500);
+    expect(await first.getByText('Movimento aggiornato').count()).toBe(0);
+    await expect(first.locator('#input-cashflow-edit-amount')).toHaveValue('99');
+    expect((await driveLedger(first)).transactions.find((t) => t.id === 'tx-d')?.expense).toBe(40.5);
+  });
+
+  test('a 1280 px la tabella sta nel riquadro: niente importi nascosti sotto le azioni', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await startOnLedger(page);
+    const fits = await ledger(page)
+      .locator('table')
+      .evaluate((table) => table.scrollWidth <= (table.parentElement as HTMLElement).clientWidth);
+    expect(fits).toBe(true);
+    await expect(ledger(page).getByRole('row', { name: /Volantini/ })).toContainText('−40,50');
+  });
+
+  test('accessibilità di movimenti, selezione e pannello di modifica (axe)', async ({ page }) => {
+    await startOnLedger(page);
+    await ledger(page).getByRole('checkbox', { name: 'Seleziona Volantini' }).check();
+    await expectNoAxeViolations(page, '[data-testid="cashflow-ledger"]');
+    await ledger(page).getByRole('button', { name: 'Modifica Volantini' }).click();
+    await expect(editPanel(page)).toBeVisible();
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
+test.describe('Movimenti (telefono)', () => {
+  test('lista senza scorrimento orizzontale; filtri dietro "Filtri"; toccare la causale apre la modifica', async ({ page }) => {
+    await startOnLedger(page);
+    // Si entra da computer (il pulsante di accesso sta nella barra laterale), poi si passa a 390 px.
+    await page.setViewportSize(PHONE);
+    await expect(ledger(page).locator('table')).toHaveCount(0);
+    await expect(ledger(page).getByRole('listitem')).toHaveCount(4);
+    await expect(ledger(page)).toContainText('−40,50');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await expect(ledger(page).getByLabel('Categoria')).toHaveCount(0);
+    await ledger(page).getByRole('button', { name: 'Filtri', exact: true }).click();
+    await ledger(page).getByLabel('Categoria').selectOption('Staff');
+    await expect(ledger(page).getByRole('button', { name: 'Filtri (1)' })).toBeVisible();
+    await expect(ledger(page).getByRole('listitem')).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await ledger(page).getByRole('button', { name: 'Compenso guida', exact: true }).click();
+    await expect(editPanel(page)).toBeVisible();
+    await expect(page.locator('#input-cashflow-edit-amount')).toHaveValue('80');
   });
 });
