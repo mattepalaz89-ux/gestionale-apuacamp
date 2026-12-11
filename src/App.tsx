@@ -135,6 +135,7 @@ import {
 } from './types';
 import { formatEuro } from './utils/finance';
 import { useToast } from './ui/Toast';
+import type { FundValues } from './cash/fundForm';
 import { t } from './i18n';
 import { generateSystemNotifications } from './utils/notifications';
 import {
@@ -1802,16 +1803,20 @@ export default function App() {
     }
   };
 
-  const handleUpdateInitialFunds = (funds: {
-    initialFund: number;
-    initialFundBank: number;
-    initialFundCash: number;
-  }) => {
-    applyAction('Modifica fondo iniziale', (prev) => ({
+  // Redesign 2b-2b: fondo, PayPal e conti in un solo passo, così "Annulla" rimette tutto insieme.
+  const handleSaveFunds = (funds: FundValues): boolean =>
+    applyAction('Modifica fondo iniziale e conti', (prev) => ({
       ...prev,
-      ...funds,
+      initialFund: funds.initialFund,
+      initialFundBank: funds.initialFundBank,
+      initialFundCash: funds.initialFundCash,
+      profile: {
+        ...prev.profile,
+        initialFundPaypal: funds.initialFundPaypal,
+        customPaymentAccounts: funds.customPaymentAccounts,
+        initialFundMismatchNotice: undefined,
+      },
     }));
-  };
 
   // --- Handlers for Recurring Expenses (Spese Ricorrenti) ---
   const handleAddRecurringExpense = (
@@ -2479,7 +2484,13 @@ export default function App() {
 
   /** Comandi delle azioni della ricerca e di "+ Incasso" (dopo navigateToSection). */
   const runIntent = (intent: AppIntent) => {
-    if (intent === 'new-transaction' || intent === 'new-expense' || intent === 'new-event' || intent === 'new-booking') {
+    if (
+      intent === 'new-transaction' ||
+      intent === 'new-expense' ||
+      intent === 'open-funds' ||
+      intent === 'new-event' ||
+      intent === 'new-booking'
+    ) {
       setPageRequest((prev) => ({ intent, seq: prev.seq + 1, armed: true }));
     } else if (intent === 'open-year-picker') {
       setIsYearPickerOpen(true);
@@ -2736,7 +2747,7 @@ export default function App() {
               onDeleteTransaction={handleDeleteTransaction}
               onDeleteMultipleTransactions={handleDeleteMultipleTransactions}
               onImportTransactions={handleImportTransactions}
-              onUpdateInitialFunds={handleUpdateInitialFunds}
+              onSaveFunds={handleSaveFunds}
               onUpdateProfile={handleUpdateProfile}
               onOpenReceiptModalForTransaction={openReceiptForTransaction}
               onNavigateToArchive={() => navigateToSection('anno-archivio')}
@@ -2747,6 +2758,7 @@ export default function App() {
                   ? { kind: pageRequest.intent === 'new-expense' ? 'expense' : 'income', seq: pageRequest.seq }
                   : null
               }
+              fundsRequest={pageRequest.armed && pageRequest.intent === 'open-funds' ? pageRequest.seq : null}
             />
           )}
 

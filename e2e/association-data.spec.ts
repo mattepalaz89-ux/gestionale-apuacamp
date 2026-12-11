@@ -56,14 +56,16 @@ test.describe('Dati della propria associazione', () => {
     await login(page);
     await waitDriveLoaded(page);
     await page.getByRole('button', { name: 'Cassa', exact: true }).first().click();
-    await page.locator('[title="Imposta il fondo cassa di partenza e i conti di pagamento"]').first().click();
+    // Redesign 2b-2b: "Fondo iniziale e conti" nei saldi della Cassa.
+    await page.locator('#btn-cashflow-open-funds').click();
 
     await expect(page.locator('body')).not.toContainText('11.805,47');
-    const useClosing = page.getByRole('button', { name: /Usa Saldo Finale 2026/ });
+    const useClosing = page.getByRole('button', { name: /Usa i saldi finali del 2026/ });
     await expect(useClosing).toContainText(/1\.?500,50/);
     await useClosing.click();
-    await expect(page.locator('input[value="1200.5"]')).toHaveCount(1);
-    await expect(page.locator('input[value="300"]')).toHaveCount(1);
+    // Redesign 2b-2b: gli importi si scrivono con la virgola.
+    await expect(page.getByLabel('Banca (€)')).toHaveValue('1200,5');
+    await expect(page.getByLabel('Contanti (€)')).toHaveValue('300');
   });
 
   test('fondo cassa senza archivio dell\'anno precedente: nessun saldo proposto', async ({ page }) => {
@@ -71,9 +73,10 @@ test.describe('Dati della propria associazione', () => {
     await login(page);
     await waitDriveLoaded(page);
     await page.getByRole('button', { name: 'Cassa', exact: true }).first().click();
-    await page.locator('[title="Imposta il fondo cassa di partenza e i conti di pagamento"]').first().click();
-    await expect(page.getByRole('button', { name: /Azzera a € 0,00/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Usa Saldo Finale/ })).toHaveCount(0);
+    // Redesign 2b-2b: "Fondo iniziale e conti" nei saldi della Cassa.
+    await page.locator('#btn-cashflow-open-funds').click();
+    await expect(page.getByRole('button', { name: 'Metti a zero banca, PayPal e contanti' })).toBeVisible();
+    await expect(page.locator('#btn-use-previous-year-closing')).toHaveCount(0);
     await expect(page.locator('body')).not.toContainText('11.805,47');
   });
 

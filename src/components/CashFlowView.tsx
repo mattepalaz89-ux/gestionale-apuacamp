@@ -20,7 +20,6 @@ import {
   CashCategory,
   PaymentMethod,
   PaymentAccountId,
-  CustomPaymentAccount,
   StaffPaymentKind,
   Member,
   StaffMember,
@@ -70,6 +69,17 @@ import {
   syncAccountingGoogleSheet,
   uploadFileToDrive,
 } from '../services/googleWorkspace';
+import {
+  accountsWithMovements,
+  fundFormFrom,
+  fundsFromForm,
+  previousYearClosing,
+  type FundFormValues,
+  type FundValues,
+} from '../cash/fundForm';
+import { CashNotices, type CashStatusMessage } from '../cash/CashNotices';
+import { CashSummary } from '../cash/CashSummary';
+import { FundPanel } from '../cash/FundPanel';
 
 interface CashFlowViewProps {
   transactions: CashTransaction[];
@@ -102,11 +112,8 @@ interface CashFlowViewProps {
     mode: 'append' | 'replace',
     newFunds?: { initialFund: number; initialFundBank: number; initialFundCash: number }
   ) => void;
-  onUpdateInitialFunds: (funds: {
-    initialFund: number;
-    initialFundBank: number;
-    initialFundCash: number;
-  }) => void;
+  /** Salva fondo, PayPal e conti in un passo; false se l'app rifiuta la modifica. */
+  onSaveFunds: (funds: FundValues) => boolean;
   onUpdateProfile: (profile: AssociationProfile) => void;
   onOpenReceiptModalForTransaction: (tx: CashTransaction) => void;
   onNavigateToArchive?: () => void;
@@ -114,6 +121,8 @@ interface CashFlowViewProps {
   receiptsCount?: number;
   /** Richiesta della ricerca o di "+ Incasso": a ogni nuovo `seq` si apre il pannello del movimento. */
   newTransactionRequest?: { kind: TransactionKind; seq: number } | null;
+  /** Richiesta di aprire "Fondo iniziale e conti" dalla ricerca (numero che cresce a ogni richiesta). */
+  fundsRequest?: number | null;
 }
 
 export const CashFlowView: React.FC<CashFlowViewProps> = ({
@@ -138,13 +147,14 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   onDeleteTransaction,
   onDeleteMultipleTransactions,
   onImportTransactions,
-  onUpdateInitialFunds,
+  onSaveFunds,
   onUpdateProfile,
   onOpenReceiptModalForTransaction,
   onNavigateToArchive,
   onOpenReceiptsRegistry,
   receiptsCount = 0,
   newTransactionRequest = null,
+  fundsRequest = null,
 }) => {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -152,12 +162,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   const [selectedType, setSelectedType] = useState<'ALL' | 'INCOME' | 'EXPENSE'>('ALL');
   const [sortField, setSortField] = useState<CashSortField>('date');
   const [sortDirection, setSortDirection] = useState<CashSortDirection>('desc');
-  const [bannerMsg, setBannerMsg] = useState<{
-    type: 'ok' | 'err';
-    text: string;
-    linkUrl?: string;
-    linkLabel?: string;
-  } | null>(null);
+  const [bannerMsg, setBannerMsg] = useState<CashStatusMessage | null>(null);
   const [isSyncingGoogle, setIsSyncingGoogle] = useState(false);
 
   // Multi-select state for bulk deletion
@@ -203,16 +208,10 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     [duplicateGroups]
   );
 
-  // Edit Initial Fund & Payment Accounts Modal
-  const [isFundModalOpen, setIsFundModalOpen] = useState(false);
-  const [editBank, setEditBank] = useState(String(initialFundBank));
-  const [editCash, setEditCash] = useState(String(initialFundCash));
-  const [editPaypal, setEditPaypal] = useState(String(profile.initialFundPaypal || 0));
-  const [editCustomAccounts, setEditCustomAccounts] = useState<CustomPaymentAccount[]>(
-    profile.customPaymentAccounts || []
-  );
-  const [newCustomAccName, setNewCustomAccName] = useState('');
-  const [newCustomAccInitial, setNewCustomAccInitial] = useState('0');
+  // Pannello "Fondo iniziale e conti" (redesign 2b-2b): `seq` lo fa ripartire da capo a ogni apertura.
+  const [fundPanel, setFundPanel] = useState<{ seq: number; initial: FundFormValues } | null>(null);
+  const fundPanelSeq = useRef(0);
+  const accountsInUse = useMemo(() => accountsWithMovements(transactions), [transactions]);
 
   // Modal State for adding transaction
   // Pannello "Registra incasso / spesa" (redesign 2b-2a): `seq` lo fa ripartire da capo a ogni apertura.
@@ -222,8 +221,8 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   const lastChoice = useRef<LastChoice | undefined>(undefined);
   const [isZeroConfirmOpen, setIsZeroConfirmOpen] = useState(false);
   // Il messaggio di conferma agisce dopo il salvataggio: usa le funzioni più recenti.
-  const latest = useRef({ onDeleteTransaction, onOpenReceiptModalForTransaction });
-  latest.current = { onDeleteTransaction, onOpenReceiptModalForTransaction };
+  const latest = useRef({ onDeleteTransaction, onOpenReceiptModalForTransaction, onSaveFunds });
+  latest.current = { onDeleteTransaction, onOpenReceiptModalForTransaction, onSaveFunds };
 
   const openNewTransaction = (kind: TransactionKind) => {
     newTxSeq.current += 1;
@@ -234,6 +233,11 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     if (newTransactionRequest && newTransactionRequest.seq > 0) openNewTransaction(newTransactionRequest.kind);
     // Solo quando arriva una nuova richiesta.
   }, [newTransactionRequest?.seq]);
+
+  useEffect(() => {
+    if (fundsRequest && fundsRequest > 0) openFundPanel();
+    // Solo quando arriva una nuova richiesta (ricerca "fondo iniziale").
+  }, [fundsRequest]);
 
   const totals = calculateCashTotals(
     transactions,
@@ -446,28 +450,23 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     });
   };
 
-  const handleSaveFunds = (e: React.FormEvent) => {
-    e.preventDefault();
-    const b = parseAmount(editBank);
-    const c = parseAmount(editCash);
-    const p = parseAmount(editPaypal);
-    const customTotal = editCustomAccounts.reduce(
-      (sum, acc) => sum + (Number.isFinite(acc.initialBalance) ? acc.initialBalance : 0),
-      0
-    );
-    const totalInit = Math.round((b + c + p + customTotal) * 100) / 100;
-    onUpdateInitialFunds({
-      initialFund: totalInit,
-      initialFundBank: b,
-      initialFundCash: c,
-    });
-    onUpdateProfile({
-      ...profile,
-      initialFundPaypal: p,
-      customPaymentAccounts: editCustomAccounts,
-      initialFundMismatchNotice: undefined,
-    });
-    setIsFundModalOpen(false);
+  const openFundPanel = () => {
+    fundPanelSeq.current += 1;
+    setFundPanel({ seq: fundPanelSeq.current, initial: fundFormFrom(initialFundBank, initialFundCash, profile) });
+  };
+
+  const handleSaveFunds = (v: FundFormValues) => {
+    const previous: FundValues = {
+      initialFund,
+      initialFundBank,
+      initialFundCash,
+      initialFundPaypal: profile.initialFundPaypal || 0,
+      customPaymentAccounts: profile.customPaymentAccounts || [],
+    };
+    // Modifica rifiutata (Drive non caricato, sola lettura): il pannello resta aperto con i dati scritti.
+    if (!onSaveFunds(fundsFromForm(v))) return;
+    setFundPanel(null);
+    toast.show({ message: t('cash.fund.saved'), undo: () => latest.current.onSaveFunds(previous) });
   };
 
   const handleUploadCashFile = async (e: React.ChangeEvent<HTMLInputElement>, excelImportMode: ImportMode) => {
@@ -671,174 +670,28 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         onSyncSheet={handleSyncAccountingGoogleSheet}
         onOpenReceiptsRegistry={onOpenReceiptsRegistry}
         onArchiveYear={onNavigateToArchive}
+        onEditFunds={openFundPanel}
         onZero={() => setIsZeroConfirmOpen(true)}
       />
 
-      {/* Prominent Clickable Duplicate Alert Banner inside CashFlowView */}
-      {duplicateGroups.length > 0 && onOpenDuplicatesModal && (
-        <div
-          id="cashflow-duplicate-alert-banner"
-          onClick={onOpenDuplicatesModal}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') onOpenDuplicatesModal();
-          }}
-          className="bg-amber-50 hover:bg-amber-100/80 border-2 border-amber-300 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950 cursor-pointer transition-all shadow-xs"
-        >
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="font-extrabold text-sm text-amber-950 flex items-center gap-2 flex-wrap">
-                <span>
-                  Attenzione: Rilevati {duplicateGroups.length}{' '}
-                  {duplicateGroups.length === 1
-                    ? 'gruppo di possibili movimenti duplicati'
-                    : 'gruppi di possibili movimenti duplicati'}{' '}
-                  ({totalExtraDuplicatesCount}{' '}
-                  {totalExtraDuplicatesCount === 1 ? 'movimento doppio' : 'movimenti doppi'})
-                </span>
-                <span className="px-2 py-0.5 rounded-sm bg-rose-600 text-white font-mono text-[10px] uppercase">
-                  Entro 10 giorni max
-                </span>
-              </div>
-              <p className="text-xs text-amber-900 mt-0.5">
-                Sono presenti movimenti simili riferiti alla <strong>stessa persona</strong> e dello{' '}
-                <strong>stesso importo</strong> a distanza di massimo 10 giorni:{' '}
-                <strong>
-                  {duplicateGroups
-                    .map((g) => `${g.personName} (${formatEuro(g.amount)})`)
-                    .join(' · ')}
-                </strong>
-                . Clicca qui per aprire il popup e cancellarli tutti insieme o uno per uno.
-              </p>
-            </div>
-          </div>
+      <CashNotices
+        duplicateNames={duplicateGroups.map((g) => `${g.personName} (${formatEuro(g.amount)})`)}
+        duplicateCount={totalExtraDuplicatesCount}
+        onOpenDuplicates={onOpenDuplicatesModal}
+        status={bannerMsg}
+        onDismissStatus={() => setBannerMsg(null)}
+        realigned={
+          profile.initialFundMismatchNotice
+            ? {
+                from: profile.initialFundMismatchNotice.oldInitialFund,
+                to: profile.initialFundMismatchNotice.realignedInitialFund,
+              }
+            : null
+        }
+        onAcknowledgeRealigned={() => onUpdateProfile({ ...profile, initialFundMismatchNotice: undefined })}
+      />
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenDuplicatesModal();
-            }}
-            className="px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 self-end sm:self-auto shadow-2xs"
-          >
-            Apri Popup Duplicati ({totalExtraDuplicatesCount})
-          </button>
-        </div>
-      )}
-
-      {bannerMsg && (
-        <div
-          className={`px-4 py-3 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2 border ${
-            bannerMsg.type === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-900'
-          }`}
-        >
-          <span className="font-medium">{bannerMsg.text}</span>
-          <div className="flex items-center gap-3">
-            {bannerMsg.linkUrl && (
-              <a
-                href={bannerMsg.linkUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-bold underline"
-              >
-                <span>{bannerMsg.linkLabel || 'Apri in Google Drive'}</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
-            <button onClick={() => setBannerMsg(null)} className="font-bold px-2">
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* One-time notice if initialFund was realigned during migration */}
-      {profile.initialFundMismatchNotice && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-950">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-            <span>
-              Il Fondo Iniziale totale è stato riallineato automaticamente alla somma dei conti (da{' '}
-              {formatEuro(profile.initialFundMismatchNotice.oldInitialFund)} a{' '}
-              {formatEuro(profile.initialFundMismatchNotice.realignedInitialFund)}).
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateProfile({
-                ...profile,
-                initialFundMismatchNotice: undefined,
-              })
-            }
-            className="text-amber-800 hover:text-amber-950 font-bold px-2 py-0.5 rounded hover:bg-amber-100 shrink-0"
-          >
-            Ho capito ✕
-          </button>
-        </div>
-      )}
-
-      {/* Financial Health Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-        <div>
-          <div className="text-[11px] text-slate-500 font-medium">Saldo Totale Attuale</div>
-          <div className="text-xl font-extrabold text-slate-900 font-mono tabular-nums mt-0.5">
-            {formatEuro(totals.currentTotal)}
-          </div>
-          <div className="text-[10px] text-slate-400 mt-0.5 font-mono">
-            Fondo iniziale: {formatEuro(totals.initialFund)}
-          </div>
-        </div>
-        <div>
-          <div className="text-[11px] text-slate-500 font-medium">Entrate Registrate</div>
-          <div className="text-xl font-bold text-emerald-700 font-mono tabular-nums mt-0.5">
-            {formatEuro(totals.totalIncome)}
-          </div>
-        </div>
-        <div>
-          <div className="text-[11px] text-slate-500 font-medium">Uscite e Spese</div>
-          <div className="text-xl font-bold text-rose-700 font-mono tabular-nums mt-0.5">
-            {formatEuro(totals.totalExpense)}
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className="text-[11px] text-slate-500 font-medium">
-              Disponibilità per Conto (C/C, PayPal, Cassa)
-            </div>
-            <div className="text-[11px] font-mono text-slate-700 mt-1 flex flex-col gap-0.5">
-              <span>Banca (C/C): {formatEuro(totals.currentBank)}</span>
-              <span>PayPal: {formatEuro(totals.currentPaypal)}</span>
-              <span>Contanti: {formatEuro(totals.currentCash)}</span>
-              {(totals.customAccountBalances || []).map((ca) => (
-                <span key={ca.id}>
-                  {ca.name}: {formatEuro(ca.currentBalance)}
-                </span>
-              ))}
-            </div>
-          </div>
-          <button
-            onClick={() => {
-              setEditBank(String(initialFundBank));
-              setEditCash(String(initialFundCash));
-              setEditPaypal(String(profile.initialFundPaypal || 0));
-              setEditCustomAccounts(profile.customPaymentAccounts || []);
-              setIsFundModalOpen(true);
-            }}
-            className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors shrink-0"
-            title="Imposta il fondo cassa di partenza e i conti di pagamento"
-          >
-            <Edit3 className="w-3 h-3" />
-            <span>Fondo &amp; Conti</span>
-          </button>
-        </div>
-      </div>
+      <CashSummary totals={totals} onEditFunds={openFundPanel} />
 
       {/* Recurring Expenses Panel (Spese Ricorrenti Mensili, Annue o a Tempo Determinato) */}
       {onAddRecurringExpense && onDeleteRecurringExpense && onRegisterRecurringOccurrences && (
@@ -1623,215 +1476,17 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         </div>
       )}
 
-      {/* Edit Initial Fund & Payment Accounts Modal */}
-      {isFundModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="font-bold text-slate-900 text-base">
-                Fondo Cassa Iniziale &amp; Conti ({profile.activeYear})
-              </h3>
-              <button
-                onClick={() => setIsFundModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveFunds} className="space-y-4 text-xs">
-              <p className="text-slate-500 leading-relaxed">
-                Imposta i saldi iniziali di apertura esercizio per Conto Corrente Bancario, Cassa
-                Contanti, Conto PayPal ed eventuali altri conti o carte dell&apos;associazione. Il
-                fondo iniziale totale è sempre pari alla somma dei conti.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Conto Corrente Bancario (€)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editBank}
-                    onChange={(e) => setEditBank(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Conto PayPal (€)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editPaypal}
-                    onChange={(e) => setEditPaypal(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Cassa Contanti (€)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editCash}
-                    onChange={(e) => setEditCash(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-              </div>
-
-              {/* Custom additional accounts (e.g. Second Bank Account, Prepaid Card) */}
-              <div className="border-t border-slate-100 pt-3 space-y-2.5">
-                <div className="font-bold text-slate-800">
-                  Altri Conti / Metodi Personalizzati (es. Secondo C/C, Carta Prepagata)
-                </div>
-
-                {editCustomAccounts.length > 0 && (
-                  <div className="space-y-2">
-                    {editCustomAccounts.map((acc, idx) => (
-                      <div
-                        key={acc.id}
-                        className="flex items-center gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200"
-                      >
-                        <input
-                          type="text"
-                          value={acc.name}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setEditCustomAccounts((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, name: val } : item))
-                            );
-                          }}
-                          className="flex-1 px-2.5 py-1.5 rounded border border-slate-200 bg-white"
-                          placeholder="Nome conto"
-                        />
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={acc.initialBalance}
-                          onChange={(e) => {
-                            const val = parseAmount(e.target.value);
-                            setEditCustomAccounts((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, initialBalance: val } : item
-                              )
-                            );
-                          }}
-                          className="w-28 px-2.5 py-1.5 rounded border border-slate-200 bg-white font-mono"
-                          placeholder="Fondo €"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditCustomAccounts((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded"
-                          title="Rimuovi conto"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="Es. Secondo Conto / Carta Prepagata"
-                    value={newCustomAccName}
-                    onChange={(e) => setNewCustomAccName(e.target.value)}
-                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200"
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="Fondo €"
-                    value={newCustomAccInitial}
-                    onChange={(e) => setNewCustomAccInitial(e.target.value)}
-                    className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!newCustomAccName.trim()) return;
-                      const created: CustomPaymentAccount = {
-                        id: newId('acc'),
-                        name: newCustomAccName.trim(),
-                        initialBalance: parseAmount(newCustomAccInitial),
-                      };
-                      setEditCustomAccounts((prev) => [...prev, created]);
-                      setNewCustomAccName('');
-                      setNewCustomAccInitial('0');
-                    }}
-                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg shrink-0"
-                  >
-                    + Aggiungi Conto
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                {(() => {
-                  // Saldi finali dell'anno precedente, presi dall'archivio di QUESTA associazione
-                  const prevYear = profile.activeYear - 1;
-                  const prevArchive = archivedYears.find((a) => a && a.year === prevYear);
-                  if (!prevArchive) return <span />;
-                  const s = prevArchive.summary;
-                  return (
-                    <button
-                      id="btn-use-previous-year-closing"
-                      type="button"
-                      onClick={() => {
-                        setEditBank(String(s.finalBankBalance ?? 0));
-                        setEditCash(String(s.finalCashBalance ?? 0));
-                        setEditPaypal(String(s.finalPaypalBalance ?? 0));
-                      }}
-                      className="text-emerald-700 hover:underline font-semibold"
-                    >
-                      Usa Saldo Finale {prevYear} ({formatEuro(s.finalTotalBalance ?? 0)})
-                    </button>
-                  );
-                })()}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditBank('0');
-                    setEditCash('0');
-                    setEditPaypal('0');
-                  }}
-                  className="text-rose-600 hover:underline font-medium"
-                >
-                  Azzera a € 0,00
-                </button>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsFundModalOpen(false)}
-                  className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
-                >
-                  Salva Fondo &amp; Conti
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <FundPanel
+        key={fundPanel?.seq ?? 0}
+        open={fundPanel !== null}
+        year={profile.activeYear}
+        initial={fundPanel?.initial ?? fundFormFrom(initialFundBank, initialFundCash, profile)}
+        closing={previousYearClosing(archivedYears, profile.activeYear)}
+        accountsInUse={accountsInUse}
+        newAccountId={() => newId('acc')}
+        onSubmit={handleSaveFunds}
+        onClose={() => setFundPanel(null)}
+      />
 
       <TransactionPanel
         key={newTx?.seq ?? 0}

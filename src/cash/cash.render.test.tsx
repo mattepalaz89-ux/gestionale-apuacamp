@@ -92,6 +92,7 @@ const headerProps = (over: Partial<CashHeaderProps> = {}): CashHeaderProps => ({
   onSyncSheet: noop,
   onOpenReceiptsRegistry: noop,
   onArchiveYear: noop,
+  onEditFunds: noop,
   onZero: noop,
   ...over,
 });
@@ -117,6 +118,7 @@ describe('CashHeader', () => {
         'Scarica modello vuoto',
         'Salva su Google Sheets',
         'Registro ricevute (3)',
+        'Fondo iniziale e conti',
         'Archivia anno 2027',
         'Azzera cassa 2027',
       ],

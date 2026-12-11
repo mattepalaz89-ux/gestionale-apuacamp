@@ -3,6 +3,7 @@
 import { useRef, type ChangeEvent, type JSX } from 'react';
 import {
   Archive,
+  Landmark,
   CopyCheck,
   Download,
   ExternalLink,
@@ -38,6 +39,7 @@ export interface CashHeaderProps {
   onSyncSheet(): void;
   onOpenReceiptsRegistry?(): void;
   onArchiveYear?(): void;
+  onEditFunds(): void;
   /** Apre la conferma di azzeramento. */
   onZero(): void;
 }
@@ -86,6 +88,7 @@ export function cashMenuItems(p: CashHeaderProps, pickFile: (mode: ImportMode) =
       onSelect: p.onOpenReceiptsRegistry,
     });
   }
+  items.push({ id: 'funds', label: t('cash.more.funds'), icon: Landmark, onSelect: p.onEditFunds });
   if (p.onArchiveYear) {
     items.push({ id: 'archive', label: t('cash.more.archive', { year }), icon: Archive, onSelect: p.onArchiveYear });
   }

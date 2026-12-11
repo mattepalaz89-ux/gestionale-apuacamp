@@ -63,4 +63,9 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/cash/transactionForm.ts',
   'src/cash/TransactionPanel.tsx',
   'src/cash/CashHeader.tsx',
+  // Redesign 2b-2b — Cassa: avvisi, saldi, fondo iniziale e conti.
+  'src/cash/fundForm.ts',
+  'src/cash/CashNotices.tsx',
+  'src/cash/CashSummary.tsx',
+  'src/cash/FundPanel.tsx',
 ];

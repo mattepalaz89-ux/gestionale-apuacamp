@@ -1,6 +1,7 @@
 // Redesign tappa 2b-2a — Cassa: incasso rapido (spec §7.4 flusso 4) e testata con il menu "Altro" (finto Google Drive).
-// SE UN TEST FALLISCE: un incasso potrebbe non essere registrato, essere registrato sbagliato o in silenzio,
-// oppure un comando della Cassa non si trova più. Correggi la modifica, non il test.
+// Redesign tappa 2b-2b — avvisi, saldi e "Fondo iniziale e conti".
+// SE UN TEST FALLISCE: un incasso o il fondo iniziale potrebbero non essere salvati, essere salvati sbagliati o in
+// silenzio, oppure un comando della Cassa non si trova più. Correggi la modifica, non il test.
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { login, openApp, receiptDownloadButton, setDriveDb, waitDriveLoaded } from './helpers';
@@ -280,5 +281,241 @@ test.describe('Testata della Cassa (computer)', () => {
     await header(page).getByRole('button', { name: 'Registra incasso' }).click();
     await page.getByRole('button', { name: 'Altri dettagli' }).click();
     await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Redesign tappa 2b-2b — avvisi (CAS-11, 12, 13), saldi (CAS-14), "Fondo iniziale e conti" (CAS-15).
+
+interface DriveFunds {
+  initialFund: number;
+  initialFundBank: number;
+  initialFundCash: number;
+  initialFundPaypal?: number;
+  customPaymentAccounts?: { id: string; name: string; initialBalance: number }[];
+  initialFundMismatchNotice?: unknown;
+}
+
+const driveFunds = (p: Page): Promise<DriveFunds> =>
+  p.evaluate(() => {
+    const db = JSON.parse((window as any).__drive.content);
+    return {
+      initialFund: db.initialFund,
+      initialFundBank: db.initialFundBank,
+      initialFundCash: db.initialFundCash,
+      initialFundPaypal: db.profile.initialFundPaypal,
+      customPaymentAccounts: db.profile.customPaymentAccounts,
+      initialFundMismatchNotice: db.profile.initialFundMismatchNotice,
+    };
+  });
+const fundPanel = (p: Page) => p.getByRole('dialog', { name: /Fondo iniziale e conti/ });
+const summary = (p: Page) => p.getByRole('region', { name: 'Saldi' });
+
+/** Cassa con fondo banca 1000 € e contanti 100 €; `extra` modifica ancora il db. */
+async function startWithFunds(page: Page, extra = '') {
+  await openApp(page);
+  await setDriveDb(
+    page,
+    new Function(
+      'db',
+      `db.initialFund = 1100; db.initialFundBank = 1000; db.initialFundCash = 100;
+       db.profile = { ...db.profile, activeYear: 2027, initialFundPaypal: 0, customPaymentAccounts: [] };
+       ${extra}`,
+    ) as (db: any) => void,
+  );
+  await login(page);
+  await waitDriveLoaded(page);
+  await page.getByRole('button', { name: 'Cassa', exact: true }).first().click();
+  await expect(header(page)).toBeVisible();
+}
+
+async function saveNewFunds(page: Page) {
+  await page.locator('#btn-cashflow-open-funds').click();
+  await fundPanel(page).getByLabel('Banca (€)').fill('1.250,50');
+  await fundPanel(page).getByLabel('PayPal (€)').fill('12,5');
+  await fundPanel(page).getByRole('button', { name: 'Aggiungi un conto' }).click();
+  await expect(fundPanel(page).getByLabel('Nome del conto')).toBeFocused();
+  await page.keyboard.type('Carta prepagata');
+  await fundPanel(page).getByLabel('Fondo iniziale (€)').fill('30');
+  await expect(fundPanel(page)).toContainText(/Fondo iniziale totale: 1393,00/);
+  await fundPanel(page).getByRole('button', { name: 'Salva fondo e conti' }).click();
+  await expect(fundPanel(page)).toBeHidden();
+}
+
+const SAVED = { initialFund: 1393, initialFundBank: 1250.5, initialFundCash: 100, initialFundPaypal: 12.5 };
+
+test.describe('Saldi e fondo iniziale (computer)', () => {
+  test('banca "1.250,50", PayPal e un conto nuovo: tutto su Drive, saldi aggiornati, messaggio con Annulla', async ({ page }) => {
+    await startWithFunds(page);
+    await expect(summary(page)).toContainText(/Saldo attuale\s*1100,00/);
+    await saveNewFunds(page);
+    await expect(toastWith(page, 'Fondo iniziale e conti salvati')).toBeVisible();
+    await expect.poll(async () => (await driveFunds(page)).initialFundBank, { timeout: 15_000 }).toBe(1250.5);
+    const funds = await driveFunds(page);
+    expect(funds).toMatchObject(SAVED);
+    expect(funds.customPaymentAccounts).toEqual([expect.objectContaining({ name: 'Carta prepagata', initialBalance: 30 })]);
+    await expect(summary(page)).toContainText(/Saldo attuale\s*1393,00/);
+    await expect(summary(page)).toContainText(/Carta prepagata\s*30,00/);
+
+    // "Annulla" del messaggio rimette i valori di prima.
+    await toastWith(page, 'Fondo iniziale e conti salvati').getByRole('button', { name: 'Annulla' }).click();
+    await expect.poll(async () => (await driveFunds(page)).initialFundBank, { timeout: 15_000 }).toBe(1000);
+    expect(await driveFunds(page)).toMatchObject({ initialFund: 1100, initialFundPaypal: 0, customPaymentAccounts: [] });
+  });
+
+  test('"Annulla" dell\'intestazione rimette insieme banca, PayPal e conti', async ({ page }) => {
+    await startWithFunds(page);
+    await saveNewFunds(page);
+    await expect.poll(async () => (await driveFunds(page)).initialFundPaypal, { timeout: 15_000 }).toBe(12.5);
+    await page.locator('#btn-header-undo').click();
+    await expect.poll(async () => (await driveFunds(page)).initialFundBank, { timeout: 15_000 }).toBe(1000);
+    expect(await driveFunds(page)).toMatchObject({ initialFund: 1100, initialFundPaypal: 0, customPaymentAccounts: [] });
+  });
+
+  test('importo "abc" e conto senza nome: errori sotto i campi, focus sul primo, niente salvato', async ({ page }) => {
+    await startWithFunds(page);
+    await page.locator('#btn-cashflow-open-funds').click();
+    await fundPanel(page).getByLabel('Contanti (€)').fill('abc');
+    await fundPanel(page).getByRole('button', { name: 'Aggiungi un conto' }).click();
+    await fundPanel(page).getByRole('button', { name: 'Salva fondo e conti' }).click();
+    await expect(fundPanel(page).getByLabel('Contanti (€)')).toBeFocused();
+    await expect(fundPanel(page)).toContainText('Scrivi un importo, per esempio 1.250,50');
+    await expect(fundPanel(page)).toContainText('Scrivi il nome del conto');
+    await page.waitForTimeout(500);
+    expect((await driveFunds(page)).initialFundCash).toBe(100);
+  });
+
+  test('saldi finali dell\'anno prima e "Metti a zero": cambiano i campi, si salva con "Salva"', async ({ page }) => {
+    await startWithFunds(
+      page,
+      `db.archivedYears = [{ id: 'arch-2026', year: 2026, archivedAt: '2027-01-05',
+        summary: { initialFund: 0, totalIncome: 0, totalExpense: 0, netBalance: 0, finalTotalBalance: 1530,
+          finalBankBalance: 1200, finalCashBalance: 300, finalPaypalBalance: 30, membersCount: 0, eventsCount: 0, bookingsCount: 0 },
+        transactions: [], events: [], bookings: [], gadgetOrders: [], membersSnapshot: [] }];`,
+    );
+    await page.locator('#btn-cashflow-open-funds').click();
+    await fundPanel(page).getByRole('button', { name: 'Metti a zero banca, PayPal e contanti' }).click();
+    await expect(fundPanel(page).getByLabel('Banca (€)')).toHaveValue('0');
+    await page.locator('#btn-use-previous-year-closing').click();
+    await expect(fundPanel(page).getByLabel('PayPal (€)')).toHaveValue('30');
+    await page.waitForTimeout(300);
+    expect((await driveFunds(page)).initialFundBank).toBe(1000);
+    await fundPanel(page).getByRole('button', { name: 'Salva fondo e conti' }).click();
+    await expect.poll(async () => (await driveFunds(page)).initialFund, { timeout: 15_000 }).toBe(1530);
+    expect(await driveFunds(page)).toMatchObject({ initialFundBank: 1200, initialFundCash: 300, initialFundPaypal: 30 });
+  });
+
+  test('togliere un conto con movimenti avvisa che passano alla banca', async ({ page }) => {
+    await startWithFunds(
+      page,
+      `db.profile.customPaymentAccounts = [{ id: 'acc-1', name: 'Satispay', initialBalance: 0 }];
+       db.transactions = [{ id: 'tx-s', date: '2027-02-01', category: 'Evento', method: 'Bonifico', accountId: 'acc-1',
+         income: 15, expense: null, description: 'Quota via Satispay' }];`,
+    );
+    await expect(summary(page)).toContainText(/Satispay\s*15,00/);
+    await page.locator('#btn-cashflow-open-funds').click();
+    await fundPanel(page).getByRole('button', { name: 'Togli Satispay' }).click();
+    await expect(fundPanel(page)).toContainText('I movimenti di Satispay passeranno nel saldo della banca.');
+  });
+
+  test('avviso "fondo riallineato": "Ho capito" lo toglie anche su Drive', async ({ page }) => {
+    await startWithFunds(page, `db.profile.initialFundMismatchNotice = { oldInitialFund: 1000, realignedInitialFund: 1100 };`);
+    const notice = page.getByText(/riallineato alla somma dei conti: da 1000,00\s€ a 1100,00\s€/);
+    await expect(notice).toBeVisible();
+    await page.getByRole('button', { name: 'Ho capito' }).click();
+    await expect(notice).toBeHidden();
+    await expect.poll(async () => (await driveFunds(page)).initialFundMismatchNotice ?? null, { timeout: 15_000 }).toBeNull();
+  });
+
+  test('avviso duplicati nella pagina insieme alla finestra; chiudendo la finestra sono controllati e l\'avviso sparisce', async ({ page }) => {
+    const nine = new Date(Date.now() - 9 * 86_400_000);
+    const old = `${nine.getFullYear()}-${String(nine.getMonth() + 1).padStart(2, '0')}-${String(nine.getDate()).padStart(2, '0')}`;
+    await startWithFunds(
+      page,
+      `db.profile.activeYear = ${new Date().getFullYear()};
+       db.transactions = [{ id: 'tx-old', date: '${old}', category: 'Evento', income: 130, expense: null, method: 'Bonifico',
+         description: 'Caparra Rifugio Mario Rossi' }];`,
+    );
+    await registerIncome(page, '130', 'Saldo Rifugio Rossi Mario');
+    await expect(page.locator('#duplicate-modal-title')).toBeVisible();
+    const notice = page.locator('#cashflow-duplicate-alert-banner');
+    await expect(notice).toContainText('1 possibile movimento doppio');
+    await expect(notice).toContainText(/Mario/);
+    await expect(notice.getByRole('button', { name: 'Controlla duplicati' })).toHaveCount(1);
+    // Come oggi: chiudere la finestra segna i doppi come controllati.
+    await page.getByTitle('Chiudi popup').click();
+    await expect(notice).toHaveCount(0);
+  });
+
+  test('esito dell\'esportazione con "Chiudi il messaggio"', async ({ page }) => {
+    await startWithFunds(page);
+    await header(page).getByRole('button', { name: 'Altro' }).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: 'Esporta contabilità Excel' }).click();
+    await download;
+    const status = page.getByRole('status').filter({ hasText: /scaricato con successo/ });
+    await expect(status).toBeVisible();
+    await status.getByRole('button', { name: 'Chiudi il messaggio' }).click();
+    await expect(status).toBeHidden();
+  });
+
+  test('ricerca "fondo iniziale" e menu "Altro" aprono il pannello', async ({ page }) => {
+    await startWithFunds(page);
+    await page.getByRole('combobox', { name: 'Cerca una funzione' }).fill('fondo iniziale');
+    await page.getByRole('option', { name: /Fondo iniziale e conti/ }).first().click();
+    await expect(fundPanel(page)).toBeVisible();
+    await fundPanel(page).getByRole('button', { name: 'Annulla' }).click();
+    await header(page).getByRole('button', { name: 'Altro' }).click();
+    await page.getByRole('menuitem', { name: 'Fondo iniziale e conti' }).click();
+    await expect(fundPanel(page)).toBeVisible();
+  });
+
+  test('con la scheda in sola lettura il fondo non si salva e il pannello resta aperto', async ({ context }) => {
+    const first = await context.newPage();
+    await startWithFunds(first);
+    await first.locator('#btn-cashflow-open-funds').click();
+    await fundPanel(first).getByLabel('Banca (€)').fill('5000');
+    const second = await context.newPage();
+    await second.goto('/');
+    await second.locator('#other-tab-overlay').getByRole('button', { name: 'Usa questa scheda' }).click();
+    await expect(first.locator('#other-tab-overlay')).toBeVisible({ timeout: 10_000 });
+
+    await fundPanel(first).getByRole('button', { name: 'Salva fondo e conti' }).dispatchEvent('click');
+    await expect(first.getByText('Modifica NON salvata')).toBeVisible();
+    await first.waitForTimeout(500);
+    expect(await first.getByText('Fondo iniziale e conti salvati').count()).toBe(0);
+    await expect(fundPanel(first).getByLabel('Banca (€)')).toHaveValue('5000');
+    expect((await driveFunds(first)).initialFundBank).toBe(1000);
+  });
+
+  test('accessibilità di saldi, avvisi e pannello (axe)', async ({ page }) => {
+    await startWithFunds(page, `db.profile.initialFundMismatchNotice = { oldInitialFund: 1000, realignedInitialFund: 1100 };`);
+    await expectNoAxeViolations(page, 'section[aria-label="Saldi"]');
+    await expectNoAxeViolations(page, '[data-testid="cash-notices"]');
+    await page.locator('#btn-cashflow-open-funds').click();
+    await fundPanel(page).getByRole('button', { name: 'Aggiungi un conto' }).click();
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
+test.describe('Saldi e fondo iniziale (telefono)', () => {
+  test('saldi e pannello a 390 px con un nome di conto lunghissimo: niente scorrimento orizzontale', async ({ page }) => {
+    await startWithFunds(
+      page,
+      `db.profile.customPaymentAccounts = [{ id: 'acc-1', name: ${JSON.stringify(LONG_NAME)}, initialBalance: 12345.67 }];`,
+    );
+    await page.setViewportSize(PHONE);
+    await expect(summary(page)).toBeVisible();
+    const noHorizontalScroll = () =>
+      page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+    expect(await noHorizontalScroll()).toBe(true);
+    await page.locator('#btn-cashflow-open-funds').click();
+    await expect(fundPanel(page)).toBeVisible();
+    expect(
+      await fundPanel(page).evaluate((d) => {
+        const body = d.querySelector('form')!;
+        return body.scrollWidth <= body.clientWidth;
+      }),
+    ).toBe(true);
   });
 });
