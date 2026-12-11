@@ -1703,15 +1703,17 @@ export default function App() {
   }, [undoStack.length, redoStack.length, handleUndo, handleRedo]);
 
   // --- Handlers for Cash Transactions & Funds ---
-  const handleAddTransaction = (newTx: Omit<CashTransaction, 'id'>) => {
+  const handleAddTransaction = (newTx: Omit<CashTransaction, 'id'>): CashTransaction | undefined => {
     const id = newId('tx');
     const tx: CashTransaction = { id, ...newTx };
     // Test ONLY this newly added movement against existing movements
     setTargetDuplicateTxIds([id]);
-    applyAction('Aggiunta movimento cassa', (prev) => ({
+    const applied = applyAction('Aggiunta movimento cassa', (prev) => ({
       ...prev,
       transactions: [tx, ...prev.transactions],
     }));
+    // Rifiutata (Drive non caricato, sola lettura): niente movimento da restituire (redesign 2b-2a).
+    if (!applied) return undefined;
     const current = appStateRef.current;
     const foundForNew = detectDuplicatesForNewTransactions(
       [id],
@@ -1725,6 +1727,7 @@ export default function App() {
     if (foundForNew.length > 0) {
       setIsDuplicatesModalOpen(true);
     }
+    return tx;
   };
 
   const handleUpdateTransaction = (updatedTx: CashTransaction) => {
@@ -2476,7 +2479,7 @@ export default function App() {
 
   /** Comandi delle azioni della ricerca e di "+ Incasso" (dopo navigateToSection). */
   const runIntent = (intent: AppIntent) => {
-    if (intent === 'new-transaction' || intent === 'new-event' || intent === 'new-booking') {
+    if (intent === 'new-transaction' || intent === 'new-expense' || intent === 'new-event' || intent === 'new-booking') {
       setPageRequest((prev) => ({ intent, seq: prev.seq + 1, armed: true }));
     } else if (intent === 'open-year-picker') {
       setIsYearPickerOpen(true);
@@ -2739,8 +2742,10 @@ export default function App() {
               onNavigateToArchive={() => navigateToSection('anno-archivio')}
               onOpenReceiptsRegistry={() => navigateToSection('ricevute')}
               receiptsCount={(appState.receipts || []).length}
-              openNewTransactionSignal={
-                pageRequest.armed && pageRequest.intent === 'new-transaction' ? pageRequest.seq : 0
+              newTransactionRequest={
+                pageRequest.armed && (pageRequest.intent === 'new-transaction' || pageRequest.intent === 'new-expense')
+                  ? { kind: pageRequest.intent === 'new-expense' ? 'expense' : 'income', seq: pageRequest.seq }
+                  : null
               }
             />
           )}

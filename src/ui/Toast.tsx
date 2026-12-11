@@ -12,6 +12,8 @@ export interface ToastOptions {
   tone?: 'success' | 'info' | 'danger';
   /** Se presente, il messaggio mostra "Annulla", che chiama questa funzione. */
   undo?: () => void;
+  /** Un secondo pulsante (es. "Emetti ricevuta"): chiude il messaggio e poi agisce, come "Annulla". */
+  action?: { label: string; onSelect: () => void };
   durationMs?: number;
 }
 
@@ -53,14 +55,17 @@ export function ToastProvider({ children }: { children: ReactNode }): JSX.Elemen
 
   const api = useMemo(() => ({ show, dismiss }), [show, dismiss]);
 
-  // "Annulla" agisce solo sul messaggio visibile in questo momento.
+  // "Annulla" e l'azione agiscono solo sul messaggio visibile in questo momento.
   const undoCurrent = () => {
     const undo = current?.undo;
     dismiss();
     undo?.();
   };
-
-  const tone = current?.tone ?? 'success';
+  const actCurrent = () => {
+    const action = current?.action;
+    dismiss();
+    action?.onSelect();
+  };
 
   return (
     <ToastContext.Provider value={api}>
@@ -70,22 +75,42 @@ export function ToastProvider({ children }: { children: ReactNode }): JSX.Elemen
         aria-live="polite"
         className="pointer-events-none fixed inset-x-0 bottom-16 z-50 flex justify-center px-4 pb-4 sm:bottom-0 sm:pb-6"
       >
-        {current && (
-          <div
-            key={current.key}
-            className="pointer-events-auto flex max-w-md items-center gap-3 rounded-card border border-border-strong bg-surface py-2 pl-4 pr-2 text-foreground shadow-sm"
-          >
-            <Icon icon={TONE_ICON[tone]} tone={tone} />
-            <p className="flex-1 text-base">{current.message}</p>
-            {current.undo && (
-              <Button variant="ghost" onClick={undoCurrent}>
-                {t('common.actions.undo')}
-              </Button>
-            )}
-          </div>
-        )}
+        {current && <ToastCard key={current.key} toast={current} onUndo={undoCurrent} onAction={actCurrent} />}
       </div>
     </ToastContext.Provider>
+  );
+}
+
+/** Il riquadro di un messaggio, con "Annulla" e l'eventuale azione. */
+export function ToastCard({
+  toast,
+  onUndo,
+  onAction,
+}: {
+  toast: ToastOptions;
+  onUndo: () => void;
+  onAction: () => void;
+}): JSX.Element {
+  const tone = toast.tone ?? 'success';
+  return (
+    <div className="pointer-events-auto flex max-w-md flex-wrap items-center gap-3 rounded-card border border-border-strong bg-surface py-2 pl-4 pr-2 text-foreground shadow-sm">
+      <Icon icon={TONE_ICON[tone]} tone={tone} />
+      <p className="flex-1 text-base">{toast.message}</p>
+      {(toast.undo || toast.action) && (
+        <div className="flex items-center gap-1">
+          {toast.undo && (
+            <Button variant="ghost" onClick={onUndo}>
+              {t('common.actions.undo')}
+            </Button>
+          )}
+          {toast.action && (
+            <Button variant="ghost" onClick={onAction}>
+              {toast.action.label}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -48,6 +48,8 @@ test.describe('Controllo movimenti duplicati', () => {
     await expect(page.getByRole('button', { name: /Simula Duplicati/ })).toHaveCount(0);
 
     // Aprendo la finestra dei duplicati senza movimenti nuovi: nessun controllo manuale né simulazione
+    // Redesign 2b-2a: il comando sta nel menu "Altro" della testata, con lo stesso id.
+    await page.getByTestId('cash-header').getByRole('button', { name: 'Altro' }).click();
     await page.locator('#btn-cashflow-open-duplicates-modal').click();
     await expect(page.locator('#duplicate-modal-title')).toBeVisible();
     await expect(page.locator('#btn-run-manual-full-duplicate-scan')).toHaveCount(0);
@@ -57,8 +59,8 @@ test.describe('Controllo movimenti duplicati', () => {
     // Nuovo incasso oggi, stessa persona e stesso importo: il controllo parte da solo
     await page.locator('#btn-cashflow-add-transaction').click();
     await page.locator('#input-cashflow-new-amount').fill('130');
-    await page.getByPlaceholder('Es. Caparra Rifugio Del Freo Mario Rossi').fill('Saldo Rifugio Rossi Mario');
-    await page.getByRole('button', { name: 'Salva Movimento' }).click();
+    await page.getByLabel('Causale').fill('Saldo Rifugio Rossi Mario');
+    await page.getByRole('dialog', { name: 'Registra incasso' }).getByRole('button', { name: 'Registra incasso' }).click();
 
     await expect(page.locator('#duplicate-modal-title')).toBeVisible();
     await expect(page.locator('body')).toContainText('Mario');

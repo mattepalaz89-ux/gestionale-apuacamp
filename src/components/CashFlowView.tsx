@@ -1,24 +1,14 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   FileSpreadsheet,
-  Plus,
   Search,
   Trash2,
   Printer,
-  Download,
-  Upload,
-  RotateCcw,
   Edit3,
-  Wallet,
   HardDrive,
   ExternalLink,
-  RefreshCw,
   Paperclip,
-  Archive,
   AlertTriangle,
-  CopyCheck,
-  Undo2,
-  Redo2,
   CheckSquare,
   Square,
   ArrowUpDown,
@@ -51,7 +41,21 @@ import {
 import { todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
 import { RecurringExpensesPanel } from './RecurringExpensesPanel';
-import { TransactionDateSelector } from './TransactionDateSelector';
+import { CashHeader, type ImportMode } from '../cash/CashHeader';
+import { TransactionPanel } from '../cash/TransactionPanel';
+import {
+  CASH_CATEGORIES,
+  PAYMENT_METHODS,
+  newTransactionForm,
+  savedMessage,
+  transactionFromForm,
+  type LastChoice,
+  type TransactionFormValues,
+  type TransactionKind,
+} from '../cash/transactionForm';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { useToast } from '../ui/Toast';
+import { t } from '../i18n';
 import {
   exportTransactionsToCSV,
   exportAccountingToExcel,
@@ -88,7 +92,8 @@ interface CashFlowViewProps {
   ) => void;
   onDeleteRecurringExpense?: (id: string) => void;
   onRegisterRecurringOccurrences?: (newTransactions: Omit<CashTransaction, 'id'>[]) => void;
-  onAddTransaction: (tx: Omit<CashTransaction, 'id'>) => void;
+  /** Restituisce il movimento creato, oppure niente se l'app ha rifiutato la modifica. */
+  onAddTransaction: (tx: Omit<CashTransaction, 'id'>) => CashTransaction | void;
   onUpdateTransaction?: (tx: CashTransaction) => void;
   onDeleteTransaction: (id: string) => void;
   onDeleteMultipleTransactions?: (ids: string[]) => void;
@@ -107,13 +112,8 @@ interface CashFlowViewProps {
   onNavigateToArchive?: () => void;
   onOpenReceiptsRegistry?: () => void;
   receiptsCount?: number;
-  canUndo?: boolean;
-  lastUndoLabel?: string | null;
-  onUndo?: () => void;
-  canRedo?: boolean;
-  onRedo?: () => void;
-  /** Quando cambia e vale più di 0 apre il modulo "nuovo movimento" (ricerca, "+ Incasso"). */
-  openNewTransactionSignal?: number;
+  /** Richiesta della ricerca o di "+ Incasso": a ogni nuovo `seq` si apre il pannello del movimento. */
+  newTransactionRequest?: { kind: TransactionKind; seq: number } | null;
 }
 
 export const CashFlowView: React.FC<CashFlowViewProps> = ({
@@ -144,12 +144,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   onNavigateToArchive,
   onOpenReceiptsRegistry,
   receiptsCount = 0,
-  canUndo = false,
-  lastUndoLabel = null,
-  onUndo,
-  canRedo = false,
-  onRedo,
-  openNewTransactionSignal = 0,
+  newTransactionRequest = null,
 }) => {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -164,8 +159,6 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     linkLabel?: string;
   } | null>(null);
   const [isSyncingGoogle, setIsSyncingGoogle] = useState(false);
-  const [isImportDrawerOpen, setIsImportDrawerOpen] = useState(false);
-  const [excelImportMode, setExcelImportMode] = useState<'append' | 'replace'>('append');
 
   // Multi-select state for bulk deletion
   const [selectedTxIds, setSelectedTxIds] = useState<Set<string>>(new Set());
@@ -222,33 +215,25 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   const [newCustomAccInitial, setNewCustomAccInitial] = useState('0');
 
   // Modal State for adding transaction
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [newDateMode, setNewDateMode] = useState<'today' | 'custom'>('today');
-  const [newDate, setNewDate] = useState(() => todayIso());
+  // Pannello "Registra incasso / spesa" (redesign 2b-2a): `seq` lo fa ripartire da capo a ogni apertura.
+  const toast = useToast();
+  const [newTx, setNewTx] = useState<{ seq: number; initial: TransactionFormValues } | null>(null);
+  const newTxSeq = useRef(0);
+  const lastChoice = useRef<LastChoice | undefined>(undefined);
+  const [isZeroConfirmOpen, setIsZeroConfirmOpen] = useState(false);
+  // Il messaggio di conferma agisce dopo il salvataggio: usa le funzioni più recenti.
+  const latest = useRef({ onDeleteTransaction, onOpenReceiptModalForTransaction });
+  latest.current = { onDeleteTransaction, onOpenReceiptModalForTransaction };
 
-  // Stesso codice del pulsante "Aggiungi Movimento": data di oggi, modulo aperto.
-  const openNewTransactionForm = () => {
-    setNewDateMode('today');
-    setNewDate(todayIso());
-    setIsAddModalOpen(true);
+  const openNewTransaction = (kind: TransactionKind) => {
+    newTxSeq.current += 1;
+    setNewTx({ seq: newTxSeq.current, initial: newTransactionForm(kind, todayIso(), lastChoice.current) });
   };
 
   useEffect(() => {
-    if (openNewTransactionSignal > 0) openNewTransactionForm();
-    // Solo quando arriva un nuovo segnale.
-  }, [openNewTransactionSignal]);
-
-  const [newCategory, setNewCategory] = useState<CashCategory>('Evento');
-  const [newMethod, setNewMethod] = useState<PaymentMethod>('Bonifico');
-  const [newAccountId, setNewAccountId] = useState<PaymentAccountId | ''>('');
-  const [newMemberId, setNewMemberId] = useState<string>('');
-  const [newStaffId, setNewStaffId] = useState<string>('');
-  const [newStaffPaymentKind, setNewStaffPaymentKind] =
-    useState<StaffPaymentKind>('compenso_sportivo');
-  const [newRelatedEventId, setNewRelatedEventId] = useState<string>('');
-  const [newType, setNewType] = useState<'income' | 'expense'>('income');
-  const [newAmount, setNewAmount] = useState<string>('');
-  const [newDescription, setNewDescription] = useState<string>('');
+    if (newTransactionRequest && newTransactionRequest.seq > 0) openNewTransaction(newTransactionRequest.kind);
+    // Solo quando arriva una nuova richiesta.
+  }, [newTransactionRequest?.seq]);
 
   const totals = calculateCashTotals(
     transactions,
@@ -263,30 +248,8 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     }
   );
 
-  const categories: CashCategory[] = [
-    'Evento',
-    'SummerCamp',
-    'Selva',
-    'Tessere',
-    'Staff',
-    'Tasse e Formalità',
-    'Servizi esterni',
-    'Acquisto Strumenti',
-    'Gadget',
-    'Marketing',
-    'Bandi e Fondi Pubbl',
-    'Donazioni enti',
-    'Altro',
-  ];
-
-  const methods: PaymentMethod[] = [
-    'Bonifico',
-    'Contanti',
-    'POS',
-    'Bancomat',
-    'Paypal',
-    'Pagam Online',
-  ];
+  const categories = CASH_CATEGORIES;
+  const methods = PAYMENT_METHODS;
 
   const filteredTransactions = useMemo(() => {
     const filtered = transactions.filter((t) => {
@@ -466,48 +429,21 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     });
   };
 
-  const handleCreateTransaction = (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsed = parseAmount(newAmount);
-    if (isNaN(parsed) || parsed <= 0 || !newDescription.trim()) return;
-
-    const effectiveDate =
-      newDateMode === 'today' ? todayIso() : newDate;
-
-    const linkedMember = newMemberId
-      ? members.find((m) => m.id === newMemberId)
-      : undefined;
-    const effectiveAccountId: PaymentAccountId | undefined =
-      newMethod === 'Paypal'
-        ? newAccountId ||
-          (newType === 'expense'
-            ? profile.paypalExpenseSourceAccount || 'banca'
-            : 'paypal')
-        : newAccountId || undefined;
-
-    onAddTransaction({
-      date: effectiveDate,
-      category: newCategory,
-      method: newMethod,
-      accountId: effectiveAccountId,
-      memberId: newMemberId || undefined,
-      relatedMemberName: linkedMember ? linkedMember.childName : undefined,
-      staffId: newCategory === 'Staff' && newStaffId ? newStaffId : undefined,
-      staffPaymentKind:
-        newCategory === 'Staff' && newStaffId ? newStaffPaymentKind : undefined,
-      relatedEventId: newRelatedEventId || undefined,
-      income: newType === 'income' ? parsed : null,
-      expense: newType === 'expense' ? parsed : null,
-      description: newDescription.trim(),
+  const handleSaveNewTransaction = (v: TransactionFormValues) => {
+    const saved = onAddTransaction(transactionFromForm(v, members, profile));
+    // Modifica rifiutata (Drive non caricato, sola lettura): il pannello resta aperto con i dati scritti.
+    if (!saved) return;
+    lastChoice.current = { category: v.category, method: v.method };
+    setNewTx(null);
+    const isIncome = v.type === 'income';
+    toast.show({
+      message: savedMessage(saved),
+      undo: () => latest.current.onDeleteTransaction(saved.id),
+      action: isIncome
+        ? { label: t('cash.saved.receipt'), onSelect: () => latest.current.onOpenReceiptModalForTransaction(saved) }
+        : undefined,
+      durationMs: isIncome ? 10_000 : undefined,
     });
-
-    setIsAddModalOpen(false);
-    setNewAmount('');
-    setNewDescription('');
-    setNewAccountId('');
-    setNewMemberId('');
-    setNewStaffId('');
-    setNewRelatedEventId('');
   };
 
   const handleSaveFunds = (e: React.FormEvent) => {
@@ -534,7 +470,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     setIsFundModalOpen(false);
   };
 
-  const handleUploadCashFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadCashFile = async (e: React.ChangeEvent<HTMLInputElement>, excelImportMode: ImportMode) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -704,262 +640,39 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     }
   };
 
+  // Dopo la conferma (ConfirmDialog di pericolo, redesign 2b-2a); resta annullabile dall'intestazione.
   const handleZeroCashFlow = () => {
-    if (
-      confirm(
-        `Confermi l'azzeramento completo dei flussi di cassa e del fondo iniziale dell'anno ${profile.activeYear}?`
-      )
-    ) {
-      onImportTransactions([], 'replace', {
-        initialFund: 0,
-        initialFundBank: 0,
-        initialFundCash: 0,
-      });
-      setBannerMsg({
-        type: 'ok',
-        text: `Flussi di cassa azzerati per l'esercizio ${profile.activeYear}.`,
-      });
-    }
+    setIsZeroConfirmOpen(false);
+    onImportTransactions([], 'replace', {
+      initialFund: 0,
+      initialFundBank: 0,
+      initialFundCash: 0,
+    });
+    setBannerMsg({
+      type: 'ok',
+      text: `Flussi di cassa azzerati per l'esercizio ${profile.activeYear}.`,
+    });
   };
 
   return (
     <div className="space-y-5">
-      {/* Streamlined Top Bar + Undo/Redo + Collapsible Import / Google Sheets / Strumenti Drawer */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-emerald-600" />
-              <span>Contabilità & Libro Cassa {profile.activeYear}</span>
-            </h3>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Undo / Redo Buttons */}
-            {onUndo && (
-              <div className="flex items-center">
-                <button
-                  id="btn-cashflow-undo"
-                  type="button"
-                  onClick={onUndo}
-                  disabled={!canUndo}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold border transition-colors ${
-                    onRedo ? 'rounded-l-lg' : 'rounded-lg'
-                  } ${
-                    canUndo
-                      ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-200 shadow-2xs'
-                      : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
-                  }`}
-                  title={
-                    canUndo && lastUndoLabel
-                      ? `Annulla ultima operazione: ${lastUndoLabel} (Ctrl+Z)`
-                      : 'Nessuna operazione recente da annullare'
-                  }
-                >
-                  <Undo2 className="w-3.5 h-3.5" />
-                  <span>
-                    {canUndo && lastUndoLabel ? `Annulla (${lastUndoLabel})` : 'Annulla'}
-                  </span>
-                </button>
-                {onRedo && (
-                  <button
-                    id="btn-cashflow-redo"
-                    type="button"
-                    onClick={onRedo}
-                    disabled={!canRedo}
-                    className={`p-1.5 text-xs font-semibold border border-l-0 rounded-r-lg transition-colors ${
-                      canRedo
-                        ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-200'
-                        : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
-                    }`}
-                    title="Ripeti operazione annullata (Ctrl+Y)"
-                  >
-                    <Redo2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            )}
-
-            {onOpenDuplicatesModal && (
-              <button
-                id="btn-cashflow-open-duplicates-modal"
-                type="button"
-                onClick={onOpenDuplicatesModal}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                  duplicateGroups.length > 0
-                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border-amber-300 shadow-2xs'
-                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-                }`}
-                title="Apri il popup di controllo ed eliminazione movimenti duplicati (stessa persona e stesso importo entro 10 giorni)"
-              >
-                {duplicateGroups.length > 0 ? (
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
-                ) : (
-                  <CopyCheck className="w-3.5 h-3.5 text-emerald-600" />
-                )}
-                <span>
-                  {duplicateGroups.length > 0
-                    ? `Alert Duplicati (${totalExtraDuplicatesCount})`
-                    : 'Controlla Duplicati'}
-                </span>
-              </button>
-            )}
-
-            <button
-              onClick={handleExportAccountingExcel}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Esporta Excel (.xlsx)</span>
-            </button>
-
-            <button
-              id="btn-cashflow-toggle-import-drawer"
-              type="button"
-              onClick={() => setIsImportDrawerOpen((prev) => !prev)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                isImportDrawerOpen
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200'
-              }`}
-              title="Apri o chiudi il cassetto per importare da Excel/CSV, sincronizzare Google Sheets o archiviare l'annualità"
-            >
-              <Upload className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Importa / Google Sheets & Strumenti {isImportDrawerOpen ? '▴' : '▾'}</span>
-            </button>
-          </div>
-        </div>
-
-        {isImportDrawerOpen && (
-          <div
-            id="cashflow-import-drawer-panel"
-            className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs animate-in fade-in duration-150"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-slate-600 font-medium">Modalità importazione Excel/CSV:</span>
-              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setExcelImportMode('append')}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    excelImportMode === 'append'
-                      ? 'bg-emerald-700 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                  title="Aggiunge i movimenti del file Excel a quelli già presenti"
-                >
-                  Accoda ai presenti
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExcelImportMode('replace')}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    excelImportMode === 'replace'
-                      ? 'bg-amber-600 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                  title="Sostituisce tutti i movimenti correnti con quelli del file Excel caricato"
-                >
-                  Sostituisci cassa corrente
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => downloadEmptyExcelTemplate('cassa', profile.name, profile.activeYear)}
-                title="Scarica Modello Cassa Vuoto (.xlsx)"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Modello Cassa Vuoto</span>
-              </button>
-
-              <label
-                title="Importa movimenti di cassa da file Excel (.xlsx) o CSV"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>
-                  {excelImportMode === 'replace'
-                    ? 'Importa e Sostituisci Excel/CSV'
-                    : 'Importa Cassa Excel/CSV'}
-                </span>
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleUploadCashFile}
-                  className="hidden"
-                />
-              </label>
-
-              <button
-                onClick={handleSyncAccountingGoogleSheet}
-                disabled={isSyncingGoogle}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
-                title="Salva o aggiorna il foglio contabilità nella cartella Google Drive Gestionale ASD / 02_Contabilita_e_Cassa"
-              >
-                {isSyncingGoogle ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <HardDrive className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {profile.accountingGoogleSheetId
-                    ? 'Aggiorna Google Sheets'
-                    : 'Salva su Google Sheets'}
-                </span>
-              </button>
-
-              {profile.accountingGoogleSheetUrl && (
-                <a
-                  href={profile.accountingGoogleSheetUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
-                >
-                  <span>Apri Foglio Google</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-
-              {onOpenReceiptsRegistry && (
-                <button
-                  type="button"
-                  onClick={onOpenReceiptsRegistry}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
-                  title="Apri il Registro Progressivo delle Ricevute Emesse e verifica la numerazione per il 730"
-                >
-                  <Printer className="w-3.5 h-3.5 text-indigo-700" />
-                  <span>Registro Ricevute ({receiptsCount})</span>
-                </button>
-              )}
-
-              {onNavigateToArchive && (
-                <button
-                  onClick={onNavigateToArchive}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
-                  title="Archivia l'annualità corrente e passa al nuovo anno"
-                >
-                  <Archive className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Archivia Anno {profile.activeYear}</span>
-                </button>
-              )}
-
-              {(transactions.length > 0 || initialFund > 0) && (
-                <button
-                  onClick={handleZeroCashFlow}
-                  title={`Azzera Cassa ${profile.activeYear}`}
-                  className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Azzera Cassa</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+      <CashHeader
+        profile={profile}
+        duplicateCount={totalExtraDuplicatesCount}
+        receiptsCount={receiptsCount}
+        busy={isSyncingGoogle}
+        canZero={transactions.length > 0 || initialFund > 0}
+        onAddIncome={() => openNewTransaction('income')}
+        onAddExpense={() => openNewTransaction('expense')}
+        onOpenDuplicates={onOpenDuplicatesModal}
+        onExportExcel={handleExportAccountingExcel}
+        onImportFile={handleUploadCashFile}
+        onDownloadTemplate={() => downloadEmptyExcelTemplate('cassa', profile.name, profile.activeYear)}
+        onSyncSheet={handleSyncAccountingGoogleSheet}
+        onOpenReceiptsRegistry={onOpenReceiptsRegistry}
+        onArchiveYear={onNavigateToArchive}
+        onZero={() => setIsZeroConfirmOpen(true)}
+      />
 
       {/* Prominent Clickable Duplicate Alert Banner inside CashFlowView */}
       {duplicateGroups.length > 0 && onOpenDuplicatesModal && (
@@ -1027,16 +740,6 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         >
           <span className="font-medium">{bannerMsg.text}</span>
           <div className="flex items-center gap-3">
-            {canUndo && onUndo && (
-              <button
-                type="button"
-                onClick={onUndo}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-slate-300 text-slate-800 font-bold hover:bg-slate-100 transition-colors"
-              >
-                <Undo2 className="w-3 h-3" />
-                <span>Annulla Operazione</span>
-              </button>
-            )}
             {bannerMsg.linkUrl && (
               <a
                 href={bannerMsg.linkUrl}
@@ -1306,15 +1009,6 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
             className="flex items-center justify-center p-2 text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors shadow-2xs"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-          </button>
-
-          <button
-            id="btn-cashflow-add-transaction"
-            onClick={openNewTransactionForm}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Aggiungi Movimento</span>
           </button>
         </div>
       </div>
@@ -2139,279 +1833,28 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         </div>
       )}
 
-      {/* Add Transaction Modal */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-6 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="font-bold text-slate-900 text-base">
-                Registra Nuovo Movimento Cassa
-              </h3>
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
+      <TransactionPanel
+        key={newTx?.seq ?? 0}
+        open={newTx !== null}
+        initial={newTx?.initial ?? newTransactionForm('income', todayIso())}
+        today={todayIso()}
+        profile={profile}
+        members={members}
+        staff={staff}
+        events={events}
+        onSubmit={handleSaveNewTransaction}
+        onClose={() => setNewTx(null)}
+      />
 
-            <form onSubmit={handleCreateTransaction} className="space-y-4 text-xs">
-              <div className="flex rounded-lg border border-slate-200 p-1 bg-slate-50">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewType('income');
-                    if (newMethod === 'Paypal') setNewAccountId('paypal');
-                  }}
-                  className={`flex-1 py-2 rounded-md font-semibold text-center transition-all ${
-                    newType === 'income'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Entrata (+)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewType('expense');
-                    if (newMethod === 'Paypal') {
-                      setNewAccountId(profile.paypalExpenseSourceAccount || 'banca');
-                    }
-                  }}
-                  className={`flex-1 py-2 rounded-md font-semibold text-center transition-all ${
-                    newType === 'expense'
-                      ? 'bg-rose-700 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Uscita / Spesa (-)
-                </button>
-              </div>
-
-              <TransactionDateSelector
-                mode={newDateMode}
-                customDate={newDate}
-                onChangeMode={setNewDateMode}
-                onChangeCustomDate={setNewDate}
-                label="Con quale data vuoi registrare questo movimento nel Flusso di Cassa?"
-                idPrefix="cashflow-new-tx"
-              />
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Importo (€) *</label>
-                  <input
-                    id="input-cashflow-new-amount"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    placeholder="Es. 130.00"
-                    value={newAmount}
-                    onChange={(e) => setNewAmount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Categoria *</label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value as CashCategory)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    {categories.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Canale Pagamento *
-                  </label>
-                  <select
-                    value={newMethod}
-                    onChange={(e) => {
-                      const nextM = e.target.value as PaymentMethod;
-                      setNewMethod(nextM);
-                      if (nextM === 'Paypal') {
-                        setNewAccountId(
-                          newType === 'expense'
-                            ? profile.paypalExpenseSourceAccount || 'banca'
-                            : 'paypal'
-                        );
-                      } else {
-                        setNewAccountId('');
-                      }
-                    }}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    {methods.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {(newMethod === 'Paypal' ||
-                (profile.customPaymentAccounts && profile.customPaymentAccounts.length > 0)) && (
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
-                  <label className="block text-slate-800 font-semibold">
-                    {newMethod === 'Paypal'
-                      ? newType === 'expense'
-                        ? 'Strumento di pagamento usato dentro PayPal (da quale conto esce?)'
-                        : 'Conto di destinazione entrata PayPal'
-                      : 'Conto su cui registrare il movimento'}
-                  </label>
-                  <select
-                    value={
-                      newAccountId ||
-                      (newMethod === 'Paypal'
-                        ? newType === 'expense'
-                          ? profile.paypalExpenseSourceAccount || 'banca'
-                          : 'paypal'
-                        : newMethod === 'Contanti'
-                        ? 'cassa'
-                        : 'banca')
-                    }
-                    onChange={(e) => setNewAccountId(e.target.value as PaymentAccountId)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="banca">
-                      Conto Corrente Bancario (carta/IBAN collegato - predefinito per uscite)
-                    </option>
-                    <option value="paypal">Saldo Conto PayPal</option>
-                    <option value="cassa">Cassa Contanti</option>
-                    {(profile.customPaymentAccounts || []).map((ca) => (
-                      <option key={ca.id} value={ca.id}>
-                        {ca.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Socio collegato (opzionale)
-                  </label>
-                  <select
-                    value={newMemberId}
-                    onChange={(e) => setNewMemberId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="">-- Nessun socio collegato --</option>
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.childName}{' '}
-                        {m.membershipCardNumber ? `(Tess. ${m.membershipCardNumber})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {newCategory === 'Staff' && staff.length > 0 && (
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Collaboratore sportivo collegato
-                    </label>
-                    <select
-                      value={newStaffId}
-                      onChange={(e) => setNewStaffId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                    >
-                      <option value="">-- Nessun collaboratore --</option>
-                      {staff.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.role})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {newCategory === 'Staff' && newStaffId && (
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Natura erogazione collaboratore (D.Lgs. 36/2021)
-                  </label>
-                  <select
-                    value={newStaffPaymentKind}
-                    onChange={(e) =>
-                      setNewStaffPaymentKind(e.target.value as StaffPaymentKind)
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="compenso_sportivo">
-                      Compenso sportivo / collaboratore (concorre alle soglie 5.000 € / 15.000 €)
-                    </option>
-                    <option value="rimborso_spese">
-                      Rimborso spese documentato / piè di lista (escluso dalle soglie)
-                    </option>
-                  </select>
-                </div>
-              )}
-
-              {events.length > 0 && (
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Associa a un Evento (opzionale — entra nel report costi/incassi dell&apos;evento)
-                  </label>
-                  <select
-                    id="select-cashflow-new-event"
-                    value={newRelatedEventId}
-                    onChange={(e) => setNewRelatedEventId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="">-- Nessun evento associato --</option>
-                    {events.map((ev) => (
-                      <option key={ev.id} value={ev.id}>
-                        {ev.name} ({ev.date})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-slate-700 font-medium mb-1">
-                  Descrizione / Dettagli *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Es. Caparra Rifugio Del Freo Mario Rossi"
-                  value={newDescription}
-                  onChange={(e) => setNewDescription(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold shadow-xs"
-                >
-                  Salva Movimento
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={isZeroConfirmOpen}
+        tone="danger"
+        title={t('cash.zero.title', { year: profile.activeYear })}
+        description={t('cash.zero.description', { year: profile.activeYear })}
+        confirmLabel={t('cash.zero.confirm')}
+        onConfirm={handleZeroCashFlow}
+        onCancel={() => setIsZeroConfirmOpen(false)}
+      />
     </div>
   );
 };

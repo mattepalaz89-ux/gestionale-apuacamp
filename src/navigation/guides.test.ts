@@ -62,4 +62,22 @@ describe('azioni di ricerca di Eventi', () => {
   it('"Iscritti e bisogni speciali" resta un collegamento alla pagina', () => {
     assert.equal(action('iscrizioni')?.intent, undefined);
   });
+
+  it('Cassa: 5 righe, le prime due registrano un incasso e una spesa (tappa 2b-2a)', () => {
+    const items = PAGE_GUIDES.cassa ?? [];
+    assert.deepEqual(
+      items.map((i) => t(i.textKey)),
+      [
+        'Registra un incasso: importo, categoria, canale e causale',
+        'Registra una spesa',
+        'Dopo un incasso puoi emettere la ricevuta dal messaggio di conferma',
+        'Importa o esporta i movimenti dal menu Altro',
+        'Controlla i movimenti doppi dal menu Altro',
+      ],
+    );
+    assert.deepEqual(
+      items.map((i) => i.intent),
+      ['new-transaction', 'new-expense', undefined, undefined, undefined],
+    );
+  });
 });

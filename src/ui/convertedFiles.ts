@@ -59,4 +59,8 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/events/PaymentCashDialog.tsx',
   'src/events/HomonymDialog.tsx',
   'src/components/EventsView.tsx',
+  // Redesign 2b-2a — Cassa: incasso rapido.
+  'src/cash/transactionForm.ts',
+  'src/cash/TransactionPanel.tsx',
+  'src/cash/CashHeader.tsx',
 ];

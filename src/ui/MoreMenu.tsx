@@ -6,6 +6,8 @@ import { t } from '../i18n';
 
 export interface MoreMenuItem {
   id: string;
+  /** Id da mettere sulla voce nel DOM, per conservare un id già usato (es. dalle prove). */
+  domId?: string;
   label: string;
   icon?: LucideIcon;
   onSelect: () => void;
@@ -38,16 +40,22 @@ export function MoreMenu({ label, items, iconOnly = false, size = 'md' }: MoreMe
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const enabled = items.map((item, i) => (item.disabled ? -1 : i)).filter((i) => i >= 0);
 
-  // Posizione del menu rispetto alla finestra, sotto il pulsante e allineato a destra.
-  // Altezza stimata: una voce è alta 44 px, più il margine interno. Se sotto non c'è posto, si apre in su.
+  // Posizione del menu rispetto alla finestra, sotto il pulsante: allineato a destra, oppure a sinistra
+  // se il pulsante sta nella metà sinistra (sul telefono il menu uscirebbe dallo schermo). Mai più largo
+  // della finestra. Altezza stimata: una voce è alta 44 px, più il margine interno. Se sotto non c'è posto,
+  // si apre in su.
   const menuPosition = (): CSSProperties => {
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return {};
     const estimated = items.length * 44 + 8;
-    const right = Math.max(window.innerWidth - rect.right, 0);
+    const alignLeft = rect.left + rect.width / 2 < window.innerWidth / 2;
+    const offset = Math.max(alignLeft ? rect.left : window.innerWidth - rect.right, 0);
+    const horizontal: CSSProperties = alignLeft
+      ? { left: offset, maxWidth: window.innerWidth - offset }
+      : { right: offset, maxWidth: window.innerWidth - offset };
     return rect.bottom + 4 + estimated > window.innerHeight && rect.top > estimated
-      ? { bottom: window.innerHeight - rect.top + 4, right }
-      : { top: rect.bottom + 4, right };
+      ? { bottom: window.innerHeight - rect.top + 4, ...horizontal }
+      : { top: rect.bottom + 4, ...horizontal };
   };
 
   const focusItem = (index: number | undefined) => {
@@ -159,6 +167,7 @@ export function MoreMenu({ label, items, iconOnly = false, size = 'md' }: MoreMe
           {items.map((item, i) => (
             <button
               key={item.id}
+              id={item.domId}
               ref={(el) => {
                 itemRefs.current[i] = el;
               }}

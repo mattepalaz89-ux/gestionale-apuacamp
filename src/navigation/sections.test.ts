@@ -96,7 +96,7 @@ describe('elenco delle sezioni', () => {
     const action = (sectionId: Parameters<typeof getSection>[0], id: string) =>
       getSection(sectionId).actions.find((a) => a.id === id);
     assert.equal(action('cassa', 'registra-incasso')?.intent, 'new-transaction');
-    assert.equal(action('cassa', 'registra-spesa')?.intent, 'new-transaction');
+    assert.equal(action('cassa', 'registra-spesa')?.intent, 'new-expense');
     assert.equal(action('anno-archivio', 'cambia-anno')?.intent, 'open-year-picker');
   });
 

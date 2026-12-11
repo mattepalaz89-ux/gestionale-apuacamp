@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ToastProvider, useToast, TOAST_DEFAULT_MS } from './Toast';
+import { ToastCard, ToastProvider, useToast, TOAST_DEFAULT_MS } from './Toast';
 
 // Redesign tappa 1b — Messaggio temporaneo con "Annulla" (spec §7.4: circa 5 secondi).
 
@@ -27,5 +27,23 @@ describe('Toast', () => {
     );
     assert.match(html, /role="status"/);
     assert.match(html, /aria-live="polite"/);
+  });
+
+  it('con "action" il messaggio ha un secondo pulsante accanto ad "Annulla" (tappa 2b-2a)', () => {
+    const html = renderToStaticMarkup(
+      <ToastCard
+        toast={{ message: 'Incasso di 20,50 € registrato', undo: () => {}, action: { label: 'Emetti ricevuta', onSelect: () => {} } }}
+        onUndo={() => {}}
+        onAction={() => {}}
+      />,
+    );
+    assert.match(html, /Incasso di 20,50 € registrato/);
+    assert.match(html, />Annulla</);
+    assert.match(html, />Emetti ricevuta</);
+  });
+
+  it('senza "action" nessun secondo pulsante', () => {
+    const html = renderToStaticMarkup(<ToastCard toast={{ message: 'Fatto' }} onUndo={() => {}} onAction={() => {}} />);
+    assert.doesNotMatch(html, /<button/);
   });
 });

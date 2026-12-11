@@ -19,4 +19,11 @@ export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
     { textKey: 'events.guide.payments' },
     { textKey: 'events.guide.import' },
   ],
+  cassa: [
+    { textKey: 'cash.guide.addIncome', intent: 'new-transaction' },
+    { textKey: 'cash.guide.addExpense', intent: 'new-expense' },
+    { textKey: 'cash.guide.receipt' },
+    { textKey: 'cash.guide.importExport' },
+    { textKey: 'cash.guide.duplicates' },
+  ],
 };

@@ -129,9 +129,9 @@ describe('GuidePanel', () => {
 
   it('una pagina non ancora convertita mostra la guida di oggi', () => {
     const html = renderToStaticMarkup(
-      <GuidePanel open sectionId="cassa" view="cashflow" onClose={noop} onOpenFullManual={noop} onRunIntent={noop} />,
+      <GuidePanel open sectionId="soci" view="members" onClose={noop} onOpenFullManual={noop} onRunIntent={noop} />,
     );
     assert.doesNotMatch(html, /Cosa puoi fare qui/);
-    assert.ok(decoded(html).includes(getPageGuide('cashflow').title));
+    assert.ok(decoded(html).includes(getPageGuide('members').title));
   });
 });

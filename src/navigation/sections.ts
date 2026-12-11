@@ -74,7 +74,7 @@ export type SectionId =
 export type BadgeSource = 'notifications' | 'members' | 'activeCards' | 'gadgetOrders' | 'grants';
 
 /** Comandi che l'app sa aprire direttamente quando si sceglie un'azione dalla ricerca. */
-export type AppIntent = 'new-transaction' | 'open-year-picker' | 'new-event' | 'new-booking';
+export type AppIntent = 'new-transaction' | 'new-expense' | 'open-year-picker' | 'new-event' | 'new-booking';
 
 export interface SectionAction {
   id: string;
@@ -231,7 +231,7 @@ export const SECTIONS: readonly Section[] = [
         id: 'registra-spesa',
         titleKey: 'nav.actions.cassa.registra-spesa',
         keywords: ['spesa', 'uscita', 'pagamento'],
-        intent: 'new-transaction',
+        intent: 'new-expense',
       },
       { id: 'duplicati', titleKey: 'nav.actions.cassa.duplicati', keywords: ['doppioni', 'duplicati'] },
     ],
