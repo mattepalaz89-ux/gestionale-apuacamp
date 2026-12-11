@@ -80,6 +80,7 @@ export type AppIntent =
   | 'open-funds'
   | 'new-recurring'
   | 'export-accounting'
+  | 'open-resolved-alerts'
   | 'open-year-picker'
   | 'new-event'
   | 'new-booking';
@@ -128,7 +129,14 @@ export const SECTIONS: readonly Section[] = [
     keywords: ['notifiche', 'avvisi', 'da fare', 'promemoria'],
     view: 'notifications',
     badge: 'notifications',
-    actions: [],
+    actions: [
+      {
+        id: 'avvisi-risolti',
+        titleKey: 'nav.actions.oggi.avvisi-risolti',
+        keywords: ['archivio', 'risolti', 'rimandati', 'riapri'],
+        intent: 'open-resolved-alerts',
+      },
+    ],
   },
   {
     id: 'andamento',
@@ -155,8 +163,16 @@ export const SECTIONS: readonly Section[] = [
     view: 'members',
     badge: 'members',
     actions: [
-      { id: 'nuovo-socio', titleKey: 'nav.actions.soci.nuovo-socio', keywords: ['iscrivi', 'nuovo socio', 'anagrafica'] },
-      { id: 'modulo-google', titleKey: 'nav.actions.soci.modulo-google', keywords: ['modulo', 'form', 'iscrizione online'] },
+      {
+        id: 'nuovo-socio',
+        titleKey: 'nav.actions.soci.nuovo-socio',
+        keywords: ['iscrivi', 'nuovo socio', 'anagrafica'],
+      },
+      {
+        id: 'modulo-google',
+        titleKey: 'nav.actions.soci.modulo-google',
+        keywords: ['modulo', 'form', 'iscrizione online'],
+      },
     ],
   },
   {
@@ -180,7 +196,11 @@ export const SECTIONS: readonly Section[] = [
     keywords: ['collaboratori', 'istruttori', 'compensi', 'rimborsi'],
     view: 'staff',
     actions: [
-      { id: 'compenso', titleKey: 'nav.actions.staff.compenso', keywords: ['compenso', 'rimborso', 'liquidazione', 'quietanza'] },
+      {
+        id: 'compenso',
+        titleKey: 'nav.actions.staff.compenso',
+        keywords: ['compenso', 'rimborso', 'liquidazione', 'quietanza'],
+      },
       {
         id: 'nuovo-collaboratore',
         titleKey: 'nav.actions.staff.nuovo-collaboratore',
@@ -225,7 +245,11 @@ export const SECTIONS: readonly Section[] = [
     view: 'gadgets',
     badge: 'gadgetOrders',
     actions: [
-      { id: 'nuovo-ordine', titleKey: 'nav.actions.gadget.nuovo-ordine', keywords: ['maglietta', 'felpa', 'prenotazione'] },
+      {
+        id: 'nuovo-ordine',
+        titleKey: 'nav.actions.gadget.nuovo-ordine',
+        keywords: ['maglietta', 'felpa', 'prenotazione'],
+      },
     ],
   },
   {
@@ -296,7 +320,11 @@ export const SECTIONS: readonly Section[] = [
     keywords: ['governance', 'verbali', 'cariche', 'direttivo'],
     view: 'governance',
     actions: [
-      { id: 'assemblea', titleKey: 'nav.actions.assemblee.assemblea', keywords: ['verbale', 'convocazione', 'rendiconto'] },
+      {
+        id: 'assemblea',
+        titleKey: 'nav.actions.assemblee.assemblea',
+        keywords: ['verbale', 'convocazione', 'rendiconto'],
+      },
       { id: 'carica', titleKey: 'nav.actions.assemblee.carica', keywords: ['direttivo', 'presidente', 'consigliere'] },
     ],
   },
@@ -309,7 +337,11 @@ export const SECTIONS: readonly Section[] = [
     view: 'grants',
     badge: 'grants',
     actions: [
-      { id: 'nuovo-bando', titleKey: 'nav.actions.bandi.nuovo-bando', keywords: ['contributo', 'finanziamento', 'progetto'] },
+      {
+        id: 'nuovo-bando',
+        titleKey: 'nav.actions.bandi.nuovo-bando',
+        keywords: ['contributo', 'finanziamento', 'progetto'],
+      },
     ],
   },
   {
@@ -342,7 +374,11 @@ export const SECTIONS: readonly Section[] = [
     view: 'receipts_config',
     part: 'receipt-settings',
     actions: [
-      { id: 'timbro-firma', titleKey: 'nav.actions.ricevute-email.timbro-firma', keywords: ['timbro', 'firma presidente'] },
+      {
+        id: 'timbro-firma',
+        titleKey: 'nav.actions.ricevute-email.timbro-firma',
+        keywords: ['timbro', 'firma presidente'],
+      },
       { id: 'email', titleKey: 'nav.actions.ricevute-email.email', keywords: ['gmail', 'messaggio'] },
       { id: 'testi', titleKey: 'nav.actions.ricevute-email.testi', keywords: ['clausola', 'dicitura', 'intestazione'] },
     ],
@@ -356,11 +392,23 @@ export const SECTIONS: readonly Section[] = [
     view: 'backup',
     part: 'drive',
     actions: [
-      { id: 'connetti', titleKey: 'nav.actions.drive-backup.connetti', keywords: ['google', 'drive', 'gmail', 'permessi', 'accesso'] },
+      {
+        id: 'connetti',
+        titleKey: 'nav.actions.drive-backup.connetti',
+        keywords: ['google', 'drive', 'gmail', 'permessi', 'accesso'],
+      },
       { id: 'ricarica', titleKey: 'nav.actions.drive-backup.ricarica', keywords: ['sincronizza', 'aggiorna'] },
       { id: 'scarica-backup', titleKey: 'nav.actions.drive-backup.scarica-backup', keywords: ['copia di sicurezza'] },
-      { id: 'ripristina', titleKey: 'nav.actions.drive-backup.ripristina', keywords: ['punto di ripristino', 'recupera'] },
-      { id: 'file-locale', titleKey: 'nav.actions.drive-backup.file-locale', keywords: ['json', 'onedrive', 'dropbox'] },
+      {
+        id: 'ripristina',
+        titleKey: 'nav.actions.drive-backup.ripristina',
+        keywords: ['punto di ripristino', 'recupera'],
+      },
+      {
+        id: 'file-locale',
+        titleKey: 'nav.actions.drive-backup.file-locale',
+        keywords: ['json', 'onedrive', 'dropbox'],
+      },
     ],
   },
   {
@@ -378,7 +426,11 @@ export const SECTIONS: readonly Section[] = [
         keywords: ['anno', 'stagione', 'anno sportivo'],
         intent: 'open-year-picker',
       },
-      { id: 'chiudi-anno', titleKey: 'nav.actions.anno-archivio.chiudi-anno', keywords: ['chiusura', 'archivia', 'nuovo anno'] },
+      {
+        id: 'chiudi-anno',
+        titleKey: 'nav.actions.anno-archivio.chiudi-anno',
+        keywords: ['chiusura', 'archivia', 'nuovo anno'],
+      },
       { id: 'anonimizza', titleKey: 'nav.actions.anno-archivio.anonimizza', keywords: ['privacy', 'dati sanitari'] },
     ],
   },
@@ -397,7 +449,11 @@ export const SECTIONS: readonly Section[] = [
         keywords: ['excel', 'bilancio', 'xlsx', 'rendiconto'],
       },
       { id: 'importa', titleKey: 'nav.actions.importa-esporta.importa', keywords: ['importazione', 'csv', 'excel'] },
-      { id: 'modelli-excel', titleKey: 'nav.actions.importa-esporta.modelli-excel', keywords: ['modello vuoto', 'template'] },
+      {
+        id: 'modelli-excel',
+        titleKey: 'nav.actions.importa-esporta.modelli-excel',
+        keywords: ['modello vuoto', 'template'],
+      },
       { id: 'fogli-google', titleKey: 'nav.actions.importa-esporta.fogli-google', keywords: ['sheets', 'foglio'] },
     ],
   },
@@ -409,7 +465,9 @@ export const SECTIONS: readonly Section[] = [
     keywords: ['reset', 'cancella tutto'],
     view: 'backup',
     part: 'reset',
-    actions: [{ id: 'azzera', titleKey: 'nav.actions.azzera.azzera', keywords: ['reset', 'cancella tutto', 'ricomincia'] }],
+    actions: [
+      { id: 'azzera', titleKey: 'nav.actions.azzera.azzera', keywords: ['reset', 'cancella tutto', 'ricomincia'] },
+    ],
   },
 ];
 

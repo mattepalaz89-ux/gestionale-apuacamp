@@ -2529,6 +2529,7 @@ export default function App() {
       intent === 'open-funds' ||
       intent === 'new-recurring' ||
       intent === 'export-accounting' ||
+      intent === 'open-resolved-alerts' ||
       intent === 'new-event' ||
       intent === 'new-booking'
     ) {
@@ -2733,9 +2734,6 @@ export default function App() {
                 bookings={appState.bookings}
                 events={appState.events}
                 profile={appState.profile}
-                assemblies={appState.assemblies}
-                grants={appState.grants}
-                roles={appState.roles}
                 staff={appState.staff}
                 receipts={appState.receipts}
                 initialFund={appState.initialFund}
@@ -2747,9 +2745,6 @@ export default function App() {
                 onSaveLocalFile={handleSaveLocalFile}
                 setActiveTab={navigateLegacyTab}
                 onOpenReceiptsRegistry={() => navigateToSection('ricevute')}
-                onUpdateProfile={handleUpdateProfile}
-                onUpdateAssembly={handleUpdateAssembly}
-                onAddGrant={handleAddGrant}
                 onSelectMemberForReceipt={openReceiptForMember}
                 exportRequest={pageRequest.armed && pageRequest.intent === 'export-accounting' ? pageRequest.seq : null}
               />
@@ -2951,11 +2946,17 @@ export default function App() {
               duplicateGroups={duplicateGroups}
               staff={appState.staff}
               profile={appState.profile}
+              initialFund={appState.initialFund}
+              initialFundBank={appState.initialFundBank}
+              initialFundCash={appState.initialFundCash}
               onUpdateProfile={handleUpdateProfile}
-              onAddGrant={handleAddGrant}
               ignoredDuplicateSignatures={ignoredDuplicateSignatures}
               onOpenDuplicatesModal={() => setIsDuplicatesModalOpen(true)}
               onNavigateTab={navigateLegacyTab}
+              onOpenDeadlines={() => navigateToSection('scadenze')}
+              resolvedRequest={
+                pageRequest.armed && pageRequest.intent === 'open-resolved-alerts' ? pageRequest.seq : null
+              }
               onSelectMember={(member) => {
                 navigateToSection('soci');
                 openReceiptForMember(member);

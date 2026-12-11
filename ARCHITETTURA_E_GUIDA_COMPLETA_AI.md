@@ -79,7 +79,7 @@ src/
     ├── GadgetsView.tsx                     # Catalogo Gadget e vestiario, prenotazioni taglie e ricevute
     ├── GovernanceView.tsx                  # Cariche Direttivo, Safeguarding, RSPP, Assemblee e Verbali su Google Drive
     ├── GrantsView.tsx                      # Bandi e Contributi Pubblici con doppia scadenza e allegati su Drive
-    ├── NotificationsView.tsx               # Centro Scadenze & Notifiche con inserimento scadenze manuali e stato Risolto/Rimandato
+    ├── NotificationsView.tsx               # Pagina Oggi (redesign 2b-4): avvisi con filtri, risolto/rimandato con Annulla, prossimi eventi e scadenze
     ├── ReceiptConfigView.tsx               # Personalizzazione Modelli Ricevute/Email + Registro Ufficiale Ricevute Emesse/Annullate
     ├── ReceiptModal.tsx                    # Compositore Ricevute/Preventivi multi-voce, controllo 730, emissione progressiva e invio Gmail
     ├── GoogleFormBuilderModal.tsx          # Costruttore Moduli Google personalizzati (Tesseramento, Eventi, Gadget)
@@ -303,9 +303,18 @@ Il redesign avanza una pagina alla volta. Le basi comuni sono:
 
 - **Calcoli** in `src/trend/overview.ts`, solo da funzioni che esistevano già (spec §7.4): `monthlySeries` (12 mesi dell'anno attivo, date ISO e all'italiana; quelle illeggibili contano in `undated` e la pagina lo dice), `focusMonth` (il mese di oggi solo se l'anno è quello di oggi, altrimenti dicembre o gennaio), `pendingCollections` (stessa regola del vecchio Cruscotto), `cardsOverview` (soci per tipo di tessera, tessere pagate in scadenza entro 30 giorni e scadute), `staffOverview` (`calculateStaffAnnualSummary` con le soglie del profilo), `receiptsOverview` (registro dell'anno, le annullate a parte), `topCategories` (`calculateCategoryBreakdown`), `latestTransactions` (per data).
 - **Blocchi** in `src/trend/`: `TrendToolbar` ("Esporta contabilità", `#btn-trend-export-excel`, lo stesso Excel della Cassa con messaggio di esito), `TrendSummary` (saldo con i conti, entrate, uscite con la differenza, da incassare), `NewYearNotice` (anno vuoto: modello Excel dei soci e "Vai a Soci"), `MonthlyChart` (barre in `div` con larghezza in percentuale, nessuna libreria di grafici), `CategoryBreakdown`, `MembersOverview`, `StaffOverview`, `ReceiptsOverview`, `RecentTransactions`. `DashboardView.tsx` li compone ed è tra i file convertiti.
-- **Scadenze**: `CriticalDeadlinesWidget` resta in fondo alla pagina, com'era, finché la tappa "Oggi" non sposta le più vicine.
+- **Scadenze**: dalla tappa 2b-4 il riquadro non è più in Andamento; le più vicine sono in Oggi, tutte nella pagina Scadenze.
 - **Ricerca e guida**: azione "Esporta contabilità" della sezione Andamento (intent `export-accounting`, prop `exportRequest`; il file si scarica una volta per richiesta). Guida "?" nel formato nuovo (`PAGE_GUIDES.andamento`).
 - **Prove**: `e2e/trend.spec.ts` (schede, mese per mese con date in due formati, categorie, soci, collaboratori vicini alla soglia, ricevute, ultimi movimenti, pulsanti verso le altre pagine, esportazione anche dalla ricerca, anno vuoto, axe, telefono a 390 px).
+
+### 5.13 Oggi (redesign 2b-4)
+
+- **Calcoli e regole** in `src/today/overview.ts`, sopra le funzioni che esistevano già (`generateSystemNotifications`, `filterNotificationsByResolutions`, `generatePreEventBriefings`, `buildCriticalYearDeadlines`, invariate): filtri (`matchesFilter`, `countByFilter`, `visibleCategories`; "Scadenze manuali" comprende gli avvisi con `isCustomDeadline`), `todaySummary` (urgenti, da controllare, saldi delle iscrizioni confermate non pagate), `upcomingEvents` (da oggi in poi, solo con data leggibile), `nearestDeadlines`, `resolvedRecord` / `postponedRecord` (note predefinite di prima) e `withRecord` (mette o toglie un solo record di `notificationResolutions`).
+- **Blocchi** in `src/today/`: `TodaySummary`, `AlertList` (filtri con i numeri, righe che si aprono, 20 alla volta), `AlertItem` (descrizione, collegamento, "Segna risolto" con nota, "Rimanda" con data e +7/+15/+30 giorni; id `btn-notif-*`, `input-notif-*` di prima), `ResolvedArchive` ("Riapri", `btn-notif-reopen-<id>`), `UpcomingEvents`, `NextDeadlines`. `NotificationsView.tsx` li compone ed è tra i file convertiti; mostra anche `NewYearNotice` nell'anno vuoto.
+- **Annulla**: risolto, rimandato e riapri salvano subito e il messaggio offre "Annulla", che rimette solo il record di quell'avviso sul profilo più recente.
+- **Scadenze manuali**: elenco, nuova (anche con il bando collegato), modifica ed elimina sono nella pagina Scadenze (`CriticalDeadlinesWidget`); Oggi porta lì ("Apri Scadenze", "Tutte le scadenze", "Nuova scadenza").
+- **Ricerca e guida**: azione "Avvisi risolti e rimandati" di Oggi (intent `open-resolved-alerts`, prop `resolvedRequest`); guida "?" nel formato nuovo (`PAGE_GUIDES.oggi`).
+- **Prove**: `e2e/today.spec.ts` (riepilogo, filtri, risolto con nota e Annulla, archivio e Riapri, rimanda di 15 giorni, collegamenti, prossimi eventi e scadenze, ricerca, Andamento senza riquadro, axe, telefono a 390 px).
 
 ---
 

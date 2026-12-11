@@ -1,13 +1,10 @@
 // Pagina Andamento (redesign 2b-3): conti, report e statistiche calcolati dai dati di oggi (spec §6.1, §7.4).
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type {
-  AssemblyMeeting,
   AssociationProfile,
-  AssociationRole,
   CashTransaction,
   EventBooking,
   EventItem,
-  GrantItem,
   IssuedReceipt,
   Member,
   StaffMember,
@@ -16,7 +13,6 @@ import { calculateCashTotals } from '../utils/finance';
 import type { NavTab } from '../navigation/sections';
 import { downloadEmptyExcelTemplate } from '../utils/csvExcelImporter';
 import { exportAccountingToExcel } from '../utils/export';
-import { CriticalDeadlinesWidget } from './CriticalDeadlinesWidget';
 import { useToast } from '../ui/Toast';
 import { t } from '../i18n';
 import {
@@ -48,9 +44,6 @@ interface DashboardViewProps {
   bookings: EventBooking[];
   events: EventItem[];
   profile: AssociationProfile;
-  assemblies: AssemblyMeeting[];
-  grants: GrantItem[];
-  roles: AssociationRole[];
   staff: StaffMember[];
   receipts: IssuedReceipt[];
   initialFund: number;
@@ -62,9 +55,6 @@ interface DashboardViewProps {
   onSaveLocalFile?: () => void;
   setActiveTab: (tab: NavTab) => void;
   onOpenReceiptsRegistry: () => void;
-  onUpdateProfile: (profile: AssociationProfile) => void;
-  onUpdateAssembly?: (assembly: AssemblyMeeting) => void;
-  onAddGrant?: (grant: Omit<GrantItem, 'id'>) => void;
   onSelectMemberForReceipt: (member: Member) => void;
   /** Richiesta "Esporta contabilità" dalla ricerca o dalla guida (cambia a ogni richiesta). */
   exportRequest?: number | null;
@@ -75,9 +65,6 @@ export function DashboardView({
   members,
   bookings,
   profile,
-  assemblies,
-  grants,
-  roles,
   staff,
   receipts,
   initialFund,
@@ -85,9 +72,6 @@ export function DashboardView({
   initialFundCash,
   setActiveTab,
   onOpenReceiptsRegistry,
-  onUpdateProfile,
-  onUpdateAssembly,
-  onAddGrant,
   exportRequest = null,
 }: DashboardViewProps): JSX.Element {
   const toast = useToast();
@@ -190,18 +174,6 @@ export function DashboardView({
           </div>
         </div>
       </div>
-
-      {/* Scadenze come oggi fino alla tappa "Oggi" (scelta 9 del piano 2b-3). */}
-      <CriticalDeadlinesWidget
-        profile={profile}
-        assemblies={assemblies}
-        grants={grants}
-        roles={roles}
-        onUpdateProfile={onUpdateProfile}
-        onUpdateAssembly={onUpdateAssembly}
-        onAddGrant={onAddGrant}
-        setActiveTab={setActiveTab}
-      />
     </div>
   );
 }

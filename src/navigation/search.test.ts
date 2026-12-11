@@ -49,6 +49,13 @@ describe('ricerca delle funzioni', () => {
     assert.equal(r.title, 'Esporta contabilità');
   });
 
+  it('"risolti": "Avvisi risolti e rimandati" di Oggi apre l\'archivio (redesign 2b-4)', () => {
+    const r = searchFunctions('risolti').find((x) => x.sectionId === 'oggi' && x.actionId === 'avvisi-risolti');
+    assert.ok(r);
+    assert.equal(r.intent, 'open-resolved-alerts');
+    assert.equal(r.title, 'Avvisi risolti e rimandati');
+  });
+
   it('trova per parola chiave', () => {
     assert.ok(searchFunctions('730').some((r) => r.sectionId === 'ricevute'));
   });

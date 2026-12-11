@@ -12,6 +12,13 @@ export interface GuideItem {
  * non sono qui e mostrano la guida di oggi (`getPageGuide`).
  */
 export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
+  oggi: [
+    { textKey: 'today.guide.overview' },
+    { textKey: 'today.guide.resolve' },
+    { textKey: 'today.guide.archive', intent: 'open-resolved-alerts' },
+    { textKey: 'today.guide.events' },
+    { textKey: 'today.guide.deadlines' },
+  ],
   andamento: [
     { textKey: 'trend.guide.overview' },
     { textKey: 'trend.guide.monthly' },
