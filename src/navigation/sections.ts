@@ -79,6 +79,7 @@ export type AppIntent =
   | 'new-expense'
   | 'open-funds'
   | 'new-recurring'
+  | 'export-accounting'
   | 'open-year-picker'
   | 'new-event'
   | 'new-booking';
@@ -136,7 +137,14 @@ export const SECTIONS: readonly Section[] = [
     icon: TrendingUp,
     keywords: ['cruscotto', 'dashboard', 'saldo', 'report', 'statistiche', 'bilancio'],
     view: 'dashboard',
-    actions: [],
+    actions: [
+      {
+        id: 'esporta-contabilita',
+        titleKey: 'nav.actions.andamento.esporta-contabilita',
+        keywords: ['excel', 'bilancio', 'xlsx', 'rendiconto'],
+        intent: 'export-accounting',
+      },
+    ],
   },
   {
     id: 'soci',

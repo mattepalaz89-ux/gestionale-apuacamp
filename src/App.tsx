@@ -2528,6 +2528,7 @@ export default function App() {
       intent === 'new-expense' ||
       intent === 'open-funds' ||
       intent === 'new-recurring' ||
+      intent === 'export-accounting' ||
       intent === 'new-event' ||
       intent === 'new-booking'
     ) {
@@ -2735,6 +2736,8 @@ export default function App() {
                 assemblies={appState.assemblies}
                 grants={appState.grants}
                 roles={appState.roles}
+                staff={appState.staff}
+                receipts={appState.receipts}
                 initialFund={appState.initialFund}
                 initialFundBank={appState.initialFundBank}
                 initialFundCash={appState.initialFundCash}
@@ -2743,10 +2746,12 @@ export default function App() {
                 onConnectLocalFile={handleConnectLocalFile}
                 onSaveLocalFile={handleSaveLocalFile}
                 setActiveTab={navigateLegacyTab}
+                onOpenReceiptsRegistry={() => navigateToSection('ricevute')}
                 onUpdateProfile={handleUpdateProfile}
                 onUpdateAssembly={handleUpdateAssembly}
                 onAddGrant={handleAddGrant}
                 onSelectMemberForReceipt={openReceiptForMember}
+                exportRequest={pageRequest.armed && pageRequest.intent === 'export-accounting' ? pageRequest.seq : null}
               />
             )}
 

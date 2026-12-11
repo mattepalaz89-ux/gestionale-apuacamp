@@ -48,7 +48,12 @@ export function tPlural(key: PluralKey, count: number, params?: Params): string 
   return fill(form, { ...params, count });
 }
 
-const currency = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const currency = new Intl.NumberFormat(LOCALE, {
+  style: 'currency',
+  currency: 'EUR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
 /** Importo in euro, es. 12345.6 → "12.345,60 €". */
 export function formatCurrency(amount: number): string {
@@ -66,4 +71,19 @@ export function formatDate(isoDate: string, style: 'short' | 'long' = 'short'): 
   const date = new Date(y, mo - 1, d);
   if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return '';
   return (style === 'long' ? dateLong : dateShort).format(date);
+}
+
+const monthLong = new Intl.DateTimeFormat(LOCALE, { month: 'long' });
+const monthShort = new Intl.DateTimeFormat(LOCALE, { month: 'short' });
+const percent = new Intl.NumberFormat(LOCALE, { style: 'percent', maximumFractionDigits: 0 });
+
+/** Mese 1–12 con l'iniziale maiuscola: 3 → "Marzo" o "Mar". */
+export function formatMonth(month: number, style: 'long' | 'short' = 'long'): string {
+  const name = (style === 'long' ? monthLong : monthShort).format(new Date(2000, month - 1, 1)).replace('.', '');
+  return name.charAt(0).toLocaleUpperCase(LOCALE) + name.slice(1);
+}
+
+/** Quota fra 0 e 1 come percentuale intera: 0.6 → "60%". */
+export function formatPercent(share: number): string {
+  return percent.format(share);
 }

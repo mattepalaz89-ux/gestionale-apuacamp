@@ -129,10 +129,10 @@ test.describe('Computer (1280 px)', () => {
     await expectIdsUnique(page);
   });
 
-  test('da Andamento, "Anagrafica" del riepilogo soci porta a Soci', async ({ page }) => {
+  test('da Andamento, "Apri Soci" del riepilogo soci porta a Soci', async ({ page }) => {
     await start(page);
     await expect(pageTitle(page, 'Andamento')).toBeVisible();
-    await page.getByRole('main').getByRole('button', { name: 'Anagrafica', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Apri Soci', exact: true }).click();
     await expect(pageTitle(page, 'Soci')).toBeVisible();
   });
 

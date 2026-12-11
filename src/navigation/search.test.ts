@@ -40,6 +40,15 @@ describe('ricerca delle funzioni', () => {
     assert.equal(r.title, 'Nuova spesa ricorrente');
   });
 
+  it('"bilancio": "Esporta contabilità" di Andamento avvia l\'esportazione (redesign 2b-3)', () => {
+    const r = searchFunctions('bilancio').find(
+      (x) => x.sectionId === 'andamento' && x.actionId === 'esporta-contabilita',
+    );
+    assert.ok(r);
+    assert.equal(r.intent, 'export-accounting');
+    assert.equal(r.title, 'Esporta contabilità');
+  });
+
   it('trova per parola chiave', () => {
     assert.ok(searchFunctions('730').some((r) => r.sectionId === 'ricevute'));
   });
