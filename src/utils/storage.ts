@@ -586,6 +586,41 @@ export function restoreTransactionRemovals(state: AppState, removals: Transactio
   return [...removals].sort((a, b) => a.index - b.index).reduce(restoreTransactionRemoval, state);
 }
 
+/** Redesign 2b-2d: ciò che serve per annullare l'eliminazione di un piano ricorrente (ed eventualmente delle sue rate). */
+export interface RecurringRemoval {
+  plan: RecurringExpensePlan;
+  index: number;
+  transactions: TransactionRemoval[];
+}
+
+export function captureRecurringRemoval(
+  state: AppState,
+  planId: string,
+  transactionIds: string[] = [],
+): RecurringRemoval | null {
+  const plans = state.recurringExpenses || [];
+  const index = plans.findIndex((p) => p.id === planId);
+  if (index < 0) return null;
+  return { plan: plans[index], index, transactions: captureTransactionRemovals(state, transactionIds) };
+}
+
+/** Toglie il piano e, se indicati, i movimenti (scollegando le ricevute come `deleteTransactionsFromState`). */
+export function removeRecurringFromState(state: AppState, planId: string, transactionIds: string[] = []): AppState {
+  return {
+    ...deleteTransactionsFromState(state, transactionIds),
+    recurringExpenses: (state.recurringExpenses || []).filter((p) => p.id !== planId),
+  };
+}
+
+/** Rimette il piano al suo posto e i movimenti tolti con lui; se il piano c'è già, non lo duplica. */
+export function restoreRecurringRemoval(state: AppState, removal: RecurringRemoval): AppState {
+  const plans = [...(state.recurringExpenses || [])];
+  if (!plans.some((p) => p.id === removal.plan.id)) {
+    plans.splice(Math.min(removal.index, plans.length), 0, removal.plan);
+  }
+  return { ...restoreTransactionRemovals(state, removal.transactions), recurringExpenses: plans };
+}
+
 /**
  * Pure referential-integrity helper: deletes a gadget order while preserving accounting transactions
  * and receipts (unlinking `gadgetOrderId` to `undefined`).

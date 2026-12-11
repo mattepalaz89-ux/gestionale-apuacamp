@@ -74,7 +74,14 @@ export type SectionId =
 export type BadgeSource = 'notifications' | 'members' | 'activeCards' | 'gadgetOrders' | 'grants';
 
 /** Comandi che l'app sa aprire direttamente quando si sceglie un'azione dalla ricerca. */
-export type AppIntent = 'new-transaction' | 'new-expense' | 'open-funds' | 'open-year-picker' | 'new-event' | 'new-booking';
+export type AppIntent =
+  | 'new-transaction'
+  | 'new-expense'
+  | 'open-funds'
+  | 'new-recurring'
+  | 'open-year-picker'
+  | 'new-event'
+  | 'new-booking';
 
 export interface SectionAction {
   id: string;
@@ -239,6 +246,12 @@ export const SECTIONS: readonly Section[] = [
         titleKey: 'nav.actions.cassa.fondo-conti',
         keywords: ['fondo iniziale', 'saldo iniziale', 'conti', 'carta prepagata'],
         intent: 'open-funds',
+      },
+      {
+        id: 'spesa-ricorrente',
+        titleKey: 'nav.actions.cassa.spesa-ricorrente',
+        keywords: ['spese ricorrenti', 'canone', 'rate', 'affitto', 'abbonamento'],
+        intent: 'new-recurring',
       },
     ],
   },

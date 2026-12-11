@@ -15,7 +15,7 @@ import {
 import { DESKTOP_QUERY, useMediaQuery } from './navigation/useMediaQuery';
 import type { BackupViewPart } from './components/BackupView';
 import { PageGuideBanner } from './components/PageGuideBanner';
-import { DuplicateTransactionsModal } from './components/DuplicateTransactionsModal';
+import { DuplicatesPanel } from './cash/DuplicatesPanel';
 import { SyncConflictModal } from './components/SyncConflictModal';
 import { OnboardingWizardModal } from './components/OnboardingWizardModal';
 import { LegalPagesView, LegalPageType } from './components/LegalPagesModal';
@@ -89,6 +89,10 @@ import {
   restoreTransactionRemoval,
   restoreTransactionRemovals,
   type TransactionRemoval,
+  captureRecurringRemoval,
+  removeRecurringFromState,
+  restoreRecurringRemoval,
+  type RecurringRemoval,
   restoreBookingRemoval,
   deleteGadgetOrderFromState,
   deleteTransactionsFromState,
@@ -1763,6 +1767,23 @@ export default function App() {
     return applied && removals.length > 0 ? removals : null;
   };
 
+  // Redesign 2b-2d: i movimenti "nuovi" eliminati dalla finestra dei duplicati. Se si annulla l'eliminazione
+  // tornano tra quelli da controllare, così il loro gruppo ricompare nella finestra.
+  const deletedDuplicateTargets = useRef<Set<string>>(new Set());
+  const handleDeleteDuplicates = (ids: string[]): TransactionRemoval[] | null => {
+    const wereTargets = targetDuplicateTxIds.filter((id) => ids.includes(id));
+    const removals = handleDeleteMultipleTransactions(ids);
+    if (removals) wereTargets.forEach((id) => deletedDuplicateTargets.current.add(id));
+    return removals;
+  };
+  const handleRestoreDuplicates = (removals: TransactionRemoval[]): boolean => {
+    if (!handleRestoreTransactions(removals)) return false;
+    const back = removals.map((r) => r.transaction.id).filter((id) => deletedDuplicateTargets.current.has(id));
+    back.forEach((id) => deletedDuplicateTargets.current.delete(id));
+    if (back.length > 0) setTargetDuplicateTxIds((prev) => [...prev, ...back.filter((id) => !prev.includes(id))]);
+    return true;
+  };
+
   /** Annulla dell'eliminazione: rimette i movimenti e i collegamenti delle ricevute. */
   const handleRestoreTransactions = (removals: TransactionRemoval[]): boolean =>
     applyAction(
@@ -1834,58 +1855,61 @@ export default function App() {
     }));
 
   // --- Handlers for Recurring Expenses (Spese Ricorrenti) ---
+  // Redesign 2b-2d: ogni funzione restituisce ciò che serve ad "Annulla", o null se l'app rifiuta la modifica.
   const handleAddRecurringExpense = (
     newPlan: Omit<RecurringExpensePlan, 'id'>,
     autoGenerateCurrentYearTransactions: boolean
-  ) => {
+  ): { plan: RecurringExpensePlan; transactions: CashTransaction[] } | null => {
     const planId = newId('rec');
     const fullPlan: RecurringExpensePlan = { id: planId, ...newPlan };
+    const activeYear = appStateRef.current.profile.activeYear;
 
-    applyAction('Aggiunta spesa ricorrente', (prev) => {
-      let generatedTransactions: CashTransaction[] = [];
-      if (autoGenerateCurrentYearTransactions) {
-        const occurrences = generateScheduledOccurrencesForPlan(
-          fullPlan,
-          prev.profile.activeYear
-        );
-        const filteredOccurrences =
-          fullPlan.durationMode === 'numero_rate'
-            ? occurrences
-            : occurrences.filter((occ) =>
-                occ.date.startsWith(String(prev.profile.activeYear))
-              );
-        generatedTransactions = filteredOccurrences.map((occ) => ({
-          id: newId('tx-rec'),
-          ...buildTransactionFromOccurrence(fullPlan, occ),
-        }));
-      }
+    let generatedTransactions: CashTransaction[] = [];
+    if (autoGenerateCurrentYearTransactions) {
+      const occurrences = generateScheduledOccurrencesForPlan(fullPlan, activeYear);
+      const filteredOccurrences =
+        fullPlan.durationMode === 'numero_rate'
+          ? occurrences
+          : occurrences.filter((occ) => occ.date.startsWith(String(activeYear)));
+      generatedTransactions = filteredOccurrences.map((occ) => ({
+        id: newId('tx-rec'),
+        ...buildTransactionFromOccurrence(fullPlan, occ),
+      }));
+    }
 
-      return {
-        ...prev,
-        recurringExpenses: [fullPlan, ...(prev.recurringExpenses || [])],
-        transactions: [...generatedTransactions, ...prev.transactions],
-      };
-    });
-  };
-
-  const handleDeleteRecurringExpense = (id: string) => {
-    applyAction('Rimozione spesa ricorrente', (prev) => ({
+    const applied = applyAction('Aggiunta spesa ricorrente', (prev) => ({
       ...prev,
-      recurringExpenses: (prev.recurringExpenses || []).filter((p) => p.id !== id),
+      recurringExpenses: [fullPlan, ...(prev.recurringExpenses || [])],
+      transactions: [...generatedTransactions, ...prev.transactions],
     }));
+    return applied ? { plan: fullPlan, transactions: generatedTransactions } : null;
   };
+
+  /** Toglie il piano; con `transactionIds` anche quei movimenti (Annulla di un piano appena creato). */
+  const handleDeleteRecurringExpense = (id: string, transactionIds: string[] = []): RecurringRemoval | null => {
+    const removal = captureRecurringRemoval(appStateRef.current, id, transactionIds);
+    if (!removal) return null;
+    const label = transactionIds.length > 0 ? 'Annullata spesa ricorrente' : 'Rimozione spesa ricorrente';
+    const applied = applyAction(label, (prev) => removeRecurringFromState(prev, id, transactionIds));
+    return applied ? removal : null;
+  };
+
+  const handleRestoreRecurringExpense = (removal: RecurringRemoval): boolean =>
+    applyAction('Ripristino spesa ricorrente', (prev) => restoreRecurringRemoval(prev, removal));
 
   const handleRegisterRecurringOccurrences = (
     newTransactions: Omit<CashTransaction, 'id'>[]
-  ) => {
+  ): CashTransaction[] | null => {
+    if (newTransactions.length === 0) return null;
     const txsWithId: CashTransaction[] = newTransactions.map((tx) => ({
       id: newId('tx-rec'),
       ...tx,
     }));
-    applyAction(`Contabilizzazione ${newTransactions.length} rate`, (prev) => ({
+    const applied = applyAction(`Contabilizzazione ${newTransactions.length} rate`, (prev) => ({
       ...prev,
       transactions: [...txsWithId, ...prev.transactions],
     }));
+    return applied ? txsWithId : null;
   };
 
   // --- Handlers for Members ---
@@ -2503,6 +2527,7 @@ export default function App() {
       intent === 'new-transaction' ||
       intent === 'new-expense' ||
       intent === 'open-funds' ||
+      intent === 'new-recurring' ||
       intent === 'new-event' ||
       intent === 'new-booking'
     ) {
@@ -2756,6 +2781,7 @@ export default function App() {
               recurringExpenses={appState.recurringExpenses}
               onAddRecurringExpense={handleAddRecurringExpense}
               onDeleteRecurringExpense={handleDeleteRecurringExpense}
+              onRestoreRecurringExpense={handleRestoreRecurringExpense}
               onRegisterRecurringOccurrences={handleRegisterRecurringOccurrences}
               onAddTransaction={handleAddTransaction}
               onUpdateTransaction={handleUpdateTransaction}
@@ -2775,6 +2801,7 @@ export default function App() {
                   : null
               }
               fundsRequest={pageRequest.armed && pageRequest.intent === 'open-funds' ? pageRequest.seq : null}
+              recurringRequest={pageRequest.armed && pageRequest.intent === 'new-recurring' ? pageRequest.seq : null}
             />
           )}
 
@@ -3230,9 +3257,9 @@ export default function App() {
         </div>
       )}
 
-      {/* Global Duplicate Transactions Popup Modal */}
-      <DuplicateTransactionsModal
-        isOpen={isDuplicatesModalOpen}
+      {/* Finestra dei possibili doppi, per tutta l'app (redesign 2b-2d: pannello laterale). */}
+      <DuplicatesPanel
+        open={isDuplicatesModalOpen}
         onClose={() => {
           // When closing the modal, mark any remaining displayed groups as reviewed/ignored so they don't keep nagging
           if (duplicateGroups.length > 0) {
@@ -3246,8 +3273,9 @@ export default function App() {
           setTargetDuplicateTxIds([]);
           setIsDuplicatesModalOpen(false);
         }}
-        duplicateGroups={duplicateGroups}
-        onDeleteTransactions={handleDeleteMultipleTransactions}
+        groups={duplicateGroups}
+        onDeleteTransactions={handleDeleteDuplicates}
+        onRestoreTransactions={handleRestoreDuplicates}
         onIgnoreGroupSignature={(sig) => {
           const current = appState.profile.ignoredDuplicateSignatures || [];
           if (!current.includes(sig)) {
@@ -3274,8 +3302,8 @@ export default function App() {
           });
           // FIX 9: no re-scan of the whole ledger; the check stays limited to this session's new movements.
         }}
-        duplicateDetectionMode={duplicateDetectionMode}
-        onChangeDuplicateDetectionMode={(mode) =>
+        mode={duplicateDetectionMode}
+        onChangeMode={(mode) =>
           handleUpdateProfile({
             ...appState.profile,
             duplicateDetectionMode: mode,

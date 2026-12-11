@@ -119,7 +119,7 @@ export function shownAccountId(v: TransactionFormValues, profile: AssociationPro
   return v.method === 'Contanti' ? 'cassa' : 'banca';
 }
 
-function isIsoDate(date: string): boolean {
+export function isIsoDate(date: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   return Boolean(m && isValidCalendarYMD(Number(m[1]), Number(m[2]), Number(m[3])));
 }

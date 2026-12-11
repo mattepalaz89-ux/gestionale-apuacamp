@@ -32,6 +32,14 @@ describe('ricerca delle funzioni', () => {
     assert.equal(r.sectionTitle, 'Cassa');
   });
 
+  it('"canone": "Nuova spesa ricorrente" apre il modulo nella Cassa (redesign 2b-2d)', () => {
+    const r = searchFunctions('canone').find((x) => x.actionId === 'spesa-ricorrente');
+    assert.ok(r);
+    assert.equal(r.sectionId, 'cassa');
+    assert.equal(r.intent, 'new-recurring');
+    assert.equal(r.title, 'Nuova spesa ricorrente');
+  });
+
   it('trova per parola chiave', () => {
     assert.ok(searchFunctions('730').some((r) => r.sectionId === 'ricevute'));
   });

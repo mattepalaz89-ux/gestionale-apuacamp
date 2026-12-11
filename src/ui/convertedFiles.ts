@@ -74,4 +74,10 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/cash/CashNotices.tsx',
   'src/cash/CashSummary.tsx',
   'src/cash/FundPanel.tsx',
+  // Redesign 2b-2d — Cassa: spese ricorrenti e finestra dei duplicati.
+  'src/cash/recurringForm.ts',
+  'src/cash/RecurringSection.tsx',
+  'src/cash/RecurringPanel.tsx',
+  'src/cash/DuplicatesPanel.tsx',
+  'src/components/CashFlowView.tsx',
 ];

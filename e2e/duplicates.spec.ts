@@ -54,7 +54,8 @@ test.describe('Controllo movimenti duplicati', () => {
     await expect(page.locator('#duplicate-modal-title')).toBeVisible();
     await expect(page.locator('#btn-run-manual-full-duplicate-scan')).toHaveCount(0);
     await expect(page.locator('#btn-load-sample-duplicates')).toHaveCount(0);
-    await page.getByTitle('Chiudi popup').click();
+    // Redesign 2b-2d: la finestra è un pannello laterale con "Chiudi".
+    await page.getByRole('dialog', { name: 'Possibili movimenti doppi' }).getByRole('button', { name: 'Chiudi', exact: true }).click();
 
     // Nuovo incasso oggi, stessa persona e stesso importo: il controllo parte da solo
     await page.locator('#btn-cashflow-add-transaction').click();

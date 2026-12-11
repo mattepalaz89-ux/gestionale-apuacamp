@@ -9,13 +9,9 @@ import {
   ArchivedFiscalYear,
   EventItem,
 } from '../types';
-import {
-  formatEuro,
-  calculateCashTotals,
-} from '../utils/finance';
+import { calculateCashTotals } from '../utils/finance';
 import { todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
-import { RecurringExpensesPanel } from './RecurringExpensesPanel';
 import { CashHeader, type ImportMode } from '../cash/CashHeader';
 import { TransactionPanel } from '../cash/TransactionPanel';
 import {
@@ -30,7 +26,7 @@ import {
 } from '../cash/transactionForm';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/Toast';
-import { t, tPlural } from '../i18n';
+import { formatCurrency, t, tPlural } from '../i18n';
 import {
   exportTransactionsToCSV,
   exportAccountingToExcel,
@@ -56,10 +52,19 @@ import {
 import { CashNotices, type CashStatusMessage } from '../cash/CashNotices';
 import { CashSummary } from '../cash/CashSummary';
 import { FundPanel } from '../cash/FundPanel';
-import type { TransactionRemoval } from '../utils/storage';
+import type { RecurringRemoval, TransactionRemoval } from '../utils/storage';
 import { NO_FILTERS, filterLedger, type LedgerFilters, type LedgerSort } from '../cash/ledger';
 import { LedgerSection, type LedgerRowHandlers } from '../cash/LedgerSection';
 import { DESKTOP_QUERY, useMediaQuery } from '../navigation/useMediaQuery';
+import { evaluateRecurringExpensePlans, buildTransactionFromOccurrence, type RecurringExpenseOccurrence } from '../utils/recurringExpenses';
+import { RecurringSection } from '../cash/RecurringSection';
+import { RecurringPanel } from '../cash/RecurringPanel';
+import {
+  newRecurringForm,
+  recurringPlanFromForm,
+  unpaidTransactions,
+  type RecurringFormValues,
+} from '../cash/recurringForm';
 
 interface CashFlowViewProps {
   transactions: CashTransaction[];
@@ -76,12 +81,15 @@ interface CashFlowViewProps {
   duplicateGroups?: DuplicateTransactionGroup[];
   onOpenDuplicatesModal?: () => void;
   recurringExpenses?: RecurringExpensePlan[];
+  /** Redesign 2b-2d: il piano e le rate create, per "Annulla"; null se l'app rifiuta la modifica. */
   onAddRecurringExpense?: (
     plan: Omit<RecurringExpensePlan, 'id'>,
     autoGenerateCurrentYearTransactions: boolean
-  ) => void;
-  onDeleteRecurringExpense?: (id: string) => void;
-  onRegisterRecurringOccurrences?: (newTransactions: Omit<CashTransaction, 'id'>[]) => void;
+  ) => { plan: RecurringExpensePlan; transactions: CashTransaction[] } | null;
+  /** Con `transactionIds` toglie anche quei movimenti (Annulla di un piano appena creato). */
+  onDeleteRecurringExpense?: (id: string, transactionIds?: string[]) => RecurringRemoval | null;
+  onRestoreRecurringExpense?: (removal: RecurringRemoval) => boolean;
+  onRegisterRecurringOccurrences?: (newTransactions: Omit<CashTransaction, 'id'>[]) => CashTransaction[] | null;
   /** Restituisce il movimento creato, oppure niente se l'app ha rifiutato la modifica. */
   onAddTransaction: (tx: Omit<CashTransaction, 'id'>) => CashTransaction | void;
   /** `false` se l'app rifiuta la modifica. */
@@ -106,6 +114,8 @@ interface CashFlowViewProps {
   newTransactionRequest?: { kind: TransactionKind; seq: number } | null;
   /** Richiesta di aprire "Fondo iniziale e conti" dalla ricerca (numero che cresce a ogni richiesta). */
   fundsRequest?: number | null;
+  /** Richiesta di aprire "Nuova spesa ricorrente" dalla ricerca (numero che cresce a ogni richiesta). */
+  recurringRequest?: number | null;
 }
 
 export const CashFlowView: React.FC<CashFlowViewProps> = ({
@@ -139,6 +149,8 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   receiptsCount = 0,
   newTransactionRequest = null,
   fundsRequest = null,
+  onRestoreRecurringExpense,
+  recurringRequest = null,
 }) => {
   // Movimenti (redesign 2b-2c): filtri, ordinamento e modifica nello stesso pannello di "Registra incasso".
   const [filters, setFilters] = useState<LedgerFilters>(NO_FILTERS);
@@ -191,17 +203,23 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   // Il messaggio di conferma agisce dopo il salvataggio: usa le funzioni più recenti.
   const latest = useRef({
     onDeleteTransaction,
+    onDeleteMultipleTransactions,
     onOpenReceiptModalForTransaction,
     onSaveFunds,
     onUpdateTransaction,
     onRestoreTransactions,
+    onDeleteRecurringExpense,
+    onRestoreRecurringExpense,
   });
   latest.current = {
     onDeleteTransaction,
+    onDeleteMultipleTransactions,
     onOpenReceiptModalForTransaction,
     onSaveFunds,
     onUpdateTransaction,
     onRestoreTransactions,
+    onDeleteRecurringExpense,
+    onRestoreRecurringExpense,
   };
 
   const openNewTransaction = (kind: TransactionKind) => {
@@ -218,6 +236,70 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     if (fundsRequest && fundsRequest > 0) openFundPanel();
     // Solo quando arriva una nuova richiesta (ricerca "fondo iniziale").
   }, [fundsRequest]);
+
+  // Spese ricorrenti (redesign 2b-2d): `seq` fa ripartire il pannello da capo a ogni apertura.
+  const [recurringPanel, setRecurringPanel] = useState<{ seq: number; initial: RecurringFormValues } | null>(null);
+  const recurringPanelSeq = useRef(0);
+  const evaluatedPlans = useMemo(
+    () => evaluateRecurringExpensePlans(recurringExpenses, transactions, profile.activeYear),
+    [recurringExpenses, transactions, profile.activeYear],
+  );
+  const openRecurringPanel = () => {
+    recurringPanelSeq.current += 1;
+    setRecurringPanel({ seq: recurringPanelSeq.current, initial: newRecurringForm(profile.activeYear) });
+  };
+
+  useEffect(() => {
+    if (recurringRequest && recurringRequest > 0) openRecurringPanel();
+    // Solo quando arriva una nuova richiesta (ricerca "spesa ricorrente").
+  }, [recurringRequest]);
+
+  /** Annulla toglie proprio i movimenti appena creati. */
+  const removeCreated = (ids: string[]) => {
+    if (latest.current.onDeleteMultipleTransactions) latest.current.onDeleteMultipleTransactions(ids);
+    else ids.forEach((id) => latest.current.onDeleteTransaction(id));
+  };
+
+  const handleSaveRecurring = (v: RecurringFormValues) => {
+    if (!onAddRecurringExpense) return;
+    const saved = onAddRecurringExpense(recurringPlanFromForm(v), v.registerNow);
+    // Modifica rifiutata (Drive non caricato, sola lettura): il pannello resta aperto con i dati scritti.
+    if (!saved) return;
+    setRecurringPanel(null);
+    const count = saved.transactions.length;
+    toast.show({
+      message: count > 0 ? tPlural('cash.recurring.savedWith', count) : t('cash.recurring.saved'),
+      undo: () =>
+        latest.current.onDeleteRecurringExpense?.(
+          saved.plan.id,
+          saved.transactions.map((tx) => tx.id),
+        ),
+    });
+  };
+
+  const registerRecurring = (payloads: Omit<CashTransaction, 'id'>[]) => {
+    if (!onRegisterRecurringOccurrences || payloads.length === 0) return;
+    const created = onRegisterRecurringOccurrences(payloads);
+    if (!created || created.length === 0) return;
+    toast.show({
+      message: tPlural('cash.recurring.registered', created.length),
+      undo: () => removeCreated(created.map((tx) => tx.id)),
+    });
+  };
+
+  const handleRegisterOccurrences = (plan: RecurringExpensePlan, occurrences: RecurringExpenseOccurrence[]) =>
+    registerRecurring(occurrences.map((occ) => buildTransactionFromOccurrence(plan, occ)));
+
+  const handleDeleteRecurring = (plan: RecurringExpensePlan) => {
+    const removal = onDeleteRecurringExpense?.(plan.id);
+    if (!removal) return;
+    toast.show({
+      message: t('cash.recurring.deleted'),
+      undo: latest.current.onRestoreRecurringExpense
+        ? () => latest.current.onRestoreRecurringExpense?.(removal)
+        : undefined,
+    });
+  };
 
   const totals = calculateCashTotals(
     transactions,
@@ -382,26 +464,20 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
       const rows = await readUploadedSpreadsheetRows(file);
       const parsed = parseTransactionsFromRows(rows, profile.activeYear);
       if (parsed.length === 0) {
-        setBannerMsg({
-          type: 'err',
-          text: 'Nessun movimento valido trovato nel file. Verifica che siano presenti le colonne Data e Entrata/Uscita.',
-        });
+        setBannerMsg({ type: 'err', text: t('cash.status.importEmpty') });
       } else {
         onImportTransactions(parsed, excelImportMode);
         setSelectedTxIds(new Set());
         setBannerMsg({
           type: 'ok',
-          text:
-            excelImportMode === 'replace'
-              ? `Sostituito il Libro Cassa con ${parsed.length} movimenti importati dal file "${file.name}"! (Puoi cliccare "Annulla" se vuoi tornare indietro).`
-              : `Importati ${parsed.length} movimenti di cassa dal file "${file.name}"! (Puoi cliccare "Annulla" se vuoi annullare l'importazione).`,
+          text: t(excelImportMode === 'replace' ? 'cash.status.importReplaced' : 'cash.status.importAppended', {
+            count: parsed.length,
+            file: file.name,
+          }),
         });
       }
     } catch (err: any) {
-      setBannerMsg({
-        type: 'err',
-        text: err?.message || 'Errore nella lettura del file Excel/CSV.',
-      });
+      setBannerMsg({ type: 'err', text: err?.message || t('cash.status.importError') });
     } finally {
       e.target.value = '';
     }
@@ -420,27 +496,16 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
       fiscalYear: profile.activeYear,
       associationName: profile.name,
     });
-    setBannerMsg({
-      type: 'ok',
-      text: `File Excel contabilità multi-scheda (Riepilogo Bilancio, Libro Cassa e Riepilogo Mensile ${profile.activeYear}) scaricato con successo!`,
-    });
+    setBannerMsg({ type: 'ok', text: t('cash.status.excelDone', { year: profile.activeYear }) });
   };
 
-  // Save or update the Accounting Google Sheet inside "Gestionale ASD / 02_Contabilita_e_Cassa"
+  // Salva o aggiorna il foglio Google della contabilità in "Gestionale ASD / 02_Contabilita_e_Cassa".
+  // Redesign 2b-2d: niente conferma del browser, la voce del menu è già la scelta e non toglie dati.
   const handleSyncAccountingGoogleSheet = async () => {
     if (!googleUserEmail) {
-      setBannerMsg({
-        type: 'err',
-        text: 'Connetti prima il tuo account Google Workspace per salvare e aggiornare il foglio contabilità su Google Sheets.',
-      });
+      setBannerMsg({ type: 'err', text: t('cash.status.sheetNeedsGoogle') });
       return;
     }
-
-    const actionText = profile.accountingGoogleSheetId
-      ? `Confermi l'aggiornamento del Foglio Google di Contabilità (${profile.activeYear}) nella cartella Google Drive "Gestionale ASD / 02_Contabilita_e_Cassa"?`
-      : `Confermi la creazione e il salvataggio del Foglio Google di Contabilità (${profile.activeYear}) nella cartella Google Drive "Gestionale ASD / 02_Contabilita_e_Cassa"?`;
-
-    if (!confirm(actionText)) return;
 
     setIsSyncingGoogle(true);
     setBannerMsg(null);
@@ -472,21 +537,19 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
 
       setBannerMsg({
         type: 'ok',
-        text: `Foglio Google di Contabilità ${profile.activeYear} salvato e aggiornato nella cartella "Gestionale ASD / 02_Contabilita_e_Cassa"!`,
+        text: t('cash.status.sheetDone', { year: profile.activeYear }),
         linkUrl: res.spreadsheetUrl,
-        linkLabel: 'Apri Foglio Contabilità su Google Sheets',
+        linkLabel: t('cash.status.sheetOpen'),
       });
     } catch (err: any) {
-      setBannerMsg({
-        type: 'err',
-        text: err?.message || 'Errore nella sincronizzazione del foglio contabilità su Google Sheets.',
-      });
+      setBannerMsg({ type: 'err', text: err?.message || t('cash.status.sheetError') });
     } finally {
       setIsSyncingGoogle(false);
     }
   };
 
-  // Upload invoice/receipt attachment for a transaction directly to "Gestionale ASD / 02_Contabilita_e_Cassa"
+  // Carica il giustificativo del movimento in "Gestionale ASD / 02_Contabilita_e_Cassa".
+  // Redesign 2b-2d: niente conferma del browser, la scelta del file è già la decisione.
   const handleUploadInvoiceToDrive = async (
     e: React.ChangeEvent<HTMLInputElement>,
     tx: CashTransaction
@@ -495,19 +558,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     if (!file) return;
 
     if (!googleUserEmail) {
-      setBannerMsg({
-        type: 'err',
-        text: 'Connetti il tuo account Google per archiviare fatture e giustificativi nella cartella "Gestionale ASD / 02_Contabilita_e_Cassa".',
-      });
-      e.target.value = '';
-      return;
-    }
-
-    if (
-      !confirm(
-        `Vuoi archiviare il giustificativo/fattura "${file.name}" per il movimento "${tx.description}" nella cartella Google Drive "Gestionale ASD / 02_Contabilita_e_Cassa"?`
-      )
-    ) {
+      setBannerMsg({ type: 'err', text: t('cash.status.invoiceNeedsGoogle') });
       e.target.value = '';
       return;
     }
@@ -530,15 +581,12 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
 
       setBannerMsg({
         type: 'ok',
-        text: `Giustificativo "${uploaded.name}" salvato in "Gestionale ASD / 02_Contabilita_e_Cassa"!`,
+        text: t('cash.status.invoiceDone', { name: uploaded.name }),
         linkUrl: uploaded.webViewLink,
-        linkLabel: 'Vedi Fattura su Drive',
+        linkLabel: t('cash.status.invoiceOpen'),
       });
     } catch (err: any) {
-      setBannerMsg({
-        type: 'err',
-        text: err?.message || 'Errore nel caricamento del giustificativo su Google Drive.',
-      });
+      setBannerMsg({ type: 'err', text: err?.message || t('cash.status.invoiceError') });
     } finally {
       setIsSyncingGoogle(false);
       e.target.value = '';
@@ -553,14 +601,11 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
       initialFundBank: 0,
       initialFundCash: 0,
     });
-    setBannerMsg({
-      type: 'ok',
-      text: `Flussi di cassa azzerati per l'esercizio ${profile.activeYear}.`,
-    });
+    setBannerMsg({ type: 'ok', text: t('cash.status.zeroed', { year: profile.activeYear }) });
   };
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-6">
       <CashHeader
         profile={profile}
         duplicateCount={totalExtraDuplicatesCount}
@@ -582,7 +627,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
       />
 
       <CashNotices
-        duplicateNames={duplicateGroups.map((g) => `${g.personName} (${formatEuro(g.amount)})`)}
+        duplicateNames={duplicateGroups.map((g) => `${g.personName} (${formatCurrency(g.amount)})`)}
         duplicateCount={totalExtraDuplicatesCount}
         onOpenDuplicates={onOpenDuplicatesModal}
         status={bannerMsg}
@@ -600,37 +645,14 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
 
       <CashSummary totals={totals} onEditFunds={openFundPanel} />
 
-      {/* Recurring Expenses Panel (Spese Ricorrenti Mensili, Annue o a Tempo Determinato) */}
       {onAddRecurringExpense && onDeleteRecurringExpense && onRegisterRecurringOccurrences && (
-        <RecurringExpensesPanel
-          recurringExpenses={recurringExpenses}
-          transactions={transactions}
-          activeYear={profile.activeYear}
-          onAddRecurringExpense={(newPlan, autoGenerate) => {
-            onAddRecurringExpense(newPlan, autoGenerate);
-            setBannerMsg({
-              type: 'ok',
-              text: autoGenerate
-                ? `Spesa ricorrente "${newPlan.title}" salvata e rate registrate nel Libro Cassa!`
-                : `Piano di spesa ricorrente "${newPlan.title}" configurato con successo.`,
-            });
-          }}
-          onDeleteRecurringExpense={(id) => {
-            onDeleteRecurringExpense(id);
-            setBannerMsg({
-              type: 'ok',
-              text: 'Piano di spesa ricorrente rimosso (i movimenti già contabilizzati restano nel Libro Cassa).',
-            });
-          }}
-          onRegisterOccurrencesInCashFlow={(newTxs) => {
-            onRegisterRecurringOccurrences(newTxs);
-            setBannerMsg({
-              type: 'ok',
-              text: `Contabilizzate ${newTxs.length} ${
-                newTxs.length === 1 ? 'rata di spesa ricorrente' : 'rate di spesa ricorrente'
-              } nel Libro Cassa!`,
-            });
-          }}
+        <RecurringSection
+          year={profile.activeYear}
+          evaluated={evaluatedPlans}
+          onAdd={openRecurringPanel}
+          onRegister={handleRegisterOccurrences}
+          onRegisterAll={() => registerRecurring(unpaidTransactions(evaluatedPlans))}
+          onDelete={handleDeleteRecurring}
         />
       )}
 
@@ -667,7 +689,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
       />
 
       <FundPanel
-        key={fundPanel?.seq ?? 0}
+        key={`fund-${fundPanel?.seq ?? 0}`}
         open={fundPanel !== null}
         year={profile.activeYear}
         initial={fundPanel?.initial ?? fundFormFrom(initialFundBank, initialFundCash, profile)}
@@ -679,7 +701,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
       />
 
       <TransactionPanel
-        key={newTx?.seq ?? 0}
+        key={`new-${newTx?.seq ?? 0}`}
         open={newTx !== null}
         initial={newTx?.initial ?? newTransactionForm('income', todayIso())}
         today={todayIso()}
@@ -707,6 +729,15 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
           onClose={() => setEditTx(null)}
         />
       )}
+
+      <RecurringPanel
+        key={`recurring-${recurringPanel?.seq ?? 0}`}
+        open={recurringPanel !== null}
+        year={profile.activeYear}
+        initial={recurringPanel?.initial ?? newRecurringForm(profile.activeYear)}
+        onSubmit={handleSaveRecurring}
+        onClose={() => setRecurringPanel(null)}
+      />
 
       <ConfirmDialog
         open={isZeroConfirmOpen}

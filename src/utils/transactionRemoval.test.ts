@@ -1,11 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AppState, CashTransaction, IssuedReceipt } from '../types';
+import type { AppState, CashTransaction, IssuedReceipt, RecurringExpensePlan } from '../types';
 import {
+  captureRecurringRemoval,
   captureTransactionRemoval,
   captureTransactionRemovals,
   deleteTransactionsFromState,
+  removeRecurringFromState,
   resetToEmpty2027,
+  restoreRecurringRemoval,
   restoreTransactionRemoval,
   restoreTransactionRemovals,
 } from './storage';
@@ -110,5 +113,62 @@ describe('eliminazione e ripristino di più movimenti', () => {
     const removals = captureTransactionRemovals(start, ['tx-1', 'tx-b']);
     const once = restoreTransactionRemovals(deleteTransactionsFromState(start, ['tx-1', 'tx-b']), removals);
     assert.deepEqual(snapshot(restoreTransactionRemovals(once, removals)), snapshot(once));
+  });
+});
+
+// Redesign tappa 2b-2d — Annulla dopo aver eliminato un piano di spesa ricorrente (o dopo averlo creato con le sue rate).
+describe('eliminazione e ripristino di un piano di spesa ricorrente', () => {
+  const plan = (id: string): RecurringExpensePlan => ({ id, title: `Piano ${id}` }) as unknown as RecurringExpensePlan;
+  const withPlans = (): AppState => ({
+    ...populated(),
+    recurringExpenses: [plan('rec-a'), plan('rec-1'), plan('rec-b')],
+  });
+  const all = (s: AppState) => ({ plans: s.recurringExpenses, ...snapshot(s) });
+
+  it('solo il piano: i movimenti restano; il ripristino lo rimette nello stesso posto', () => {
+    const start = withPlans();
+    const removal = captureRecurringRemoval(start, 'rec-1');
+    assert.ok(removal);
+    assert.equal(removal.index, 1);
+    assert.deepEqual(removal.transactions, []);
+    const removed = removeRecurringFromState(start, 'rec-1');
+    assert.deepEqual(removed.recurringExpenses.map((p) => p.id), ['rec-a', 'rec-b']);
+    assert.deepEqual(snapshot(removed), snapshot(start));
+    assert.deepEqual(all(restoreRecurringRemoval(removed, removal)), all(start));
+  });
+
+  it('piano con le sue rate: tornano anche i movimenti e le ricevute collegate', () => {
+    const start = withPlans();
+    const removal = captureRecurringRemoval(start, 'rec-1', ['tx-1', 'tx-b']);
+    assert.ok(removal);
+    assert.deepEqual(removal.transactions.map((r) => r.transaction.id), ['tx-1', 'tx-b']);
+    const removed = removeRecurringFromState(start, 'rec-1', ['tx-1', 'tx-b']);
+    assert.deepEqual(removed.transactions.map((t) => t.id), ['tx-a']);
+    assert.equal(removed.receipts.find((r) => r.id === 'rc-1')?.transactionId, undefined);
+    assert.deepEqual(all(restoreRecurringRemoval(removed, removal)), all(start));
+  });
+
+  it('un piano che non esiste non si cattura', () => {
+    assert.equal(captureRecurringRemoval(withPlans(), 'rec-nessuno'), null);
+  });
+
+  it('due ripristini non duplicano il piano', () => {
+    const start = withPlans();
+    const removal = captureRecurringRemoval(start, 'rec-1', ['tx-1']);
+    assert.ok(removal);
+    const once = restoreRecurringRemoval(removeRecurringFromState(start, 'rec-1', ['tx-1']), removal);
+    assert.deepEqual(all(restoreRecurringRemoval(once, removal)), all(once));
+  });
+
+  it('un piano creato nel frattempo resta', () => {
+    const start = withPlans();
+    const removal = captureRecurringRemoval(start, 'rec-1');
+    assert.ok(removal);
+    const removed = removeRecurringFromState(start, 'rec-1');
+    const withNew = { ...removed, recurringExpenses: [plan('rec-new'), ...removed.recurringExpenses] };
+    assert.deepEqual(
+      restoreRecurringRemoval(withNew, removal).recurringExpenses.map((p) => p.id),
+      ['rec-new', 'rec-1', 'rec-a', 'rec-b'],
+    );
   });
 });

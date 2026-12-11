@@ -9,11 +9,14 @@ export interface SidePanelProps {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** Id fisso del titolo (per conservare un id già usato); altrimenti se ne genera uno. */
+  titleId?: string;
 }
 
 /** Pannello laterale a destra (a tutto schermo sul telefono). Esc, Chiudi o clic sullo sfondo lo chiudono. */
-export function SidePanel({ open, title, onClose, children }: SidePanelProps): JSX.Element {
-  const titleId = useId();
+export function SidePanel({ open, title, onClose, children, titleId: fixedTitleId }: SidePanelProps): JSX.Element {
+  const generatedTitleId = useId();
+  const titleId = fixedTitleId ?? generatedTitleId;
   const dialogRef = useModalDialog(open, onClose);
 
   // Un clic sullo sfondo arriva al <dialog> stesso, non al suo contenuto.

@@ -1,6 +1,7 @@
 // Redesign tappa 2b-2a — Cassa: incasso rapido (spec §7.4 flusso 4) e testata con il menu "Altro" (finto Google Drive).
 // Redesign tappa 2b-2b — avvisi, saldi e "Fondo iniziale e conti".
 // Redesign tappa 2b-2c — movimenti: filtri, tabella e lista, selezione, modifica, elimina con Annulla.
+// Redesign tappa 2b-2d — spese ricorrenti e finestra dei duplicati.
 // SE UN TEST FALLISCE: un incasso o il fondo iniziale potrebbero non essere salvati, essere salvati sbagliati o in
 // silenzio, oppure un comando della Cassa non si trova più. Correggi la modifica, non il test.
 import { readFileSync } from 'node:fs';
@@ -445,7 +446,7 @@ test.describe('Saldi e fondo iniziale (computer)', () => {
     await expect(notice).toContainText(/Mario/);
     await expect(notice.getByRole('button', { name: 'Controlla duplicati' })).toHaveCount(1);
     // Come oggi: chiudere la finestra segna i doppi come controllati.
-    await page.getByTitle('Chiudi popup').click();
+    await duplicatesWindow(page).getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(notice).toHaveCount(0);
   });
 
@@ -455,7 +456,7 @@ test.describe('Saldi e fondo iniziale (computer)', () => {
     const download = page.waitForEvent('download');
     await page.getByRole('menuitem', { name: 'Esporta contabilità Excel' }).click();
     await download;
-    const status = page.getByRole('status').filter({ hasText: /scaricato con successo/ });
+    const status = page.getByRole('status').filter({ hasText: /File Excel della contabilità 2027 scaricato/ });
     await expect(status).toBeVisible();
     await status.getByRole('button', { name: 'Chiudi il messaggio' }).click();
     await expect(status).toBeHidden();
@@ -721,9 +722,9 @@ test.describe('Movimenti (computer)', () => {
     await expect(page.getByRole('menuitem', { name: 'Emetti ricevuta' })).toBeVisible();
   });
 
-  test('"Carica giustificativo su Drive": conferma del browser, file su Drive, link nella riga', async ({ page }) => {
+  test('"Carica giustificativo su Drive": senza conferma del browser, file su Drive, link nella riga', async ({ page }) => {
     await startOnLedger(page);
-    page.once('dialog', (d) => d.accept());
+    failOnBrowserDialogs(page);
     const chooser = page.waitForEvent('filechooser');
     await rowMenu(page, 'Volantini').click();
     await page.getByRole('menuitem', { name: 'Carica giustificativo su Drive' }).click();
@@ -746,7 +747,7 @@ test.describe('Movimenti (computer)', () => {
     await registerIncome(page, '130', 'Saldo Rifugio Rossi Mario');
     await expect(page.locator('#duplicate-modal-title')).toBeVisible();
     await expect(ledger(page).getByText('Possibile doppio')).toHaveCount(2);
-    await page.getByTitle('Chiudi popup').click();
+    await duplicatesWindow(page).getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(ledger(page).getByText('Possibile doppio')).toHaveCount(0);
   });
 
@@ -809,5 +810,260 @@ test.describe('Movimenti (telefono)', () => {
     await ledger(page).getByRole('button', { name: 'Compenso guida', exact: true }).click();
     await expect(editPanel(page)).toBeVisible();
     await expect(page.locator('#input-cashflow-edit-amount')).toHaveValue('80');
+  });
+});
+
+// Redesign tappa 2b-2d — spese ricorrenti e finestra dei duplicati.
+interface DriveRecurring {
+  plans: { id: string; title: string; amount: number; durationMode: string; maxInstallments?: number; endDate?: string }[];
+  txs: { id: string; recurringPlanId?: string; date: string; expense: number | null }[];
+}
+const driveRecurring = (p: Page): Promise<DriveRecurring> =>
+  p.evaluate(() => {
+    const db = JSON.parse((window as any).__drive.content);
+    return {
+      plans: db.recurringExpenses || [],
+      txs: (db.transactions || []).filter((t: any) => t.recurringPlanId),
+    };
+  });
+const recurringSection = (p: Page) => p.locator('#cashflow-recurring-expenses-panel');
+const recurringPanel = (p: Page) => p.getByRole('dialog', { name: 'Nuova spesa ricorrente' });
+const TENDE = {
+  id: 'rec-1', title: 'Tende', category: 'Acquisto Strumenti', amount: 85, method: 'Bonifico', frequency: 'mensile',
+  durationMode: 'numero_rate', startDate: '2027-01-15', maxInstallments: 3, active: true,
+};
+
+async function expandRecurring(page: Page) {
+  const toggle = page.locator('#btn-toggle-recurring-expenses-panel');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+test.describe('Spese ricorrenti (computer)', () => {
+  test('modello "Rate per 6 mesi" con "85,50": sei rate su Drive; Annulla toglie piano e rate', async ({ page }) => {
+    await startWithFunds(page);
+    failOnBrowserDialogs(page);
+    await page.locator('#btn-open-new-recurring-expense').click();
+    await expect(recurringPanel(page)).toBeVisible();
+    await page.locator('#preset-recurring-6-months').click();
+    await expect(page.locator('#input-recurring-amount')).toHaveValue('85,00');
+    await expect(page.locator('#input-recurring-installments')).toHaveValue('6');
+    await page.locator('#input-recurring-amount').fill('85,50');
+    await expect(recurringPanel(page)).toContainText(/In tutto 513,00\s€/);
+    await page.locator('#btn-save-recurring-expense').click();
+    await expect(recurringPanel(page)).toBeHidden();
+
+    const saved = toastWith(page, 'Spesa ricorrente salvata e 6 rate registrate');
+    await expect(saved).toBeVisible();
+    await expect.poll(async () => (await driveRecurring(page)).txs.length, { timeout: 15_000 }).toBe(6);
+    const db = await driveRecurring(page);
+    expect(db.plans).toHaveLength(1);
+    expect(db.plans[0]).toMatchObject({ amount: 85.5, durationMode: 'numero_rate', maxInstallments: 6 });
+    expect(db.txs.every((t) => t.expense === 85.5 && t.recurringPlanId === db.plans[0].id)).toBe(true);
+
+    await saved.getByRole('button', { name: 'Annulla' }).click();
+    await expect
+      .poll(async () => {
+        const d = await driveRecurring(page);
+        return [d.plans.length, d.txs.length];
+      }, { timeout: 15_000 })
+      .toEqual([0, 0]);
+  });
+
+  test('errori in chiaro con il focus; "Senza fine" senza rate in cassa; ricerca "canone"', async ({ page }) => {
+    await startWithFunds(page);
+    await page.getByRole('combobox', { name: 'Cerca una funzione' }).fill('canone');
+    await page.getByRole('option', { name: /Nuova spesa ricorrente/ }).first().click();
+    await expect(recurringPanel(page)).toBeVisible();
+
+    await page.locator('#btn-save-recurring-expense').click();
+    await expect(recurringPanel(page)).toContainText('Scrivi una descrizione');
+    await expect(page.locator('#input-recurring-title')).toBeFocused();
+    await page.locator('#input-recurring-title').fill('Affitto magazzino');
+    await page.locator('#input-recurring-amount').fill('abc');
+    await page.locator('#input-recurring-installments').fill('121');
+    await page.locator('#btn-save-recurring-expense').click();
+    await expect(page.locator('#input-recurring-amount')).toBeFocused();
+    await expect(recurringPanel(page)).toContainText('Scrivi un importo maggiore di zero');
+    await expect(recurringPanel(page)).toContainText('Scrivi un numero intero da 1 a 120');
+
+    await page.locator('#input-recurring-amount').fill('40');
+    await recurringPanel(page).getByLabel('Fino a una data').check();
+    await recurringPanel(page).getByLabel('Ultima scadenza').fill('2027-01-10');
+    await page.locator('#btn-save-recurring-expense').click();
+    await expect(recurringPanel(page)).toContainText('Scegli una data uguale o successiva alla prima scadenza');
+
+    await recurringPanel(page).getByLabel('Senza fine').check();
+    await page.locator('#select-recurring-frequency').selectOption({ label: 'Ogni 3 mesi' });
+    await recurringPanel(page).getByLabel('Registra subito in cassa le rate del 2027').uncheck();
+    await page.locator('#btn-save-recurring-expense').click();
+    const saved = toastWith(page, 'Spesa ricorrente salvata');
+    await expect(saved).toBeVisible();
+    await expect(saved).not.toContainText('rate registrate');
+    await expect.poll(async () => (await driveRecurring(page)).plans.length, { timeout: 15_000 }).toBe(1);
+    const db = await driveRecurring(page);
+    expect(db.plans[0]).toMatchObject({ title: 'Affitto magazzino', amount: 40, durationMode: 'indeterminata' });
+    expect(db.plans[0].maxInstallments).toBeUndefined();
+    expect(db.txs).toHaveLength(0);
+  });
+
+  test('registra la prossima rata e tutte, con Annulla; calendario; elimina piano con Annulla', async ({ page }) => {
+    await startWithFunds(page, `db.recurringExpenses = [${JSON.stringify(TENDE)}];`);
+    failOnBrowserDialogs(page);
+    await expect(page.locator('#btn-toggle-recurring-expenses-panel')).toHaveAttribute('aria-expanded', 'false');
+    await expandRecurring(page);
+    const section = recurringSection(page);
+    await expect(section).toContainText('0 di 3 rate registrate');
+
+    await section.getByRole('button', { name: 'Registra la rata del 15/01/2027' }).click();
+    const one = toastWith(page, 'Rata registrata');
+    await expect(one).toBeVisible();
+    await expect.poll(async () => (await driveRecurring(page)).txs.length, { timeout: 15_000 }).toBe(1);
+    await one.getByRole('button', { name: 'Annulla' }).click();
+    await expect.poll(async () => (await driveRecurring(page)).txs.length, { timeout: 15_000 }).toBe(0);
+
+    await section.getByRole('button', { name: 'Registra la rata del 15/01/2027' }).click();
+    await expect(section).toContainText('1 di 3 rate registrate');
+    const all = page.locator('#btn-register-all-recurring-year');
+    await expect(all).toHaveText(/Registra tutte le rate \(2 · 170,00\s€\)/);
+    await all.click();
+    const two = toastWith(page, '2 rate registrate');
+    await expect(two).toBeVisible();
+    await expect.poll(async () => (await driveRecurring(page)).txs.length, { timeout: 15_000 }).toBe(3);
+    await expect(section).toContainText('Tutte le rate registrate');
+    await expect(all).toHaveCount(0);
+    await two.getByRole('button', { name: 'Annulla' }).click();
+    await expect.poll(async () => (await driveRecurring(page)).txs.length, { timeout: 15_000 }).toBe(1);
+
+    const calendar = section.getByRole('button', { name: 'Calendario delle rate (3)' });
+    await calendar.click();
+    await expect(calendar).toHaveAttribute('aria-expanded', 'true');
+    await expect(section.getByText('Registrata', { exact: true })).toHaveCount(1);
+    await section.getByRole('button', { name: /^Registra Rata 3\/3/ }).click();
+    await expect.poll(async () => (await driveRecurring(page)).txs.map((t) => t.date).sort(), { timeout: 15_000 })
+      .toEqual(['2027-01-15', '2027-03-15']);
+
+    await section.getByRole('button', { name: 'Altre azioni per Tende' }).click();
+    await page.getByRole('menuitem', { name: 'Elimina piano' }).click();
+    const deleted = toastWith(page, 'Piano eliminato. I movimenti già registrati restano.');
+    await expect(deleted).toBeVisible();
+    await expect.poll(async () => (await driveRecurring(page)).plans.length, { timeout: 15_000 }).toBe(0);
+    expect((await driveRecurring(page)).txs).toHaveLength(2);
+    await deleted.getByRole('button', { name: 'Annulla' }).click();
+    await expect.poll(async () => (await driveRecurring(page)).plans.map((p) => p.id), { timeout: 15_000 }).toEqual(['rec-1']);
+  });
+
+  test('accessibilità del riquadro e del pannello', async ({ page }) => {
+    await startWithFunds(page, `db.recurringExpenses = [${JSON.stringify(TENDE)}];`);
+    await expandRecurring(page);
+    await recurringSection(page).getByRole('button', { name: 'Calendario delle rate (3)' }).click();
+    await expectNoAxeViolations(page, '#cashflow-recurring-expenses-panel');
+    await page.locator('#btn-open-new-recurring-expense').click();
+    await expect(recurringPanel(page)).toBeVisible();
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
+test.describe('Spese ricorrenti (telefono)', () => {
+  test('riquadro e pannello senza scorrimento orizzontale', async ({ page }) => {
+    await startWithFunds(page, `db.recurringExpenses = [${JSON.stringify({ ...TENDE, title: LONG_NAME })}];`);
+    await page.setViewportSize(PHONE);
+    await expandRecurring(page);
+    await recurringSection(page).getByRole('button', { name: 'Calendario delle rate (3)' }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.locator('#btn-open-new-recurring-expense').click();
+    await expect(recurringPanel(page)).toBeVisible();
+    const fits = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog[open]') as HTMLElement;
+      return dialog.scrollWidth <= dialog.clientWidth;
+    });
+    expect(fits).toBe(true);
+  });
+});
+
+const duplicatesWindow = (p: Page) => p.getByRole('dialog', { name: 'Possibili movimenti doppi' });
+
+/** Un incasso di 9 giorni fa e uno uguale registrato ora: la finestra dei doppi si apre da sola. */
+async function startWithDuplicate(page: Page) {
+  const nine = new Date(Date.now() - 9 * 86_400_000);
+  const old = `${nine.getFullYear()}-${String(nine.getMonth() + 1).padStart(2, '0')}-${String(nine.getDate()).padStart(2, '0')}`;
+  await startWithFunds(
+    page,
+    `db.profile.activeYear = ${new Date().getFullYear()};
+     db.transactions = [{ id: 'tx-old', date: '${old}', category: 'Evento', income: 130, expense: null, method: 'Bonifico',
+       description: 'Caparra Rifugio Mario Rossi' }];`,
+  );
+  await registerIncome(page, '130', 'Saldo Rifugio Rossi Mario');
+  await expect(duplicatesWindow(page)).toBeVisible();
+}
+
+const driveDescriptions = async (p: Page) => (await driveTxs(p)).map((t) => t.description).sort();
+
+test.describe('Finestra dei duplicati', () => {
+  test('doppi suggeriti già scelti; elimina senza conferma e Annulla dentro la finestra', async ({ page }) => {
+    await startWithDuplicate(page);
+    failOnBrowserDialogs(page);
+    const win = duplicatesWindow(page);
+    await expect(page.locator('#duplicate-modal-title')).toHaveText('Possibili movimenti doppi');
+    await expect(win.getByRole('checkbox', { name: /Saldo Rifugio Rossi Mario/ })).toBeChecked();
+    await expect(win.getByRole('checkbox', { name: /Caparra Rifugio Mario Rossi/ })).not.toBeChecked();
+    await expect(win).toContainText(/1 selezionato · 130,00\s€/);
+    await expect(win).toContainText('Entro 9 giorni');
+
+    await page.locator('#btn-delete-selected-duplicates').click();
+    const status = win.getByRole('status').filter({ hasText: 'Movimento eliminato' });
+    await expect(status).toBeVisible();
+    await expect(win).toContainText('Nessun movimento doppio');
+    await expect.poll(() => driveDescriptions(page), { timeout: 15_000 }).toEqual(['Caparra Rifugio Mario Rossi']);
+
+    await status.getByRole('button', { name: 'Annulla' }).click();
+    await expect
+      .poll(() => driveDescriptions(page), { timeout: 15_000 })
+      .toEqual(['Caparra Rifugio Mario Rossi', 'Saldo Rifugio Rossi Mario']);
+    await expect(win.getByRole('checkbox', { name: /Saldo Rifugio Rossi Mario/ })).toBeVisible();
+
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+
+  test('selezione di tutte le righe; elimina una sola riga dal suo pulsante', async ({ page }) => {
+    await startWithDuplicate(page);
+    const win = duplicatesWindow(page);
+    await page.locator('#btn-select-all-group-rows').click();
+    await expect(win).toContainText(/2 selezionati · 260,00\s€/);
+    await expect(page.locator('#btn-select-all-group-rows')).toHaveText('Deseleziona tutte');
+    await page.locator('#btn-select-all-group-rows').click();
+    await expect(page.locator('#btn-delete-selected-duplicates')).toBeDisabled();
+    await page.locator('#btn-select-suggested-duplicates').click();
+    await expect(win).toContainText(/1 selezionato/);
+
+    await win.getByRole('button', { name: 'Elimina Caparra Rifugio Mario Rossi' }).click();
+    await expect.poll(() => driveDescriptions(page), { timeout: 15_000 }).toEqual(['Saldo Rifugio Rossi Mario']);
+  });
+
+  test('modalità salvata su Drive; "Non è un doppio", "Ripristina" e "ignora tutti"', async ({ page }) => {
+    await startWithDuplicate(page);
+    const win = duplicatesWindow(page);
+    const mode = win.getByRole('group', { name: 'Controllo dei doppi' });
+    await expect(mode.getByRole('button', { name: 'Entro 10 giorni' })).toHaveAttribute('aria-pressed', 'true');
+    await mode.getByRole('button', { name: 'Solo lo stesso giorno' }).click();
+    await expect
+      .poll(() => page.evaluate(() => JSON.parse((window as any).__drive.content).profile.duplicateDetectionMode), {
+        timeout: 15_000,
+      })
+      .toBe('same_day');
+    await expect(win).toContainText('Nessun movimento doppio');
+    await mode.getByRole('button', { name: 'Entro 10 giorni' }).click();
+    await expect(win.getByRole('button', { name: 'Non è un doppio' })).toBeVisible();
+
+    await win.getByRole('button', { name: 'Non è un doppio' }).click();
+    await expect(win).toContainText('Nessun movimento doppio');
+    await win.getByRole('button', { name: 'Ripristina 1 gruppo ignorato' }).click();
+    await expect(win.getByRole('button', { name: 'Non è un doppio' })).toBeVisible();
+
+    await page.locator('#btn-ignore-all-duplicate-groups').click();
+    await expect(win.getByRole('status')).toContainText('Gruppi segnati come controllati');
+    await expect(win).toContainText('Nessun movimento doppio');
+    await win.getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await expect(win).toBeHidden();
   });
 });
