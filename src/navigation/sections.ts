@@ -83,7 +83,10 @@ export type AppIntent =
   | 'open-resolved-alerts'
   | 'open-year-picker'
   | 'new-event'
-  | 'new-booking';
+  | 'new-booking'
+  | 'new-member'
+  | 'open-members-form'
+  | 'export-members';
 
 export interface SectionAction {
   id: string;
@@ -167,11 +170,19 @@ export const SECTIONS: readonly Section[] = [
         id: 'nuovo-socio',
         titleKey: 'nav.actions.soci.nuovo-socio',
         keywords: ['iscrivi', 'nuovo socio', 'anagrafica'],
+        intent: 'new-member',
       },
       {
         id: 'modulo-google',
         titleKey: 'nav.actions.soci.modulo-google',
-        keywords: ['modulo', 'form', 'iscrizione online'],
+        keywords: ['modulo', 'form', 'iscrizione online', 'sincronizza', 'risposte'],
+        intent: 'open-members-form',
+      },
+      {
+        id: 'esporta-csv',
+        titleKey: 'nav.actions.soci.esporta-csv',
+        keywords: ['esporta', 'csv', 'elenco soci', 'scarica'],
+        intent: 'export-members',
       },
     ],
   },

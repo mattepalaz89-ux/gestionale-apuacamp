@@ -19,7 +19,8 @@ test.describe('Nessun dato di un\'altra associazione in Soci ed Eventi', () => {
     await waitDriveLoaded(page);
 
     await page.getByRole('button', { name: /^Soci \d+$/ }).click();
-    await page.locator('[title="Inserisci Nuova Tessera / Rinnova (anche Tessera 365)"]').first().click();
+    await page.getByRole('button', { name: /^Altre azioni per / }).first().click();
+    await page.getByRole('menuitem', { name: 'Rinnova tessera' }).click();
     await page.getByRole('button', { name: 'Conferma Nuova Tessera / Rinnovo' }).click();
 
     await expect.poll(async () => (await driveCardNumbers(page)).includes('In emissione CSEN'), { timeout: 15_000 }).toBe(true);

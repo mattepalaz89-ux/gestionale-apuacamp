@@ -1,25 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
-  Search,
-  UserPlus,
-  Phone,
   Mail,
-  AlertTriangle,
-  FileSpreadsheet,
-  CheckCircle2,
-  XCircle,
   Receipt,
-  Download,
-  Upload,
-  Users,
-  Send,
   Trash2,
   Edit3,
-  RefreshCw,
   CreditCard,
   CalendarCheck,
-  FileText,
-  ExternalLink,
   Save,
   History,
   ArrowUpDown,
@@ -72,6 +58,33 @@ import {
 import { todayIso } from '../utils/dates';
 import { membershipCardPrice, pendingCardNumberLabel } from '../utils/affiliation';
 import { newId } from '../utils/ids';
+import { t, tPlural } from '../i18n';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { useToast } from '../ui/Toast';
+import { DESKTOP_QUERY, useMediaQuery } from '../navigation/useMediaQuery';
+import { MembersHeader } from '../members/MembersHeader';
+import { MembersFormPanel } from '../members/MembersFormPanel';
+import { MembersStatus } from '../members/MembersStatus';
+import { MembersSection } from '../members/MembersSection';
+import { confirmationSent, type MemberRowHandlers } from '../members/memberRow';
+import {
+  DEFAULT_MEMBER_SORT,
+  MEMBERS_PAGE_SIZE,
+  NO_MEMBER_FILTERS,
+  cardTypeCounts,
+  filterMembers,
+  membersNeedingRenewal as findMembersNeedingRenewal,
+  nextMemberSort,
+  tessera365Count,
+  type MemberFilters,
+  type MemberSort,
+} from '../members/registry';
+
+/** Comandi che arrivano dalla ricerca delle funzioni (redesign 2b-5a, scelta 14). */
+export type MemberRequestIntent = 'new-member' | 'open-members-form' | 'export-members';
+
+/** Ultima richiesta eseguita: se la pagina si rimonta, non si riapplica. */
+let lastMemberRequest = 0;
 
 interface MembersViewProps {
   members: Member[];
@@ -87,6 +100,8 @@ interface MembersViewProps {
   onAddTransaction: (tx: Omit<CashTransaction, 'id'>) => void;
   onSelectMemberForReceipt: (member: Member) => void;
   onOpenDigitalCardModal?: (member?: Member) => void;
+  /** Comando dalla ricerca: il numero cambia a ogni richiesta (come Eventi e Cassa). */
+  memberRequest?: { intent: MemberRequestIntent; seq: number } | null;
 }
 
 export const MembersView: React.FC<MembersViewProps> = ({
@@ -103,16 +118,30 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onAddTransaction,
   onSelectMemberForReceipt,
   onOpenDigitalCardModal,
+  memberRequest = null,
 }) => {
   // Sub-view mode: 'registry' (Anagrafica Completa) vs 'renewals' (Sezione Nuove Tessere & Rinnovi / Tessera 365)
   const [subView, setSubView] = useState<'registry' | 'renewals'>('registry');
 
-  const [search, setSearch] = useState('');
-  const [selectedInsurance, setSelectedInsurance] = useState<string>('ALL');
-  const [selectedGroup, setSelectedGroup] = useState<string>('ALL');
-  const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
-  const [sortField, setSortField] = useState<MemberSortField>('childName');
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  // Redesign 2b-5a: filtri, ordinamento e quanti soci mostrare (50 alla volta).
+  const [filters, setFiltersState] = useState<MemberFilters>(NO_MEMBER_FILTERS);
+  const [sort, setSortState] = useState<MemberSort>(DEFAULT_MEMBER_SORT);
+  const [limit, setLimit] = useState(MEMBERS_PAGE_SIZE);
+  const setFilters = (f: MemberFilters) => {
+    setFiltersState(f);
+    setLimit(MEMBERS_PAGE_SIZE);
+  };
+  const setSort = (next: MemberSort) => {
+    setSortState(next);
+    setLimit(MEMBERS_PAGE_SIZE);
+  };
+  const sortField: MemberSortField = sort.field;
+  const sortDirection: SortDirection = sort.dir;
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const toast = useToast();
+  const [isFormPanelOpen, setIsFormPanelOpen] = useState(false);
+  const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [quickInfoMemberId, setQuickInfoMemberId] = useState<string | null>(null);
   const [copiedFieldKey, setCopiedFieldKey] = useState<string | null>(null);
@@ -154,14 +183,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   };
 
   // Primo tap ordina A->Z (asc), secondo tap sulla stessa colonna inverte Z->A (desc)
-  const handleToggleSort = (field: MemberSortField) => {
-    if (sortField === field) {
-      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortField(field);
-      setSortDirection('asc');
-    }
-  };
+  const handleToggleSort = (field: MemberSortField) => setSort(nextMemberSort(field, sort));
 
   const renderSortIcon = (field: MemberSortField) => {
     if (sortField !== field) {
@@ -319,61 +341,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
     }
   };
 
-  // Filtered & sorted members for registry view
-  const filteredMembers = useMemo(() => {
-    const filtered = members.filter((m) => {
-      if (selectedInsurance !== 'ALL' && m.insuranceType !== selectedInsurance) return false;
-      if (selectedGroup !== 'ALL' && m.group !== selectedGroup) return false;
-      if (selectedStatus === 'PAID' && !m.isPaid) return false;
-      if (selectedStatus === 'UNPAID' && m.isPaid) return false;
-      if (selectedStatus === 'TESSERA_365' && m.cardValidityType !== 'tessera_365') return false;
-      if (selectedStatus === 'WITH_VOUCHER' && !(m.voucherBalance && m.voucherBalance > 0))
-        return false;
-      if (selectedStatus === 'FORM_EMAIL_SENT' && !isMemberFormEmailSent(m)) return false;
-      if (selectedStatus === 'FORM_EMAIL_PENDING' && isMemberFormEmailSent(m)) return false;
-      if (selectedStatus === 'SIGNED_FORM' && !m.formSignedAndArchived) return false;
-      if (selectedStatus === 'UNSIGNED_FORM' && m.formSignedAndArchived) return false;
-      if (selectedStatus === 'EMAIL_PENDING' && m.confirmationEmailSent !== false) return false;
-      if (selectedStatus === 'MEDICAL' && !m.allergies && !m.notesConditions) return false;
-      if (selectedStatus === 'NO_PHOTO' && m.photoConsent) return false;
+  // Soci mostrati nell'elenco: stesse regole di prima (src/members/registry.ts).
+  const filteredMembers = useMemo(() => filterMembers(members, filters, sort), [members, filters, sort]);
 
-      if (search) {
-        const q = search.toLowerCase();
-        const nameMatch = m.childName.toLowerCase().includes(q);
-        const parentMatch = m.parentName.toLowerCase().includes(q);
-        const cfMatch = (m.childFiscalCode || '').toLowerCase().includes(q);
-        const parentCfMatch = (m.parentFiscalCode || '').toLowerCase().includes(q);
-        const emailMatch = (m.parentEmail || '').toLowerCase().includes(q);
-        const phoneMatch = (m.parentPhone || '').includes(q);
-        const cardMatch = (m.membershipCardNumber || '').toLowerCase().includes(q);
-        return (
-          nameMatch ||
-          parentMatch ||
-          cfMatch ||
-          parentCfMatch ||
-          emailMatch ||
-          phoneMatch ||
-          cardMatch
-        );
-      }
-      return true;
-    });
-    return sortMembersList(filtered, sortField, sortDirection);
-  }, [members, selectedInsurance, selectedGroup, selectedStatus, search, sortField, sortDirection]);
-
-  // Members needing card renewal or new card
-  const membersNeedingRenewal = useMemo(() => {
-    return members.filter((m) => {
-      const cardNum = (m.membershipCardNumber || '').trim();
-      if (!cardNum || cardNum.toLowerCase().includes('attesa') || cardNum.toLowerCase().includes('assegnare')) {
-        return true;
-      }
-      if (!m.isPaid) return true;
-      const exp = parseAnyDate(m.expiryDate);
-      if (!exp) return true;
-      return diffDays(exp) <= 60;
-    });
-  }, [members]);
+  // Soci da rinnovare o senza tessera (vista Rinnovi).
+  const membersNeedingRenewal = useMemo(() => findMembersNeedingRenewal(members), [members]);
 
   // Create new member handler
   const handleSaveNewMember = async (e: React.FormEvent) => {
@@ -560,20 +532,20 @@ export const MembersView: React.FC<MembersViewProps> = ({
       if (parsed.length === 0) {
         setImportBannerMsg({
           type: 'err',
-          text: 'Nessun socio trovato nel file caricato. Verifica di usare le colonne del Modello Vuoto.',
+          text: t('members.messages.importEmpty'),
         });
       } else {
         onImportMembers(parsed, 'append');
         await syncWithLinkedGoogleSheet([...parsed, ...members]);
         setImportBannerMsg({
           type: 'ok',
-          text: `Importati con successo ${parsed.length} soci dal file "${file.name}"!`,
+          text: tPlural('members.messages.importDone', parsed.length, { file: file.name }),
         });
       }
     } catch (err: any) {
       setImportBannerMsg({
         type: 'err',
-        text: err?.message || 'Errore nella lettura del file Excel/CSV.',
+        text: err?.message || t('members.messages.importError'),
       });
     } finally {
       e.target.value = '';
@@ -589,7 +561,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
     if (!googleUserEmail) {
       setImportBannerMsg({
         type: 'err',
-        text: 'Effettua prima l\'accesso con il tuo account Google (in alto o in Google Workspace) per creare il Modulo Google e il Foglio Anagrafica Soci sul tuo Drive.',
+        text: t('members.messages.needsGoogleCreate'),
       });
       return;
     }
@@ -631,12 +603,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
       setImportBannerMsg({
         type: 'ok',
-        text: 'Modulo Google Anagrafica Soci (con i campi personalizzati e standard) e Foglio Google Sheets salvati nella cartella Google Drive "Gestionale ASD / 01_Anagrafica_Soci_e_Tessere"!',
+        text: t('members.messages.formCreated'),
       });
     } catch (err: any) {
       setImportBannerMsg({
         type: 'err',
-        text: err?.message || 'Errore nella creazione del Modulo Google / Foglio Soci.',
+        text: err?.message || t('members.messages.formError'),
       });
     } finally {
       setIsSyncingGoogle(false);
@@ -648,8 +620,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
     if (!googleUserEmail) {
       setImportBannerMsg({
         type: 'err',
-        text: 'Connetti prima il tuo account Google per leggere le risposte del Modulo Google.',
+        text: t('members.messages.needsGoogleSync'),
       });
+      setIsFormPanelOpen(false);
       return;
     }
 
@@ -657,8 +630,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
     if (!rawId) {
       setImportBannerMsg({
         type: 'err',
-        text: 'Crea prima il Modulo Google con il pulsante "Crea Modulo + Foglio Google" oppure incolla l\'ID del tuo Google Form.',
+        text: t('members.messages.needsFormId'),
       });
+      setIsFormPanelOpen(false);
       return;
     }
 
@@ -704,15 +678,20 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
       setImportBannerMsg({
         type: 'ok',
-        text: `Sincronizzazione completata da "${formDataRes.formTitle}": ${added.length} nuovi soci aggiunti in Anagrafica (${updatedCount} già presenti) e salvati direttamente nel file Google Sheets sul tuo Drive!`,
+        text: t('members.messages.syncDone', {
+          title: formDataRes.formTitle,
+          added: added.length,
+          existing: updatedCount,
+        }),
       });
     } catch (err: any) {
       setImportBannerMsg({
         type: 'err',
-        text: err?.message || 'Errore nella sincronizzazione delle risposte dal Google Form.',
+        text: err?.message || t('members.messages.syncError'),
       });
     } finally {
       setIsSyncingGoogle(false);
+      setIsFormPanelOpen(false);
     }
   };
 
@@ -730,7 +709,48 @@ export const MembersView: React.FC<MembersViewProps> = ({
     }
   };
 
-  const [isImportDrawerOpen, setIsImportDrawerOpen] = useState(false);
+  // Copia del codice fiscale dalla riga (scelta 13): esito nel messaggio in basso.
+  const copyFiscalCode = (m: Member) => {
+    const done = () => toast.show({ message: t('members.messages.fiscalCopied') });
+    const failed = () => toast.show({ message: t('members.messages.copyFailed'), tone: 'danger' });
+    if (!navigator.clipboard) {
+      failed();
+      return;
+    }
+    navigator.clipboard.writeText(m.childFiscalCode).then(done, failed);
+  };
+
+  const rowHandlers: MemberRowHandlers = {
+    onOpen: (m) => setQuickInfoMemberId(m.id),
+    onEdit: (m) => setEditingMember({ ...m }),
+    onRenew: (m) => openRenewalModal(m),
+    onReceipt: (m) => {
+      onUpdateMember({ ...m, confirmationEmailSent: true });
+      onSelectMemberForReceipt(m);
+    },
+    onConsent: (m) => setConsentModalMember(m),
+    onDigitalCard: onOpenDigitalCardModal ? (m) => onOpenDigitalCardModal(m) : undefined,
+    onTogglePaid: (m) => onUpdateMember({ ...m, isPaid: !m.isPaid }),
+    onToggleConfirmationEmail: (m) => onUpdateMember({ ...m, confirmationEmailSent: !confirmationSent(m) }),
+    onToggleFormEmail: handleToggleFormEmailSent,
+    onToggleFormSigned: (m) => onUpdateMember({ ...m, formSignedAndArchived: !m.formSignedAndArchived }),
+    onCopyFiscalCode: copyFiscalCode,
+  };
+
+  // Comandi dalla ricerca delle funzioni (una volta per richiesta).
+  useEffect(() => {
+    if (!memberRequest || memberRequest.seq <= lastMemberRequest) return;
+    lastMemberRequest = memberRequest.seq;
+    if (memberRequest.intent === 'new-member') {
+      setSubView('registry');
+      setIsAddModalOpen(true);
+    } else if (memberRequest.intent === 'open-members-form') {
+      setIsFormPanelOpen(true);
+    } else {
+      exportMembersToCSV(members, profile.name);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memberRequest]);
 
   const newMemberEligible365 = isTessera365Eligible(formData.cardIssueDate);
   const renewEligible365 = isTessera365Eligible(renewIssueDate);
@@ -740,213 +760,60 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Top Sub-Navigation Switcher + Primary Actions + Collapsible Import Drawer Toggle (Soluzione 5) */}
-      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => setSubView('registry')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-                subView === 'registry'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <Users className="w-4 h-4" />
-              <span>Anagrafica Soci ({members.length})</span>
-            </button>
+      <MembersHeader
+        view={subView}
+        renewalCount={membersNeedingRenewal.length}
+        membersCount={members.length}
+        hasSheet={!!profile.membersGoogleSheetUrl}
+        onNewMember={() => setIsAddModalOpen(true)}
+        onToggleRenewals={() => setSubView((v) => (v === 'registry' ? 'renewals' : 'registry'))}
+        onOpenForm={() => setIsFormPanelOpen(true)}
+        onImportFile={handleUploadExcelOrCsv}
+        onDownloadTemplate={() => downloadEmptyExcelTemplate('soci', profile.name, profile.activeYear)}
+        onExportCsv={() => exportMembersToCSV(filteredMembers, profile.name)}
+        onOpenSheet={() => window.open(profile.membersGoogleSheetUrl, '_blank', 'noopener')}
+        onOpenDigitalCardDesigner={onOpenDigitalCardModal ? () => onOpenDigitalCardModal(members[0]) : undefined}
+        onClearRegistry={() => setIsClearConfirmOpen(true)}
+      />
 
-            <button
-              onClick={() => setSubView('renewals')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-                subView === 'renewals'
-                  ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <CreditCard className="w-4 h-4" />
-              <span>Rinnovi & Opzione &quot;Tessera 365&quot;</span>
-              {membersNeedingRenewal.length > 0 && (
-                <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-amber-500 text-white">
-                  {membersNeedingRenewal.length}
-                </span>
-              )}
-            </button>
-          </div>
+      <MembersFormPanel
+        open={isFormPanelOpen}
+        formUrl={profile.membersGoogleFormUrl}
+        formId={customFormIdInput}
+        busy={isSyncingGoogle}
+        onFormIdChange={setCustomFormIdInput}
+        onSync={handleSyncFromGoogleFormSoci}
+        onCustomize={() => {
+          setIsFormPanelOpen(false);
+          setIsFormBuilderOpen(true);
+        }}
+        onClose={() => setIsFormPanelOpen(false)}
+      />
 
-          <div className="flex flex-wrap items-center gap-2">
-            {onOpenDigitalCardModal && (
-              <button
-                id="btn-open-digital-card-designer"
-                type="button"
-                onClick={() => onOpenDigitalCardModal(members[0])}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-purple-900 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition-colors shadow-2xs"
-              >
-                <CreditCard className="w-3.5 h-3.5 text-purple-700" />
-                <span>Modello Tessera Digitale</span>
-              </button>
-            )}
+      <ConfirmDialog
+        open={isClearConfirmOpen}
+        tone="danger"
+        title={t('members.clear.title')}
+        description={tPlural('members.clear.description', members.length)}
+        confirmLabel={t('members.clear.confirm')}
+        onConfirm={() => {
+          setIsClearConfirmOpen(false);
+          onImportMembers([], 'replace');
+        }}
+        onCancel={() => setIsClearConfirmOpen(false)}
+      />
 
-            <button
-              id="btn-members-toggle-import-drawer"
-              type="button"
-              onClick={() => setIsImportDrawerOpen((prev) => !prev)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                isImportDrawerOpen
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200'
-              }`}
-              title="Apri o chiudi il cassetto di importazione da Modulo Google (Google Form) o File Excel/CSV"
-            >
-              <Upload className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Importa / Google Form & Excel {isImportDrawerOpen ? '▴' : '▾'}</span>
-            </button>
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        hidden
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={handleUploadExcelOrCsv}
+      />
 
-            <button
-              id="btn-members-new-member"
-              onClick={() => setIsAddModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all shadow-xs"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Nuovo Socio</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Collapsible Drawer: Google Form -> Anagrafica Soci Sync + Excel Upload/Template (Soluzione 5) */}
-        {isImportDrawerOpen && (
-          <div
-            id="members-import-drawer-panel"
-            className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 animate-in fade-in duration-150"
-          >
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-0.5 max-w-2xl">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <FileText className="w-4 h-4 text-purple-600" />
-                  <h3 className="font-bold text-slate-900 text-xs sm:text-sm">
-                    Importazione Soci da Modulo Google (Google Form) o File Excel / CSV
-                  </h3>
-                  {profile.membersGoogleSheetUrl && (
-                    <a
-                      href={profile.membersGoogleSheetUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 hover:underline"
-                    >
-                      <span>Apri Google Sheets Soci su Drive</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                  {profile.membersGoogleFormUrl && (
-                    <a
-                      href={profile.membersGoogleFormUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200 hover:underline"
-                    >
-                      <span>Apri Modulo Google Soci</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                </div>
-                <p className="text-xs text-slate-500">
-                  Sincronizza le risposte compilate dai genitori nel Modulo Google oppure carica un
-                  foglio Excel (`.xlsx`) o CSV sul tuo PC.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  onClick={() => downloadEmptyExcelTemplate('soci', profile.name, profile.activeYear)}
-                  title="Scarica Modello Excel Vuoto (.xlsx) per Anagrafica Soci"
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-white hover:bg-emerald-50 border border-emerald-200 rounded-lg transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Modello Excel Vuoto</span>
-                </button>
-
-                <label
-                  title="Importa soci da file Excel (.xlsx) o CSV"
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Carica Excel/CSV</span>
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    onChange={handleUploadExcelOrCsv}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            </div>
-
-            <div className="pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  placeholder="ID o Link Google Form Soci..."
-                  value={customFormIdInput}
-                  onChange={(e) => setCustomFormIdInput(e.target.value)}
-                  className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono w-52"
-                />
-
-                <button
-                  onClick={handleSyncFromGoogleFormSoci}
-                  disabled={isSyncingGoogle}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors shadow-2xs"
-                  title="Importa le nuove risposte dal Google Form in Anagrafica Soci e aggiorna il file Google Sheets"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingGoogle ? 'animate-spin' : ''}`} />
-                  <span>Sincronizza Risposte Modulo Google</span>
-                </button>
-
-                <button
-                  onClick={() => setIsFormBuilderOpen(true)}
-                  disabled={isSyncingGoogle}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-purple-800 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition-colors"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Personalizza & Genera Modulo Google</span>
-                </button>
-              </div>
-
-              {members.length > 0 && (
-                <button
-                  onClick={() => {
-                    if (confirm('Vuoi svuotare la lista soci su questo profilo?')) {
-                      onImportMembers([], 'replace');
-                    }
-                  }}
-                  title="Svuota intera Anagrafica Soci"
-                  className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 border border-rose-200 rounded-lg transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Svuota Anagrafica</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {importBannerMsg && (
-        <div
-          className={`px-4 py-3 rounded-xl text-xs flex items-center justify-between border ${
-            importBannerMsg.type === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-900'
-          }`}
-        >
-          <span className="font-medium">{importBannerMsg.text}</span>
-          <button
-            onClick={() => setImportBannerMsg(null)}
-            className="font-bold px-2 opacity-70 hover:opacity-100"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      <MembersStatus status={importBannerMsg} onDismiss={() => setImportBannerMsg(null)} />
 
       {/* =====================================================================
           SUBVIEW 2: SEZIONE NUOVE TESSERE, RINNOVI & OPZIONE "TESSERA 365"
@@ -1148,598 +1015,31 @@ export const MembersView: React.FC<MembersViewProps> = ({
         </div>
       )}
 
-      {/* =====================================================================
-          SUBVIEW 1: ANAGRAFICA COMPLETA SOCI
-         ===================================================================== */}
       {subView === 'registry' && (
-        <>
-          {/* Search and Filters Bar */}
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <div className="relative min-w-[210px] flex-1 sm:flex-initial">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Cerca bimbo, genitore, CF, email, tessera..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full text-xs pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 focus:border-emerald-500 focus:outline-hidden"
-                />
-              </div>
-
-              <select
-                value={selectedInsurance}
-                onChange={(e) => setSelectedInsurance(e.target.value)}
-                className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700"
-              >
-                <option value="ALL">Tutte le Tessere / Assicurazioni</option>
-                {availableCardTypes.map((ct) => (
-                  <option key={ct.id} value={ct.id}>
-                    {getInsuranceDisplayLabel(ct.id, profile)}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={selectedGroup}
-                onChange={(e) => setSelectedGroup(e.target.value)}
-                className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700"
-              >
-                <option value="ALL">Tutte le Età / Gruppi</option>
-                {availableAgeGroups.map((ag) => (
-                  <option key={ag.id} value={ag.id}>
-                    {ag.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                id="select-members-status-filter"
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700"
-              >
-                <option value="ALL">Tutti gli Stati</option>
-                <option value="PAID">Tessera Pagata</option>
-                <option value="UNPAID">Da Pagare / In Attesa</option>
-                <option value="TESSERA_365">Con Tessera 365</option>
-                <option value="WITH_VOUCHER">Con Buono Spesa Attivo</option>
-                <option value="FORM_EMAIL_SENT">Mail Inviata per Firma Modulo</option>
-                <option value="FORM_EMAIL_PENDING">Mail Modulo Firma da Inviare</option>
-                <option value="SIGNED_FORM">Modulo Firmato e Archiviato</option>
-                <option value="UNSIGNED_FORM">Modulo Firma da Ricevere / Archiviare</option>
-                <option value="EMAIL_PENDING">Email Conferma NON Inviata</option>
-                <option value="MEDICAL">Con Allergie / Note Mediche</option>
-                <option value="NO_PHOTO">Senza Consenso Foto</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => exportMembersToCSV(filteredMembers, profile.name)}
-                title="Esporta Soci Filtrati in CSV"
-                aria-label="Esporta Soci Filtrati in CSV"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors shadow-2xs"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                <span>Esporta CSV</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Members Registry Grid / Table */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                    <th className="py-2.5 px-4 select-none">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort('childName')}
-                          title={`Clicca per ordinare per Nome ${memberSubjectLabel} (1° tap A→Z, 2° tap Z→A)`}
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'childName'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'hover:bg-slate-200/70 text-slate-600'
-                          }`}
-                        >
-                          {memberSubjectLabel} {renderSortIcon('childName')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort('childFiscalCode')}
-                          title="Ordina per Codice Fiscale del Socio"
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'childFiscalCode'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'hover:bg-slate-200/70 text-slate-600'
-                          }`}
-                        >
-                          Codice Fiscale {renderSortIcon('childFiscalCode')}
-                        </button>
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleToggleSort('group')}
-                      title="Clicca per ordinare per Gruppo d'Età (1° tap crescente, 2° tap decrescente)"
-                      className="py-3 px-3 cursor-pointer hover:bg-slate-100 hover:text-slate-900 select-none transition-colors"
-                    >
-                      <span className="inline-flex items-center">
-                        Gruppo {renderSortIcon('group')}
-                      </span>
-                    </th>
-                    <th className="py-2.5 px-4 select-none">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort('parentName')}
-                          title="Ordina per Nome Genitore"
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'parentName'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'hover:bg-slate-200/70 text-slate-600'
-                          }`}
-                        >
-                          Genitore {renderSortIcon('parentName')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort('parentEmail')}
-                          title="Ordina per Email"
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'parentEmail'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'hover:bg-slate-200/70 text-slate-600'
-                          }`}
-                        >
-                          Mail & Contatti {renderSortIcon('parentEmail')}
-                        </button>
-                      </div>
-                    </th>
-                    <th className="py-2.5 px-4 select-none">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort('insuranceType')}
-                          title="Ordina per Tipo Tessera / Polizza (Base, Summer, Gold, Platinum)"
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'insuranceType'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'hover:bg-slate-200/70 text-slate-600'
-                          }`}
-                        >
-                          Tipo Tessera {renderSortIcon('insuranceType')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort('membershipCardNumber')}
-                          title="Ordina per Numero di Tessera"
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'membershipCardNumber'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'hover:bg-slate-200/70 text-slate-600'
-                          }`}
-                        >
-                          N° {renderSortIcon('membershipCardNumber')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort('expiryDate')}
-                          title="Ordina per Data di Scadenza Tessera"
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'expiryDate'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'hover:bg-slate-200/70 text-slate-600'
-                          }`}
-                        >
-                          Scadenza {renderSortIcon('expiryDate')}
-                        </button>
-                      </div>
-                    </th>
-                    <th className="py-2.5 px-4 text-center select-none">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort('isPaid')}
-                          title="Ordina per Stato Pagamento Quota"
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'isPaid'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'hover:bg-slate-200/70 text-slate-600'
-                          }`}
-                        >
-                          Quota {renderSortIcon('isPaid')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort('voucherBalance')}
-                          title="Ordina per Credito Buono Spesa Disponibile"
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded uppercase text-[10px] font-bold transition ${
-                            sortField === 'voucherBalance'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'hover:bg-slate-200/70 text-slate-600'
-                          }`}
-                        >
-                          Buono {renderSortIcon('voucherBalance')}
-                        </button>
-                      </div>
-                    </th>
-                    <th className="py-3 px-4">Modulo Firma, Allergie & Note</th>
-                    <th className="py-3 px-4 text-center">Info & Azioni</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredMembers.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center">
-                        <div className="max-w-md mx-auto space-y-2">
-                          <div className="text-slate-700 font-bold text-sm">
-                            {members.length === 0
-                              ? 'Anagrafica Soci privata e vuota'
-                              : 'Nessun socio corrisponde ai filtri selezionati'}
-                          </div>
-                          <p className="text-xs text-slate-400">
-                            {members.length === 0
-                              ? 'I dati dei soci sono privati e visibili solo sul tuo profilo connesso. Carica il tuo file Excel/CSV formattato oppure sincronizza le risposte dal tuo Modulo Google.'
-                              : 'Prova a modificare i criteri di ricerca.'}
-                          </p>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredMembers.map((m) => {
-                      const hasAllergies = !!m.allergies;
-                      const hasConditions = !!m.notesConditions;
-                      const emailSent = m.confirmationEmailSent !== false;
-                      const formEmailSent = isMemberFormEmailSent(m);
-
-                      return (
-                        <tr key={m.id} className="hover:bg-slate-50/80 transition-colors group">
-                          {/* Colonna 1: Nome Socio (cliccabile 1-click popup) + Codice Fiscale immediato + Data Nascita */}
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <button
-                                id={`btn-member-quick-info-name-${m.id}`}
-                                type="button"
-                                onClick={() => setQuickInfoMemberId(m.id)}
-                                className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left inline-flex items-center gap-1"
-                                title="Clicca per aprire la Scheda Rapida Socio in popup con tutte le informazioni"
-                              >
-                                <span>{m.childName}</span>
-                                <Eye className="w-3.5 h-3.5 text-emerald-600 opacity-75 group-hover:opacity-100 shrink-0" />
-                              </button>
-                              {m.isMinor === false && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                                  Adulto
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Codice Fiscale Socio immediatamente visibile con copia 1-click */}
-                            <div className="mt-1 flex items-center gap-1 flex-wrap">
-                              <span
-                                className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded border ${
-                                  m.childFiscalCode
-                                    ? 'bg-slate-100 text-slate-900 border-slate-300'
-                                    : 'bg-amber-50 text-amber-800 border-amber-200 italic font-normal'
-                                }`}
-                              >
-                                CF: {m.childFiscalCode || 'Non inserito'}
-                              </span>
-                              {m.childFiscalCode && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleCopyText(m.childFiscalCode, `cf-row-${m.id}`)
-                                  }
-                                  className="p-0.5 text-slate-400 hover:text-emerald-700 rounded transition"
-                                  title="Copia Codice Fiscale Socio"
-                                >
-                                  {copiedFieldKey === `cf-row-${m.id}` ? (
-                                    <Check className="w-3 h-3 text-emerald-600" />
-                                  ) : (
-                                    <Copy className="w-3 h-3" />
-                                  )}
-                                </button>
-                              )}
-                            </div>
-
-                            <div className="text-[11px] text-slate-400 font-mono flex items-center gap-1.5 mt-0.5">
-                              <span>{m.birthDate || 'Data n/d'}</span>
-                              {m.birthPlace && <span>· {m.birthPlace}</span>}
-                            </div>
-                          </td>
-
-                          {/* Colonna 2: Gruppo */}
-                          <td className="py-3 px-3 whitespace-nowrap">
-                            <span className="font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-sm">
-                              {m.group || '6-11'}
-                            </span>
-                          </td>
-
-                          {/* Colonna 3: Nome Genitore, CF Genitore, Mail visibile & Telefono */}
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-slate-900">
-                              {m.parentName || '-'}
-                            </div>
-                            {m.parentFiscalCode &&
-                              m.parentFiscalCode !== m.childFiscalCode && (
-                                <div className="font-mono text-[10px] text-slate-500 mt-0.5">
-                                  CF Gen.: <span className="font-semibold text-slate-700">{m.parentFiscalCode}</span>
-                                </div>
-                              )}
-                            {m.parentEmail ? (
-                              <div className="mt-0.5 flex items-center gap-1">
-                                <a
-                                  href={`mailto:${m.parentEmail}`}
-                                  className="text-[11px] text-emerald-800 hover:underline font-medium inline-flex items-center gap-1 break-all"
-                                  title={`Invia email a ${m.parentEmail}`}
-                                >
-                                  <Mail className="w-3 h-3 text-emerald-600 shrink-0" />
-                                  <span>{m.parentEmail}</span>
-                                </a>
-                              </div>
-                            ) : (
-                              <div className="text-[10px] text-slate-400 italic mt-0.5">
-                                Nessuna email
-                              </div>
-                            )}
-                            {m.parentPhone && (
-                              <div className="mt-0.5">
-                                <a
-                                  href={`tel:${m.parentPhone}`}
-                                  className="text-[11px] text-slate-600 hover:text-emerald-700 inline-flex items-center gap-1 font-mono"
-                                >
-                                  <Phone className="w-3 h-3 shrink-0" />
-                                  <span>{m.parentPhone}</span>
-                                </a>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Colonna 4: Tipo di Tessera, Numero e Scadenza Tessera */}
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span
-                                className={`px-2 py-0.5 rounded-sm text-[10px] font-bold border ${getInsuranceBadgeClass(
-                                  m.insuranceType
-                                )}`}
-                              >
-                                {getInsuranceDisplayLabel(m.insuranceType, profile)}
-                              </span>
-                              {m.cardValidityType === 'tessera_365' && (
-                                <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
-                                  365
-                                </span>
-                              )}
-                              <span className="font-mono text-[11px] font-semibold text-slate-800">
-                                {m.membershipCardNumber || (
-                                  <span className="text-rose-500 italic font-normal">Senza N°</span>
-                                )}
-                              </span>
-                            </div>
-                            <div className="font-mono text-[11px] text-slate-700 font-semibold mt-1">
-                              Scadenza: <span className="text-slate-900">{m.expiryDate || 'n/d'}</span>
-                            </div>
-                          </td>
-
-                          {/* Colonna 5: Quota Pagata / Email Conferma / Buono Spesa */}
-                          <td className="py-3 px-4 text-center whitespace-nowrap">
-                            <div className="flex flex-col items-center gap-1">
-                              <button
-                                onClick={() => onUpdateMember({ ...m, isPaid: !m.isPaid })}
-                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                                  m.isPaid
-                                    ? 'text-emerald-700 bg-emerald-50'
-                                    : 'text-rose-700 bg-rose-50'
-                                }`}
-                              >
-                                {m.isPaid ? (
-                                  <>
-                                    <CheckCircle2 className="w-3 h-3" /> Pagata
-                                  </>
-                                ) : (
-                                  <>
-                                    <XCircle className="w-3 h-3" /> Da pagare
-                                  </>
-                                )}
-                              </button>
-
-                              <button
-                                onClick={() =>
-                                  onUpdateMember({
-                                    ...m,
-                                    confirmationEmailSent: !emailSent,
-                                  })
-                                }
-                                className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full border ${
-                                  emailSent
-                                    ? 'bg-slate-50 text-slate-600 border-slate-200'
-                                    : 'bg-amber-50 text-amber-800 border-amber-300 font-semibold'
-                                }`}
-                              >
-                                <Send className="w-2.5 h-2.5" />
-                                {emailSent ? 'Email Conferma ✓' : 'Email Conferma !'}
-                              </button>
-
-                              {(m.voucherBalance || 0) > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingMember({ ...m })}
-                                  title={
-                                    m.voucherNotes
-                                      ? `Buono Spesa: ${m.voucherNotes}`
-                                      : 'Buono spesa utilizzabile per compensare i costi delle attività'
-                                  }
-                                  className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-300 hover:bg-teal-100 transition"
-                                >
-                                  <Ticket className="w-2.5 h-2.5 text-teal-700" />
-                                  <span>Buono: {formatEuro(m.voucherBalance || 0)}</span>
-                                </button>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Colonna 6: Doppio stato Modulo Firma ("Mail inviata per firma modulo" + "Modulo firmato e archiviato") + Allergie & Note */}
-                          <td className="py-3 px-4 max-w-xs">
-                            <div className="flex flex-col items-start gap-1">
-                              {/* 1. Mail inviata per firma modulo */}
-                              <button
-                                id={`btn-toggle-form-email-${m.id}`}
-                                type="button"
-                                onClick={() => handleToggleFormEmailSent(m)}
-                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-sm border transition ${
-                                  formEmailSent
-                                    ? 'bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100'
-                                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
-                                }`}
-                                title={
-                                  formEmailSent
-                                    ? `Mail per firma modulo inviata${
-                                        m.signedFormSentAt ? ` il ${m.signedFormSentAt}` : ''
-                                      } (clicca per cambiare stato)`
-                                    : 'Clicca per segnare "Mail inviata per firma modulo"'
-                                }
-                              >
-                                <Mail className="w-2.5 h-2.5 shrink-0" />
-                                <span>
-                                  {formEmailSent
-                                    ? 'Mail inviata per firma modulo ✓'
-                                    : 'Mail inviata per firma modulo: No'}
-                                </span>
-                              </button>
-
-                              {/* 2. Modulo firmato e archiviato */}
-                              <button
-                                id={`btn-toggle-form-signed-${m.id}`}
-                                type="button"
-                                onClick={() =>
-                                  onUpdateMember({
-                                    ...m,
-                                    formSignedAndArchived: !m.formSignedAndArchived,
-                                  })
-                                }
-                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-sm border transition ${
-                                  m.formSignedAndArchived
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                                }`}
-                                title="Clicca per segnare o rimuovere 'Modulo firmato e archiviato'"
-                              >
-                                <FileSignature className="w-2.5 h-2.5 shrink-0" />
-                                <span>
-                                  {m.formSignedAndArchived
-                                    ? 'Modulo firmato e archiviato ✓'
-                                    : 'Modulo firmato e archiviato: No'}
-                                </span>
-                              </button>
-                            </div>
-
-                            {hasAllergies && (
-                              <div className="text-[11px] text-rose-700 font-semibold flex items-center gap-1 line-clamp-1 mt-1">
-                                <AlertTriangle className="w-3 h-3 shrink-0" />
-                                {m.allergies}
-                              </div>
-                            )}
-                            {hasConditions && (
-                              <div className="text-[11px] text-slate-600 line-clamp-1 mt-0.5">
-                                {m.notesConditions}
-                              </div>
-                            )}
-                            {!m.photoConsent && (
-                              <span className="inline-block mt-1 text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded-sm border border-rose-200">
-                                NO FOTO
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Colonna 7: Info 1-clic & Azioni Rapide */}
-                          <td className="py-3 px-4 text-center whitespace-nowrap">
-                            <div className="flex items-center justify-center gap-1">
-                              <button
-                                id={`btn-member-quick-info-${m.id}`}
-                                type="button"
-                                onClick={() => setQuickInfoMemberId(m.id)}
-                                className="px-2 py-1 text-[10px] font-bold text-slate-800 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-200 border border-slate-200 rounded-lg transition-colors flex items-center gap-1"
-                                title="Apri con un singolo clic il popup con tutte le informazioni del socio"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-emerald-700" />
-                                <span>Scheda Socio</span>
-                              </button>
-                              <button
-                                id={`btn-member-consent-pdf-${m.id}`}
-                                type="button"
-                                onClick={() => setConsentModalMember(m)}
-                                className="px-2 py-1 text-[10px] font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors flex items-center gap-1"
-                                title="Scarica PDF Riepilogo Dati da Firmare o invia al genitore con Gmail"
-                              >
-                                <FileSignature className="w-3.5 h-3.5 text-blue-700" />
-                                <span>Modulo PDF</span>
-                              </button>
-                              {onOpenDigitalCardModal && (
-                                <button
-                                  id={`btn-member-digital-card-${m.id}`}
-                                  type="button"
-                                  onClick={() => onOpenDigitalCardModal(m)}
-                                  className="px-2 py-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors flex items-center gap-1"
-                                  title="Genera e invia Tessera Digitale personalizzata (PDF/PNG/WhatsApp/Email)"
-                                >
-                                  <CreditCard className="w-3.5 h-3.5 text-emerald-700" />
-                                  <span>Tessera</span>
-                                </button>
-                              )}
-                              <button
-                                onClick={() => setEditingMember({ ...m })}
-                                className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors"
-                                title="Modifica Anagrafica Completa e Buono Spesa"
-                              >
-                                <Edit3 className="w-4 h-4" />
-                              </button>
-                              <button
-                                onClick={() => openRenewalModal(m)}
-                                className="p-1.5 text-slate-600 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition-colors"
-                                title="Inserisci Nuova Tessera / Rinnova (anche Tessera 365)"
-                              >
-                                <RefreshCw className="w-4 h-4" />
-                              </button>
-                              <button
-                                onClick={() => {
-                                  onUpdateMember({ ...m, confirmationEmailSent: true });
-                                  onSelectMemberForReceipt(m);
-                                }}
-                                className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors"
-                                title="Emetti Ricevuta / Preventivo PDF o invia via Gmail"
-                              >
-                                <Receipt className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <div className="py-3 px-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex flex-wrap justify-between gap-2">
-              <span>
-                {filteredMembers.length} tesserati visualizzati su {members.length} registrati
-              </span>
-              <div className="flex gap-4 font-mono">
-                <span>
-                  Tessera 365:{' '}
-                  {members.filter((m) => m.cardValidityType === 'tessera_365').length}
-                </span>
-                <span>Platinum: {members.filter((m) => m.insuranceType === 'Platinum').length}</span>
-                <span>Gold: {members.filter((m) => m.insuranceType === 'Gold').length}</span>
-                <span>Summer: {members.filter((m) => m.insuranceType === 'Summer').length}</span>
-                <span>Base: {members.filter((m) => m.insuranceType === 'Base').length}</span>
-              </div>
-            </div>
-          </div>
-        </>
+        <MembersSection
+          total={members.length}
+          rows={filteredMembers}
+          isDesktop={isDesktop}
+          filters={filters}
+          sort={sort}
+          cardTypes={availableCardTypes.map((ct) => ({ id: ct.id, label: getInsuranceDisplayLabel(ct.id, profile) }))}
+          groups={availableAgeGroups}
+          limit={limit}
+          onShowMore={() => setLimit((l) => l + MEMBERS_PAGE_SIZE)}
+          onFiltersChange={setFilters}
+          onSortChange={setSort}
+          handlers={rowHandlers}
+          profile={profile}
+          onNewMember={() => setIsAddModalOpen(true)}
+          onImport={() => importInputRef.current?.click()}
+          summary={{
+            tessera365: tessera365Count(members),
+            types: cardTypeCounts(
+              members,
+              availableCardTypes.map((ct) => ({ id: ct.id, label: getInsuranceDisplayLabel(ct.id, profile) })),
+            ),
+          }}
+        />
       )}
 
       {/* =====================================================================

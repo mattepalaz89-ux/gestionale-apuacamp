@@ -159,7 +159,8 @@ export const driveUploads = (p: Page): Promise<{ id: string; name: string; exist
 /** Apre la ricevuta del primo socio dall'anagrafica. */
 export async function openFirstMemberReceipt(p: Page) {
   await p.getByRole('button', { name: /^Soci \d+$/ }).click();
-  await p.locator('[title="Emetti Ricevuta / Preventivo PDF o invia via Gmail"]').first().click();
+  await p.getByRole('button', { name: /^Altre azioni per / }).first().click();
+  await p.getByRole('menuitem', { name: 'Emetti ricevuta' }).click();
   await expect(receiptDownloadButton(p)).toBeVisible();
 }
 

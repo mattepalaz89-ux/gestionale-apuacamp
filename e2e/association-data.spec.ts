@@ -88,7 +88,7 @@ test.describe('Dati della propria associazione', () => {
     await login(page);
     await waitDriveLoaded(page);
     await page.getByRole('button', { name: /^Soci \d+$/ }).click();
-    await page.locator('[title="Modifica Anagrafica Completa e Buono Spesa"]').first().click();
+    await page.getByRole('button', { name: 'Modifica Socio 0', exact: true }).click();
 
     const issueInput = page.locator('label:has-text("Data Emissione / Attivazione") + input');
     await expect(issueInput).toHaveValue('');

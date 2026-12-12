@@ -2531,7 +2531,10 @@ export default function App() {
       intent === 'export-accounting' ||
       intent === 'open-resolved-alerts' ||
       intent === 'new-event' ||
-      intent === 'new-booking'
+      intent === 'new-booking' ||
+      intent === 'new-member' ||
+      intent === 'open-members-form' ||
+      intent === 'export-members'
     ) {
       setPageRequest((prev) => ({ intent, seq: prev.seq + 1, armed: true }));
     } else if (intent === 'open-year-picker') {
@@ -2819,6 +2822,14 @@ export default function App() {
               onUpdateProfile={handleUpdateProfile}
               onAddTransaction={handleAddTransaction}
               onSelectMemberForReceipt={openReceiptForMember}
+              memberRequest={
+                pageRequest.armed &&
+                (pageRequest.intent === 'new-member' ||
+                  pageRequest.intent === 'open-members-form' ||
+                  pageRequest.intent === 'export-members')
+                  ? { intent: pageRequest.intent, seq: pageRequest.seq }
+                  : null
+              }
               onOpenDigitalCardModal={(member) =>
                 setDigitalCardModal({
                   isOpen: true,

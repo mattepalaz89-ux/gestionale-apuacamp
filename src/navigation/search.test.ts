@@ -56,6 +56,16 @@ describe('ricerca delle funzioni', () => {
     assert.equal(r.title, 'Avvisi risolti e rimandati');
   });
 
+  it('Soci: "aggiungi socio", "modulo google" ed "esporta soci" aprono il comando (redesign 2b-5a)', () => {
+    const add = searchFunctions('aggiungi socio').find((x) => x.sectionId === 'soci' && x.actionId === 'nuovo-socio');
+    assert.equal(add?.intent, 'new-member');
+    const form = searchFunctions('modulo google').find((x) => x.sectionId === 'soci' && x.actionId === 'modulo-google');
+    assert.equal(form?.intent, 'open-members-form');
+    const csv = searchFunctions('esporta soci').find((x) => x.sectionId === 'soci' && x.actionId === 'esporta-csv');
+    assert.equal(csv?.intent, 'export-members');
+    assert.equal(csv?.title, 'Esporta soci in CSV');
+  });
+
   it('trova per parola chiave', () => {
     assert.ok(searchFunctions('730').some((r) => r.sectionId === 'ricevute'));
   });

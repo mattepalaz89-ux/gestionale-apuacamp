@@ -99,4 +99,14 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/trend/ReceiptsOverview.tsx',
   'src/trend/RecentTransactions.tsx',
   'src/components/DashboardView.tsx',
+  // Redesign 2b-5a — Soci: testata, filtri ed elenco.
+  'src/members/registry.ts',
+  'src/members/MembersHeader.tsx',
+  'src/members/MembersFormPanel.tsx',
+  'src/members/MembersStatus.tsx',
+  'src/members/MembersFilterBar.tsx',
+  'src/members/memberRow.tsx',
+  'src/members/MembersTable.tsx',
+  'src/members/MembersList.tsx',
+  'src/members/MembersSection.tsx',
 ];

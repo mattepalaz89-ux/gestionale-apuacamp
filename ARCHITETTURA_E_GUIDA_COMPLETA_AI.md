@@ -70,7 +70,7 @@ src/
     ├── DuplicateTransactionsModal.tsx      # Finestra verifica ed eliminazione movimenti sospetti duplicati
     ├── SyncConflictModal.tsx               # Risoluzione conflitti di sincronizzazione Local vs Remote e selezione candidato DB Drive
     ├── TransactionDateSelector.tsx         # Selettore data operazione ("Data di Oggi" vs "Data Diversa / Reale")
-    ├── MembersView.tsx                     # Anagrafica Soci (Minori e Adulti), Rinnovi Tessera 365, Buoni Spesa, Import Excel e Google Form
+    ├── MembersView.tsx                     # Pagina Soci: stato e funzioni; testata, filtri ed elenco in src/members/ (redesign 2b-5); vista Rinnovi ancora quella di prima
     ├── MemberDataConsentModal.tsx          # Modulo Riepilogo Dati & Consensi GDPR da firmare (PDF A4 + invio Gmail)
     ├── CardsView.tsx                       # Gestione dedicata Tessere & Coperture assicurative
     ├── DigitalMemberCardModal.tsx          # Editor visuale e generatore Tessera Associativa Digitale (PDF/PNG/Gmail)
@@ -315,6 +315,19 @@ Il redesign avanza una pagina alla volta. Le basi comuni sono:
 - **Scadenze manuali**: elenco, nuova (anche con il bando collegato), modifica ed elimina sono nella pagina Scadenze (`CriticalDeadlinesWidget`); Oggi porta lì ("Apri Scadenze", "Tutte le scadenze", "Nuova scadenza").
 - **Ricerca e guida**: azione "Avvisi risolti e rimandati" di Oggi (intent `open-resolved-alerts`, prop `resolvedRequest`); guida "?" nel formato nuovo (`PAGE_GUIDES.oggi`).
 - **Prove**: `e2e/today.spec.ts` (riepilogo, filtri, risolto con nota e Annulla, archivio e Riapri, rimanda di 15 giorni, collegamenti, prossimi eventi e scadenze, ricerca, Andamento senza riquadro, axe, telefono a 390 px).
+
+### 5.14 Soci (redesign 2b-5)
+
+- **Soci** si converte in quattro patch (2b-5a…2b-5d): i blocchi nuovi stanno in `src/members/` e in `CONVERTED_FILES`; `MembersView.tsx` tiene stato e funzioni e ci entrerà con l'ultima patch. La vista "Rinnovi e Tessera 365" resta quella di prima fino alla tappa Tessere (T7).
+- **Regole pure** in `src/members/registry.ts`: `filterMembers` (ricerca senza spazi ai lati su nome, codice fiscale, genitore, email, telefono, n° tessera; tessera; gruppo; 11 stati), `MEMBER_SORT_OPTIONS` e `nextMemberSort` (11 campi), `membersNeedingRenewal`, `cardTypeCounts`, `tessera365Count`, `visibleSlice` con `MEMBERS_PAGE_SIZE = 50`.
+- **Testata** (`src/members/MembersHeader.tsx`, `data-testid="members-header"`): "Nuovo socio" (`#btn-members-new-member`, apre per ora la finestra di prima), "Rinnovi e Tessera 365 ({n})" / "Torna all'elenco dei soci" (`#btn-members-open-renewals`) e menu "Altro" (`membersMenuItems`): Modulo Google soci, importa da Excel, modello vuoto, esporta CSV, apri il foglio su Drive, tessera digitale (`#btn-open-digital-card-designer`), svuota l'anagrafica. Il vecchio cassetto "Importa" non esiste più.
+- **Modulo Google soci** (`src/members/MembersFormPanel.tsx`, `SidePanel`): link al modulo, id del modulo (`#input-members-google-form-id`), "Sincronizza le risposte" e "Personalizza e crea il modulo" (apre `GoogleFormBuilderModal`; resta la conferma del browser prima di creare il modulo). Il pannello si chiude alla fine della sincronizzazione o con un errore, così il messaggio si vede.
+- **Svuota l'anagrafica**: `ConfirmDialog` di pericolo ("Svuota anagrafica"), poi `onImportMembers([], 'replace')` come prima.
+- **Messaggi** (`src/members/MembersStatus.tsx`): verde `role="status"`, rosso `role="alert"`, "Chiudi il messaggio"; testi in `it.ts` (`members.messages.*`). La copia del codice fiscale mostra un messaggio breve (`useToast`).
+- **Elenco** (`src/members/MembersSection.tsx`, `data-testid="members-registry"`): `MembersFilterBar` (ricerca `#input-members-search` sempre visibile; tessera, gruppo, stato `#select-members-status-filter` e ordine `#select-members-sort`, sul telefono dietro "Filtri ({n})"), da 1024 px `MembersTable` (cinque colonne, così a 1280 px si vede tutto: Socio con gruppo e note, Genitore e contatti, Tessera, Quota e modulo, Azioni ferma a destra; intestazioni che ordinano con `aria-sort`), sotto `MembersList`; 50 soci alla volta con "Mostra altri"; vuoto con "Aggiungi socio" e "Importa da Excel", filtri senza risultati con "Togli i filtri"; in fondo Tessera 365 e i soci per tipo di tessera.
+- **Riga** (`src/members/memberRow.tsx`): quota pagata, email di conferma, mail per la firma (`#btn-toggle-form-email-<id>`) e modulo firmato (`#btn-toggle-form-signed-<id>`) sono pulsanti con nome "{stato}, {nome}"; codice fiscale con "Copia"; note (allergie, condizioni, senza consenso foto). Azioni: il nome e l'icona "Apri la scheda di {nome}" (`#btn-member-quick-info-name-<id>`, `#btn-member-quick-info-<id>`, per ora la scheda rapida di prima), l'icona "Modifica {nome}" e il menu "Altre azioni per {nome}" (rinnova tessera, emetti ricevuta, modulo da firmare `#btn-member-consent-pdf-<id>`, tessera digitale `#btn-member-digital-card-<id>`; sul telefono anche i quattro stati).
+- **Ricerca e guida**: azioni "Nuovo socio" (intent `new-member`), "Modulo Google soci" (`open-members-form`) ed "Esporta soci in CSV" (`export-members`); `MembersView` riceve `memberRequest` e applica ogni richiesta una volta sola. Guida "?" nel formato nuovo (`PAGE_GUIDES.soci`).
+- **Prove**: `e2e/members.spec.ts` (testata e menu, filtri e ordine, stati della riga su Drive e copia del codice fiscale, 50 alla volta, Rinnovi, Modulo Google e svuota, ricerca, axe, telefono a 390 px).
 
 ---
 

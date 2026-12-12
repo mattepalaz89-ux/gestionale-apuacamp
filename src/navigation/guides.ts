@@ -26,6 +26,13 @@ export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
     { textKey: 'trend.guide.export', intent: 'export-accounting' },
     { textKey: 'trend.guide.deadlines' },
   ],
+  soci: [
+    { textKey: 'members.guide.add', intent: 'new-member' },
+    { textKey: 'members.guide.open' },
+    { textKey: 'members.guide.row' },
+    { textKey: 'members.guide.form', intent: 'open-members-form' },
+    { textKey: 'members.guide.importExport' },
+  ],
   eventi: [
     { textKey: 'events.guide.addBooking', intent: 'new-booking' },
     { textKey: 'events.guide.newEvent', intent: 'new-event' },
