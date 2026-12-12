@@ -114,4 +114,9 @@ export const CONVERTED_FILES: readonly string[] = [
   // Redesign 2b-5c — Soci: modulo Nuovo socio / Modifica socio.
   'src/members/MemberForm.tsx',
   'src/members/memberForm.ts',
+  // Redesign 2b-5d — Soci: rinnovo della tessera e vista Rinnovi.
+  'src/members/RenewCardForm.tsx',
+  'src/members/MembersRenewals.tsx',
+  'src/members/renewal.ts',
+  'src/components/MembersView.tsx',
 ];

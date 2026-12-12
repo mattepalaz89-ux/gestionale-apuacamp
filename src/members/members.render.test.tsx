@@ -12,6 +12,9 @@ import { memberMenuItems, type MemberRowHandlers } from './memberRow';
 import { DEFAULT_MEMBER_SORT, NO_MEMBER_FILTERS } from './registry';
 import { MemberPanelBody, memberPanelActions, type MemberPanelHandlers } from './MemberPanel';
 import { MemberForm } from './MemberForm';
+import { RenewCardForm } from './RenewCardForm';
+import { MembersRenewals } from './MembersRenewals';
+import { renewalFormFor } from './renewal';
 import { memberFormFrom, newMemberForm, withIssueDate } from './memberForm';
 
 // Redesign tappa 2b-5a — pagina Soci: testata, menu "Altro", pannello Modulo Google, filtri, elenco (scelte 1–13).
@@ -460,5 +463,94 @@ describe('modulo socio (nuovo e modifica)', () => {
   it('con emissione a marzo la Tessera 365 non si può scegliere', () => {
     const html = form({ initial: withIssueDate(newMemberForm('2026-10-05'), '2026-03-10') });
     assert.match(html, /<option value="tessera_365" disabled="">/);
+  });
+});
+
+describe('rinnovo della tessera', () => {
+  const csen = { ...profile, affiliation: 'Affiliata CSEN' };
+  const anna26 = member('m5', 'Anna Rossi', { membershipCardNumber: '26X1', expiryDate: '31/12/2026' });
+
+  it('pannello: tessera attuale, nuova scadenza calcolata, incasso spuntato, "Rinnova tessera"', () => {
+    const html = renderToStaticMarkup(
+      <RenewCardForm
+        member={anna26}
+        initial={renewalFormFor(anna26, csen, '2026-10-05')}
+        cardTypes={[{ id: 'Gold' }]}
+        profile={csen}
+        onSubmit={noop}
+        onCancel={noop}
+      />,
+    );
+    const body = text(html);
+    assert.match(body, /Tessera attuale: 26X1 · scade il 31\/12\/2026/);
+    assert.match(body, /Nuova scadenza: 05\/10\/2027/);
+    assert.match(body, /Se lo lasci vuoto scrivo «In emissione CSEN»/);
+    assert.match(html, /<input type="checkbox"[^>]*checked=""[^>]*>\s*<span>Registra l&#x27;incasso in cassa/);
+    assert.match(body, /Annulla Rinnova tessera$/);
+  });
+
+  it('pannello: la scadenza attuale salvata come 2026-12-31 si legge come nelle altre schede', () => {
+    const iso = { ...anna26, expiryDate: '2026-12-31' };
+    const html = renderToStaticMarkup(
+      <RenewCardForm
+        member={iso}
+        initial={renewalFormFor(iso, csen, '2026-10-05')}
+        cardTypes={[{ id: 'Gold' }]}
+        profile={csen}
+        onSubmit={noop}
+        onCancel={noop}
+      />,
+    );
+    assert.match(text(html), /Tessera attuale: 26X1 · scade il 31 dicembre 2026/);
+  });
+
+  it('senza tessera: "Nessuna tessera"; con emissione a marzo la Tessera 365 non si può scegliere', () => {
+    const html = renderToStaticMarkup(
+      <RenewCardForm
+        member={empty}
+        initial={renewalFormFor(empty, csen, '2026-03-10')}
+        cardTypes={[{ id: 'Gold' }]}
+        profile={csen}
+        onSubmit={noop}
+        onCancel={noop}
+      />,
+    );
+    assert.match(text(html), /Nessuna tessera/);
+    assert.match(html, /<option value="tessera_365" disabled="">/);
+  });
+});
+
+describe('vista Rinnovi', () => {
+  const ref = new Date(2026, 11, 1);
+  const expired = member('r1', 'Carlo Scaduto', { expiryDate: '30/11/2026' });
+  const active = member('r2', 'Dora Attiva', { expiryDate: '31/12/2027', cardValidityType: 'tessera_365' });
+  const view = (members: Member[], isDesktop = true) =>
+    renderToStaticMarkup(
+      <MembersRenewals members={members} isDesktop={isDesktop} profile={profile} handlers={handlers} today={ref} />,
+    );
+
+  it('computer: numeri in alto, "Da rinnovare" scelto, solo chi va rinnovato con stato e "Rinnova tessera"', () => {
+    const html = view([expired, active]);
+    const body = text(html);
+    assert.match(body, /Tessere 365 attive 1/);
+    assert.match(body, /Da rinnovare o in scadenza 1/);
+    assert.match(html, /aria-pressed="true"[^>]*>Da rinnovare \(1\)/);
+    assert.match(html, /aria-pressed="false"[^>]*>Tutti i soci \(2\)/);
+    assert.match(body, /Carlo Scaduto/);
+    assert.match(body, /Scaduta/);
+    assert.doesNotMatch(body, /Dora Attiva/);
+    assert.match(html, /id="btn-member-renew-r1"/);
+    assert.match(html, /<table/);
+  });
+
+  it('nessuno da rinnovare: stato vuoto; telefono: lista senza tabella', () => {
+    assert.match(text(view([active])), /Nessun socio da rinnovare/);
+    const phone = view([expired], false);
+    assert.doesNotMatch(phone, /<table/);
+    assert.match(phone, /id="btn-member-renew-r1"/);
+    assert.match(text(phone), /Scaduta/);
+    const isoPhone = text(view([{ ...expired, expiryDate: '2026-11-30' }], false));
+    assert.match(isoPhone, /30 novembre 2026/);
+    assert.doesNotMatch(isoPhone, /2026-11-30/);
   });
 });

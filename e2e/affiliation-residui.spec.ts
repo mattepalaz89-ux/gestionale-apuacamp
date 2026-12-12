@@ -21,7 +21,8 @@ test.describe('Nessun dato di un\'altra associazione in Soci ed Eventi', () => {
     await page.getByRole('button', { name: /^Soci \d+$/ }).click();
     await page.getByRole('button', { name: /^Altre azioni per / }).first().click();
     await page.getByRole('menuitem', { name: 'Rinnova tessera' }).click();
-    await page.getByRole('button', { name: 'Conferma Nuova Tessera / Rinnovo' }).click();
+    // Redesign 2b-5d: "Rinnova tessera" nel pannello laterale.
+    await page.getByRole('dialog').getByRole('button', { name: 'Rinnova tessera', exact: true }).click();
 
     await expect.poll(async () => (await driveCardNumbers(page)).includes('In emissione CSEN'), { timeout: 15_000 }).toBe(true);
     expect((await driveCardNumbers(page)).some((n) => /US ACLI/.test(n))).toBe(false);

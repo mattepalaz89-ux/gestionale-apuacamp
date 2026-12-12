@@ -2824,8 +2824,6 @@ export default function App() {
           {view === 'members' && (
             <MembersView
               members={appState.members}
-              bookings={appState.bookings}
-              transactions={appState.transactions}
               profile={appState.profile}
               googleUserEmail={googleUserEmail}
               onAddMember={handleAddMember}

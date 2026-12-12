@@ -1,7 +1,7 @@
 import type { Member } from '../types';
 import type { MessageKey } from '../i18n';
 import { isMemberFormEmailSent, sortMembersList, type MemberSortField, type SortDirection } from '../utils/finance';
-import { diffDays, parseAnyDate } from '../utils/notifications';
+import { cardStatus } from './renewal';
 
 // Redesign tappa 2b-5a — regole dell'elenco soci (SOC-10, SOC-12, SOC-26): le stesse di MembersView prima della tappa.
 
@@ -146,14 +146,7 @@ export function sortOptionValue(sort: MemberSort): string {
 
 /** Soci da rinnovare: senza numero (o "in attesa"/"da assegnare"), non pagati, senza scadenza o entro 60 giorni. */
 export function membersNeedingRenewal(members: Member[], ref: Date = new Date()): Member[] {
-  return members.filter((m) => {
-    const cardNum = (m.membershipCardNumber || '').trim().toLowerCase();
-    if (!cardNum || cardNum.includes('attesa') || cardNum.includes('assegnare')) return true;
-    if (!m.isPaid) return true;
-    const exp = parseAnyDate(m.expiryDate);
-    if (!exp) return true;
-    return diffDays(exp, ref) <= 60;
-  });
+  return members.filter((m) => cardStatus(m, ref).kind !== 'active');
 }
 
 export function cardTypeCounts(
