@@ -1,6 +1,7 @@
 // Redesign tappa 2b-5a — pagina Soci: testata con il menu "Altro", pannello Modulo Google, filtri, elenco
 // (tabella su computer, lista su telefono), stati che si cambiano con un clic, 50 soci alla volta (finto Google Drive).
 // Tappa 2b-5b — scheda del socio nel pannello laterale, "Chiama" e "Scrivi", elimina con Annulla.
+// Tappa 2b-5c — "Nuovo socio" e "Modifica" nel pannello laterale, con i controlli in chiaro.
 // SE UN TEST FALLISCE: un comando, un filtro o un salvataggio della pagina Soci non funziona più come prima.
 // Correggi la modifica, non il test.
 import { expect, test, type Page } from '@playwright/test';
@@ -15,7 +16,12 @@ const registry = (p: Page) => p.getByTestId('members-registry');
 const pageTitle = (p: Page, title: string) => p.getByRole('heading', { level: 1, name: title, exact: true });
 const nav = (p: Page) => p.getByRole('navigation', { name: 'Navigazione principale' });
 const toast = (p: Page, text: string | RegExp) => p.getByRole('status').filter({ hasText: text });
-const memberPanel = (p: Page, name: string) => p.getByRole('dialog', { name });
+const memberPanel = (p: Page, name: string) => p.getByRole('dialog', { name, exact: true });
+const newMemberPanel = (p: Page) => p.getByRole('dialog', { name: 'Nuovo socio', exact: true });
+/** I soci salvati sul finto Drive. */
+const driveMembers = (p: Page) => p.evaluate(() => JSON.parse((window as any).__drive.content).members as any[]);
+const driveTransactions = (p: Page) =>
+  p.evaluate(() => JSON.parse((window as any).__drive.content).transactions as any[]);
 /** Id dei soci sul finto Drive. */
 const driveMemberIds = (p: Page) =>
   p.evaluate(() => JSON.parse((window as any).__drive.content).members.map((m: any) => m.id) as string[]);
@@ -94,7 +100,7 @@ test.describe('Soci (computer)', () => {
     await page.keyboard.press('Escape');
 
     await page.locator('#btn-members-new-member').click();
-    await expect(page.getByText('Iscrivi Nuovo Socio')).toBeVisible();
+    await expect(newMemberPanel(page)).toBeVisible();
   });
 
   test('filtri: ricerca, stato e "Togli i filtri"', async ({ page }) => {
@@ -184,14 +190,10 @@ test.describe('Soci (computer)', () => {
     await expect(pageTitle(page, 'Cassa')).toBeVisible();
     await page.getByRole('combobox', { name: 'Cerca una funzione' }).fill('aggiungi socio');
     await page.getByRole('option', { name: 'Aggiungi socio Soci' }).click();
-    await expect(page.getByText('Iscrivi Nuovo Socio')).toBeVisible();
+    await expect(newMemberPanel(page)).toBeVisible();
 
-    await page
-      .locator('form')
-      .filter({ hasText: 'Salva Tesserato' })
-      .getByRole('button', { name: 'Annulla', exact: true })
-      .click();
-    await expect(page.getByText('Iscrivi Nuovo Socio')).toHaveCount(0);
+    await newMemberPanel(page).getByRole('button', { name: 'Annulla', exact: true }).click();
+    await expect(newMemberPanel(page)).toHaveCount(0);
     // Tornando a Soci dal menu la finestra non si riapre (pageRequest).
     await nav(page)
       .getByRole('button', { name: /^Cassa/ })
@@ -200,7 +202,7 @@ test.describe('Soci (computer)', () => {
       .getByRole('button', { name: /^Soci \d+$/ })
       .click();
     await expect(registry(page)).toBeVisible();
-    await expect(page.getByText('Iscrivi Nuovo Socio')).toHaveCount(0);
+    await expect(newMemberPanel(page)).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Cerca una funzione' }).fill('modulo google');
     await page.getByRole('option', { name: 'Modulo Google soci Soci' }).click();
     await expect(page.getByRole('dialog', { name: 'Modulo Google soci' })).toBeVisible();
@@ -252,7 +254,9 @@ test.describe('Scheda del socio (computer)', () => {
     await expect(panel).toContainText('Non autorizzato');
     await panel.getByRole('button', { name: 'Modifica', exact: true }).click();
     await expect(panel).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Salva Modifiche Anagrafica' })).toBeVisible();
+    await expect(
+      memberPanel(page, 'Modifica Bruno Adulto').getByRole('button', { name: 'Salva le modifiche' }),
+    ).toBeVisible();
   });
 
   test('"Elimina socio" lo toglie subito, anche da Drive; Annulla lo rimette con il movimento ricollegato', async ({
@@ -295,7 +299,69 @@ test.describe('Scheda del socio (computer)', () => {
   });
 });
 
+test.describe('Nuovo socio e modifica (computer)', () => {
+  test('"Nuovo socio": a vuoto dice cosa manca; adulto con incasso va su Drive; riaperto è vuoto', async ({ page }) => {
+    await startOnMembers(page);
+    await page.locator('#btn-members-new-member').click();
+    const panel = newMemberPanel(page);
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: 'Aggiungi socio' }).click();
+    await expect(panel).toContainText('Scrivi nome e cognome.');
+    await expect(panel.getByLabel(/^Nome e cognome\s*\(/)).toBeFocused();
+
+    await panel.getByLabel(/^Nome e cognome\s*\(/).fill('Carla Nuova');
+    await panel.getByLabel('Socio adulto (maggiorenne)').check();
+    await expect(panel.getByLabel('Gruppo', { exact: true })).toHaveValue('Adulti');
+    await panel.getByLabel("Registra l'incasso della tessera in cassa").check();
+    await panel.getByLabel('Quota tessera (€)').fill('25');
+    await panel.getByRole('button', { name: 'Aggiungi socio' }).click();
+    await expect(panel).toBeHidden();
+    await expect(toast(page, /Carla Nuova aggiunto ai soci, tessera fino al/)).toBeVisible();
+
+    await expect
+      .poll(async () => (await driveMembers(page)).some((m) => m.childName === 'Carla Nuova'), { timeout: 15_000 })
+      .toBe(true);
+    const carla = (await driveMembers(page)).find((m) => m.childName === 'Carla Nuova');
+    expect(carla.isMinor).toBe(false);
+    expect(carla.parentName).toBe('Carla Nuova');
+    await expect
+      .poll(async () => (await driveTransactions(page)).find((t) => t.memberId === carla.id), { timeout: 15_000 })
+      .toMatchObject({ category: 'Tessere', income: 25, relatedMemberName: 'Carla Nuova' });
+
+    await page.locator('#btn-members-new-member').click();
+    await expect(newMemberPanel(page).getByLabel(/^Nome e cognome\s*\(/)).toHaveValue('');
+  });
+
+  test('"Modifica" dalla riga parte dai dati del socio e salva su Drive', async ({ page }) => {
+    await startOnMembers(page);
+    await registry(page).getByRole('button', { name: 'Modifica Anna Rossi', exact: true }).click();
+    const panel = memberPanel(page, 'Modifica Anna Rossi');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByLabel(/^Nome e cognome\s*\(/)).toHaveValue('Anna Rossi');
+    await expect(panel.getByLabel('Codice fiscale', { exact: true })).toHaveValue('RSSNNA16A41F023X');
+    await panel.getByLabel('Telefono').fill('3400000000');
+    await panel.getByRole('button', { name: 'Salva le modifiche' }).click();
+    await expect(panel).toBeHidden();
+    await expect(toast(page, 'Dati di Anna Rossi aggiornati')).toBeVisible();
+    await expect.poll(async () => (await driveMember(page, 'm0')).parentPhone, { timeout: 15_000 }).toBe('3400000000');
+    expect((await driveMember(page, 'm0')).allergies).toBe('Arachidi');
+  });
+});
+
 test.describe('Soci (telefono)', () => {
+  test('"Nuovo socio" a tutto schermo, senza scorrimento orizzontale; axe', async ({ page }) => {
+    await startOnMembers(page);
+    await page.setViewportSize(PHONE);
+    await page.locator('#btn-members-new-member').click();
+    const panel = newMemberPanel(page);
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box?.width).toBe(PHONE.width);
+    const overflow = await panel.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+
   test('dalla lista la scheda a tutto schermo con "Chiama" e "Scrivi"; nome lunghissimo senza scorrimento; axe', async ({
     page,
   }) => {

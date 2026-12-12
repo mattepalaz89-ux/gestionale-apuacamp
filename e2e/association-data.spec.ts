@@ -90,10 +90,12 @@ test.describe('Dati della propria associazione', () => {
     await page.getByRole('button', { name: /^Soci \d+$/ }).click();
     await page.getByRole('button', { name: 'Modifica Socio 0', exact: true }).click();
 
-    const issueInput = page.locator('label:has-text("Data Emissione / Attivazione") + input');
+    // Redesign 2b-5c: modulo "Modifica {nome}" nel pannello laterale.
+    const panel = page.getByRole('dialog', { name: 'Modifica Socio 0', exact: true });
+    const issueInput = panel.getByLabel('Data di emissione', { exact: true });
     await expect(issueInput).toHaveValue('');
     // Scegliendo la formula di validità, la data di emissione usata (oggi) viene anche mostrata
-    const validity = page.locator('label:has-text("Formula Validità") + select');
+    const validity = panel.getByLabel('Formula', { exact: true });
     await validity.selectOption('solare');
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;

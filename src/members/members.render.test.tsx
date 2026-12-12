@@ -11,6 +11,8 @@ import { MembersSection, type MembersSectionProps } from './MembersSection';
 import { memberMenuItems, type MemberRowHandlers } from './memberRow';
 import { DEFAULT_MEMBER_SORT, NO_MEMBER_FILTERS } from './registry';
 import { MemberPanelBody, memberPanelActions, type MemberPanelHandlers } from './MemberPanel';
+import { MemberForm } from './MemberForm';
+import { memberFormFrom, newMemberForm, withIssueDate } from './memberForm';
 
 // Redesign tappa 2b-5a — pagina Soci: testata, menu "Altro", pannello Modulo Google, filtri, elenco (scelte 1–13).
 
@@ -390,5 +392,73 @@ describe('scheda del socio', () => {
     const actions = memberPanelActions(anna, panelHandlers);
     assert.equal(actions[0].variant, 'primary');
     assert.equal(actions[actions.length - 1].variant, 'danger');
+  });
+});
+
+describe('modulo socio (nuovo e modifica)', () => {
+  const ageGroups = [
+    { id: '6-11', label: '6-11 anni' },
+    { id: 'Adulti', label: 'Adulti (18+ anni)' },
+  ];
+  const cardTypes = [{ id: 'Gold', label: 'Gold' }];
+  const form = (props: Partial<Parameters<typeof MemberForm>[0]> = {}) =>
+    renderToStaticMarkup(
+      <MemberForm
+        initial={newMemberForm('2026-10-05')}
+        isNew
+        ageGroups={ageGroups}
+        cardTypes={cardTypes}
+        profile={profile}
+        today="2026-10-05"
+        onSubmit={noop}
+        onCancel={noop}
+        {...props}
+      />,
+    );
+
+  it('nuovo socio: quattro gruppi, adulto, incasso in cassa e "Aggiungi socio"', () => {
+    const html = form();
+    const body = text(html);
+    for (const s of [
+      'Socio adulto (maggiorenne)',
+      'Nome e cognome',
+      'Genitore o tutore',
+      'Tessera e quota',
+      'Modulo, salute e buono',
+      "Registra l'incasso della tessera in cassa",
+      'Annulla',
+      'Aggiungi socio',
+    ]) {
+      assert.ok(body.includes(s), s);
+    }
+    assert.doesNotMatch(body, /Tessere precedenti/);
+    assert.match(html, /<option value="tessera_365">/);
+  });
+
+  it('modifica: dati del socio, storico delle tessere e "Salva le modifiche", senza incasso', () => {
+    const anna = member('m0', 'Anna Rossi', {
+      cardHistory: [
+        {
+          id: 'h1',
+          cardNumber: '25X9',
+          issueDate: '2025-01-10',
+          expiryDate: '31/12/2025',
+          validityType: 'solare',
+          insuranceType: 'Gold',
+        },
+      ],
+    });
+    const html = form({ initial: memberFormFrom(anna, '2026-10-05'), isNew: false, history: anna.cardHistory });
+    const body = text(html);
+    assert.match(html, /value="Anna Rossi"/);
+    assert.match(body, /Tessere precedenti/);
+    assert.match(body, /N° 25X9/);
+    assert.match(body, /Salva le modifiche/);
+    assert.doesNotMatch(body, /Registra l'incasso/);
+  });
+
+  it('con emissione a marzo la Tessera 365 non si può scegliere', () => {
+    const html = form({ initial: withIssueDate(newMemberForm('2026-10-05'), '2026-03-10') });
+    assert.match(html, /<option value="tessera_365" disabled="">/);
   });
 });

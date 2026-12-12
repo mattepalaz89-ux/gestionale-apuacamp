@@ -1,23 +1,9 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import {
-  Receipt,
-  Trash2,
-  CreditCard,
-  CalendarCheck,
-  Save,
-  History,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  FileSignature,
-  Ticket,
-  Eye,
-} from 'lucide-react';
+import { CreditCard, CalendarCheck, ArrowUpDown, ArrowUp, ArrowDown, Eye } from 'lucide-react';
 import {
   Member,
   EventBooking,
   InsuranceType,
-  AgeGroup,
   CardValidityType,
   AssociationProfile,
   PaymentMethod,
@@ -63,6 +49,15 @@ import { MembersStatus } from '../members/MembersStatus';
 import { MembersSection } from '../members/MembersSection';
 import { confirmationSent, type MemberRowHandlers } from '../members/memberRow';
 import { MemberPanel, type MemberPanelHandlers } from '../members/MemberPanel';
+import { MemberForm } from '../members/MemberForm';
+import {
+  memberFormFrom,
+  memberFromForm,
+  newMemberForm,
+  newMemberTransaction,
+  type MemberFormValues,
+} from '../members/memberForm';
+import { SidePanel } from '../ui/SidePanel';
 import {
   DEFAULT_MEMBER_SORT,
   MEMBERS_PAGE_SIZE,
@@ -102,8 +97,6 @@ interface MembersViewProps {
 
 export const MembersView: React.FC<MembersViewProps> = ({
   members,
-  bookings = [],
-  transactions = [],
   profile,
   googleUserEmail,
   onAddMember,
@@ -140,7 +133,6 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [quickInfoMemberId, setQuickInfoMemberId] = useState<string | null>(null);
-  const [confirmDeleteMemberId, setConfirmDeleteMemberId] = useState<string | null>(null);
   const [consentModalMember, setConsentModalMember] = useState<Member | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [importBannerMsg, setImportBannerMsg] = useState<{
@@ -200,14 +192,6 @@ export const MembersView: React.FC<MembersViewProps> = ({
     todayIso()
   );
 
-  // New member form state
-  const defaultIssueDate = todayIso();
-  const [newMemberRecordCash, setNewMemberRecordCash] = useState<boolean>(false);
-  const [newMemberCashAmount, setNewMemberCashAmount] = useState<number>(20);
-  const [newMemberCashMethod, setNewMemberCashMethod] = useState<PaymentMethod>('Bonifico');
-  const [newMemberCashDateMode, setNewMemberCashDateMode] = useState<'today' | 'custom'>('today');
-  const [newMemberCashCustomDate, setNewMemberCashCustomDate] = useState<string>(defaultIssueDate);
-  const memberSubjectLabel = profile.hasAdultMembers ? 'Socio / Partecipante' : 'Bimbo/a';
   const availableCardTypes = useMemo(() => {
     if (Array.isArray(profile.cardTypes) && profile.cardTypes.length > 0) {
       return profile.cardTypes;
@@ -237,35 +221,6 @@ export const MembersView: React.FC<MembersViewProps> = ({
     }
     return base;
   }, [profile.ageGroups, profile.hasAdultMembers]);
-
-  const [formData, setFormData] = useState<Omit<Member, 'id'>>({
-    isMinor: true,
-    childName: '',
-    birthDate: '',
-    birthPlace: '',
-    group: '6-11',
-    childFiscalCode: '',
-    childAddress: '',
-    parentName: '',
-    parentFiscalCode: '',
-    parentPhone: '',
-    parentEmail: '',
-    membershipCardNumber: '',
-    isPaid: true,
-    cardIssueDate: defaultIssueDate,
-    expiryDate: calculateCardExpiryDate(defaultIssueDate, 'solare'),
-    cardValidityType: 'solare',
-    insuranceType: 'Gold',
-    photoConsent: true,
-    allergies: '',
-    notesConditions: '',
-    formSignedAndArchived: false,
-    signedFormEmailSent: false,
-    voucherBalance: 0,
-    voucherNotes: '',
-    needsLevelUp: false,
-    confirmationEmailSent: false,
-  });
 
   // Helper to convert Member[] to 2D sheet rows for Google Sheets sync
   const buildMembersSheetRows = (list: Member[]): (string | number | boolean)[][] => [
@@ -334,89 +289,24 @@ export const MembersView: React.FC<MembersViewProps> = ({
   // Soci da rinnovare o senza tessera (vista Rinnovi).
   const membersNeedingRenewal = useMemo(() => findMembersNeedingRenewal(members), [members]);
 
-  // Create new member handler
-  const handleSaveNewMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.childName.trim()) return;
-
-    const canUse365 = isTessera365Eligible(formData.cardIssueDate);
-    const finalValidity: CardValidityType =
-      formData.cardValidityType === 'tessera_365' && canUse365 ? 'tessera_365' : 'solare';
-    const finalExpiry =
-      formData.expiryDate ||
-      calculateCardExpiryDate(formData.cardIssueDate || defaultIssueDate, finalValidity);
-
-    const isAdultMember = formData.isMinor === false;
-    const newMemberPayload: Omit<Member, 'id'> = {
-      ...formData,
-      isMinor: !isAdultMember,
-      parentName:
-        isAdultMember && !formData.parentName.trim()
-          ? formData.childName.trim()
-          : formData.parentName,
-      parentFiscalCode:
-        isAdultMember && !formData.parentFiscalCode.trim()
-          ? formData.childFiscalCode.trim()
-          : formData.parentFiscalCode,
-      cardValidityType: finalValidity,
-      expiryDate: finalExpiry,
-    };
-
-    const createdMember = onAddMember(newMemberPayload);
-
-    if (newMemberRecordCash && formData.isPaid && newMemberCashAmount > 0) {
-      const txDate =
-        newMemberCashDateMode === 'today'
-          ? todayIso()
-          : newMemberCashCustomDate;
-      onAddTransaction({
-        date: txDate,
-        category: 'Tessere',
-        income: newMemberCashAmount,
-        expense: null,
-        method: newMemberCashMethod,
-        memberId: createdMember ? createdMember.id : undefined,
-        relatedMemberName: formData.childName,
-        description: `Nuova Tessera ${
-          finalValidity === 'tessera_365' ? '365' : 'Annuale'
-        } (${formData.insuranceType}) - ${formData.childName}`,
-      });
-    }
-
+  // Nuovo socio (redesign 2b-5c): stesse regole di prima in src/members/memberForm.ts.
+  const handleAddMember = (v: MemberFormValues) => {
+    const payload = memberFromForm(v, undefined, todayIso());
+    const created = onAddMember(payload);
+    const tx = newMemberTransaction(v, created ? created.id : undefined);
+    if (tx) onAddTransaction(tx);
     setIsAddModalOpen(false);
-    setImportBannerMsg({
-      type: 'ok',
-      text: `Socio "${formData.childName}" aggiunto in Anagrafica (${
-        finalValidity === 'tessera_365' ? 'Tessera 365' : 'Tessera Solare'
-      } - Scad. ${finalExpiry}).`,
-    });
+    toast.show({ message: t('members.editor.savedNew', { name: payload.childName, date: payload.expiryDate }) });
   };
 
-  // Save edited member handler
-  const handleSaveEditedMember = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Modifica socio: aggiorna la scheda e il Foglio Google collegato, come prima.
+  const handleSaveEditedMember = async (v: MemberFormValues) => {
     if (!editingMember) return;
-    const isAdultMember = editingMember.isMinor === false;
-    const normalizedEdited: Member = {
-      ...editingMember,
-      isMinor: !isAdultMember,
-      parentName:
-        isAdultMember && !editingMember.parentName.trim()
-          ? editingMember.childName.trim()
-          : editingMember.parentName,
-      parentFiscalCode:
-        isAdultMember && !editingMember.parentFiscalCode.trim()
-          ? editingMember.childFiscalCode.trim()
-          : editingMember.parentFiscalCode,
-    };
-    onUpdateMember(normalizedEdited);
-    const nextList = members.map((m) => (m.id === normalizedEdited.id ? normalizedEdited : m));
-    await syncWithLinkedGoogleSheet(nextList);
+    const updated: Member = { ...memberFromForm(v, editingMember, todayIso()), id: editingMember.id };
+    onUpdateMember(updated);
     setEditingMember(null);
-    setImportBannerMsg({
-      type: 'ok',
-      text: `Anagrafica di "${normalizedEdited.childName}" aggiornata con successo!`,
-    });
+    toast.show({ message: t('members.editor.savedEdit', { name: updated.childName }) });
+    await syncWithLinkedGoogleSheet(members.map((m) => (m.id === updated.id ? updated : m)));
   };
 
   // Open Renewal Modal for a Member
@@ -748,11 +638,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [memberRequest]);
 
-  const newMemberEligible365 = isTessera365Eligible(formData.cardIssueDate);
   const renewEligible365 = isTessera365Eligible(renewIssueDate);
-  const editEligible365 = editingMember
-    ? isTessera365Eligible(editingMember.cardIssueDate || todayIso())
-    : false;
 
   return (
     <div className="space-y-5">
@@ -1038,618 +924,41 @@ export const MembersView: React.FC<MembersViewProps> = ({
         />
       )}
 
-      {/* =====================================================================
-          MODAL 1: MODIFICA COMPLETA ANAGRAFICA SOCIO (TUTTI I CAMPI EDITABILI)
-         ===================================================================== */}
-      {editingMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-start justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  Modifica Anagrafica Socio: {editingMember.childName}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Modifica qualsiasi dato anagrafico, assicurativo, sanitario o di tesseramento
-                </p>
-              </div>
-              <button
-                onClick={() => setEditingMember(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 text-lg"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditedMember} className="mt-4 space-y-4 text-xs">
-              {/* Dati Bimbo / Socio Editabili */}
-              <div className="p-3.5 bg-slate-50 rounded-xl space-y-3 border border-slate-100">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="font-semibold text-slate-900 uppercase tracking-wide text-[10px]">
-                    1. Dati Anagrafici {editingMember.isMinor === false ? 'Socio Adulto' : memberSubjectLabel}
-                  </div>
-                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={editingMember.isMinor === false}
-                      onChange={(e) => {
-                        const isAdult = e.target.checked;
-                        setEditingMember({
-                          ...editingMember,
-                          isMinor: !isAdult,
-                          group: isAdult ? 'Adulti' : editingMember.group,
-                        });
-                      }}
-                      className="rounded border-slate-300 text-emerald-600"
-                    />
-                    <span>Socio Adulto (Maggiorenne — campi genitore facoltativi)</span>
-                  </label>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Nome e Cognome {editingMember.isMinor === false ? 'Socio' : memberSubjectLabel} *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={editingMember.childName}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, childName: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">Gruppo d&apos;Età</label>
-                    <select
-                      value={editingMember.group}
-                      onChange={(e) =>
-                        setEditingMember({
-                          ...editingMember,
-                          group: e.target.value as AgeGroup,
-                        })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono"
-                    >
-                      {availableAgeGroups.map((ag) => (
-                        <option key={ag.id} value={ag.id}>
-                          {ag.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Data di Nascita (GG/MM/AAAA)
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.birthDate}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, birthDate: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Luogo di Nascita
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.birthPlace}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, birthPlace: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Codice Fiscale Bimbo/a
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.childFiscalCode}
-                      onChange={(e) =>
-                        setEditingMember({
-                          ...editingMember,
-                          childFiscalCode: e.target.value.toUpperCase(),
-                        })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono uppercase"
-                    />
-                  </div>
-                  <div className="sm:col-span-3">
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Indirizzo di Residenza
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.childAddress}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, childAddress: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Dati Genitore Editabili */}
-              <div className="p-3.5 bg-slate-50 rounded-xl space-y-3 border border-slate-100">
-                <div className="font-semibold text-slate-900 uppercase tracking-wide text-[10px]">
-                  2. Dati Genitore / Tutore
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Nome e Cognome Genitore
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.parentName}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, parentName: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Codice Fiscale Genitore
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.parentFiscalCode}
-                      onChange={(e) =>
-                        setEditingMember({
-                          ...editingMember,
-                          parentFiscalCode: e.target.value.toUpperCase(),
-                        })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono uppercase"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Telefono Genitore
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.parentPhone}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, parentPhone: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">Email Genitore</label>
-                    <input
-                      type="email"
-                      value={editingMember.parentEmail}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, parentEmail: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Tessera, Assicurazione & Opzione Tessera 365 */}
-              <div className="p-3.5 bg-slate-50 rounded-xl space-y-3 border border-slate-100">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-900 uppercase tracking-wide text-[10px]">
-                    3. Tessera US ACLI, Assicurazione & Opzione "Tessera 365"
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const m = editingMember;
-                      setEditingMember(null);
-                      openRenewalModal(m);
-                    }}
-                    className="text-[11px] font-semibold text-purple-700 hover:underline flex items-center gap-1"
-                  >
-                    <CreditCard className="w-3 h-3" />
-                    <span>Apri Procedura Rinnovo Tessera</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Assicurazione US ACLI
-                    </label>
-                    <select
-                      value={editingMember.insuranceType}
-                      onChange={(e) =>
-                        setEditingMember({
-                          ...editingMember,
-                          insuranceType: e.target.value as InsuranceType,
-                        })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold"
-                    >
-                      {availableCardTypes.map((ct) => (
-                        <option key={ct.id} value={ct.id}>
-                          {getInsuranceDisplayLabel(ct.id, profile)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Numero Tessera US ACLI
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.membershipCardNumber}
-                      onChange={(e) =>
-                        setEditingMember({
-                          ...editingMember,
-                          membershipCardNumber: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Data Emissione / Attivazione
-                    </label>
-                    <input
-                      type="date"
-                      value={editingMember.cardIssueDate || ''}
-                      onChange={(e) => {
-                        const newIssue = e.target.value;
-                        const can365 = isTessera365Eligible(newIssue);
-                        const nextVal: CardValidityType =
-                          editingMember.cardValidityType === 'tessera_365' && can365
-                            ? 'tessera_365'
-                            : 'solare';
-                        setEditingMember({
-                          ...editingMember,
-                          cardIssueDate: newIssue,
-                          cardValidityType: nextVal,
-                          expiryDate: calculateCardExpiryDate(newIssue, nextVal),
-                        });
-                      }}
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Formula Validità (Solare 31/12 vs Tessera 365 dal 1° Settembre)
-                    </label>
-                    <select
-                      value={editingMember.cardValidityType || 'solare'}
-                      onChange={(e) => {
-                        const val = e.target.value as CardValidityType;
-                        // Senza data di emissione si usa oggi, e la si salva: la scadenza
-                        // non deve mai essere calcolata da una data che non compare nella scheda.
-                        const issue = editingMember.cardIssueDate || todayIso();
-                        setEditingMember({
-                          ...editingMember,
-                          cardIssueDate: issue,
-                          cardValidityType: val,
-                          expiryDate: calculateCardExpiryDate(issue, val),
-                        });
-                      }}
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-medium"
-                    >
-                      <option value="solare">
-                        Tessera Ordinaria Solare (Scade il 31 Dicembre dell'anno)
-                      </option>
-                      <option value="tessera_365" disabled={!editEligible365}>
-                        Tessera 365 (Scade lo stesso giorno dell'anno dopo — solo dal 1° Settembre)
-                      </option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Data Scadenza Tessera
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.expiryDate}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, expiryDate: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono font-bold"
-                    />
-                  </div>
-                </div>
-
-                {/* Storico Tessere Precedenti se presente */}
-                {editingMember.cardHistory && editingMember.cardHistory.length > 0 && (
-                  <div className="pt-2 border-t border-slate-200">
-                    <div className="text-[10px] font-bold uppercase text-slate-500 flex items-center gap-1 mb-1">
-                      <History className="w-3 h-3" /> Storico Tessere Precedenti
-                    </div>
-                    <div className="space-y-1">
-                      {editingMember.cardHistory.map((h) => (
-                        <div
-                          key={h.id}
-                          className="text-[11px] font-mono text-slate-600 bg-white px-2.5 py-1 rounded border border-slate-200 flex justify-between"
-                        >
-                          <span>
-                            N° {h.cardNumber} ({h.insuranceType} -{' '}
-                            {h.validityType === 'tessera_365' ? 'Tessera 365' : 'Solare'})
-                          </span>
-                          <span>Scaduta il: {h.expiryDate}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Salute, Allergie & Consensi Editabili */}
-              <div className="p-3.5 bg-slate-50 rounded-xl space-y-3 border border-slate-100">
-                <div className="font-semibold text-slate-900 uppercase tracking-wide text-[10px]">
-                  4. Salute, Allergie, Note Educative & Consensi
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Allergie / Intolleranze / Protocolli
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.allergies}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, allergies: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-slate-600 block mb-1 font-medium">
-                      Condizioni Particolari / Note Educative
-                    </label>
-                    <input
-                      type="text"
-                      value={editingMember.notesConditions}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, notesConditions: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-5 pt-1">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={editingMember.isPaid}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, isPaid: e.target.checked })
-                      }
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span className="font-medium">Quota Tessera Pagata</span>
-                  </label>
-
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={editingMember.photoConsent}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, photoConsent: e.target.checked })
-                      }
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span className="font-medium">Autorizzazione Foto / Video</span>
-                  </label>
-
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isMemberFormEmailSent(editingMember)}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setEditingMember({
-                          ...editingMember,
-                          signedFormEmailSent: checked,
-                          signedFormSentAt: checked
-                            ? editingMember.signedFormSentAt ||
-                              new Date().toLocaleDateString('it-IT')
-                            : undefined,
-                        });
-                      }}
-                      className="rounded-sm border-slate-300 text-sky-600"
-                    />
-                    <span className="font-medium">Mail inviata per firma modulo</span>
-                  </label>
-
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={editingMember.formSignedAndArchived}
-                      onChange={(e) =>
-                        setEditingMember({
-                          ...editingMember,
-                          formSignedAndArchived: e.target.checked,
-                        })
-                      }
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span className="font-medium">Modulo firmato e archiviato</span>
-                  </label>
-                </div>
-              </div>
-
-              {/* 5. Buono Spesa / Credito Attività (NO Sconti fissi in anagrafica: gli sconti si applicano nei singoli Eventi e Ricevute) */}
-              <div className="p-3.5 bg-teal-50/70 rounded-xl space-y-2.5 border border-teal-200">
-                <div className="flex items-center justify-between">
-                  <div className="font-semibold text-teal-950 uppercase tracking-wide text-[10px] flex items-center gap-1.5">
-                    <Ticket className="w-3.5 h-3.5 text-teal-700" />
-                    <span>5. Buono Spesa / Credito da Spendere nelle Attività</span>
-                  </div>
-                  <span className="text-[10px] text-teal-700">
-                    Utilizzabile in tutto o in parte per compensare quote eventi/attività
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="text-teal-900 block mb-1 font-semibold">
-                      Credito Buono Disponibile (€)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.50"
-                      min="0"
-                      value={editingMember.voucherBalance ?? 0}
-                      onChange={(e) =>
-                        setEditingMember({
-                          ...editingMember,
-                          voucherBalance: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-teal-300 rounded-lg font-mono font-bold text-teal-900"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-teal-900 block mb-1 font-medium">
-                      Causale / Note Buono Spesa (opzionale)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Es. Recupero uscita annullata per pioggia / Bonus famiglia..."
-                      value={editingMember.voucherNotes || ''}
-                      onChange={(e) =>
-                        setEditingMember({ ...editingMember, voucherNotes: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 bg-white border border-teal-200 rounded-lg"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {confirmDeleteMemberId === editingMember.id && (
-                <div className="p-3.5 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-950 text-xs space-y-2.5">
-                  <div className="font-bold text-sm">
-                    Confermi l&apos;eliminazione di &ldquo;{editingMember.childName}&rdquo; dall&apos;Anagrafica Soci?
-                  </div>
-                  {(() => {
-                    const normName = editingMember.childName.trim().toLowerCase();
-                    const linkedBookingsCount = bookings.filter(
-                      (b) =>
-                        b.memberId === editingMember.id ||
-                        b.childName.trim().toLowerCase() === normName
-                    ).length;
-                    const linkedTxCount = transactions.filter(
-                      (t) =>
-                        t.memberId === editingMember.id ||
-                        (t.relatedMemberName &&
-                          t.relatedMemberName.trim().toLowerCase() === normName)
-                    ).length;
-                    return (
-                      <p className="text-[11px] text-rose-900">
-                        {linkedBookingsCount > 0 || linkedTxCount > 0 ? (
-                          <>
-                            Questo socio risulta collegato a{' '}
-                            <strong>{linkedBookingsCount} iscrizioni eventi</strong> e{' '}
-                            <strong>{linkedTxCount} movimenti contabili</strong>. I movimenti di cassa e le iscrizioni <strong>non verranno cancellati</strong> a cascata (resteranno nel bilancio perdendo solo il collegamento `memberId`).
-                          </>
-                        ) : (
-                          'Il socio verrà rimosso dall’elenco tesserati.'
-                        )}
-                      </p>
-                    );
-                  })()}
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteMemberId(null)}
-                      className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold"
-                    >
-                      Annulla
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onDeleteMember(editingMember.id);
-                        setConfirmDeleteMemberId(null);
-                        setEditingMember(null);
-                      }}
-                      className="px-3.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold"
-                    >
-                      Conferma Eliminazione Socio
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteMemberId(editingMember.id)}
-                    className="flex items-center gap-1 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 rounded-lg border border-rose-200"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Elimina Socio</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const m = { ...editingMember };
-                      onUpdateMember(m);
-                      setEditingMember(null);
-                      setConsentModalMember(m);
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200"
-                  >
-                    <FileSignature className="w-3.5 h-3.5" />
-                    <span>Modulo Riepilogo da Firmare</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const m = { ...editingMember, confirmationEmailSent: true };
-                      onUpdateMember(m);
-                      setEditingMember(null);
-                      onSelectMemberForReceipt(m);
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200"
-                  >
-                    <Receipt className="w-3.5 h-3.5" />
-                    <span>Ricevuta / Email</span>
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingMember(null)}
-                    className="px-4 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg"
-                  >
-                    Annulla
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-xs"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Salva Modifiche Anagrafica</span>
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Nuovo socio / Modifica socio (redesign 2b-5c): un solo modulo nel pannello laterale. */}
+      <SidePanel open={isAddModalOpen} title={t('members.editor.newTitle')} onClose={() => setIsAddModalOpen(false)}>
+        {isAddModalOpen && (
+          <MemberForm
+            initial={newMemberForm(todayIso())}
+            isNew
+            ageGroups={availableAgeGroups}
+            cardTypes={availableCardTypes}
+            profile={profile}
+            today={todayIso()}
+            onSubmit={handleAddMember}
+            onCancel={() => setIsAddModalOpen(false)}
+          />
+        )}
+      </SidePanel>
+      <SidePanel
+        open={editingMember !== null}
+        title={t('members.editor.editTitle', { name: editingMember?.childName ?? '' })}
+        onClose={() => setEditingMember(null)}
+      >
+        {editingMember && (
+          <MemberForm
+            key={editingMember.id}
+            initial={memberFormFrom(editingMember, todayIso())}
+            isNew={false}
+            history={editingMember.cardHistory}
+            ageGroups={availableAgeGroups}
+            cardTypes={availableCardTypes}
+            profile={profile}
+            today={todayIso()}
+            onSubmit={handleSaveEditedMember}
+            onCancel={() => setEditingMember(null)}
+          />
+        )}
+      </SidePanel>
 
       {/* =====================================================================
           MODAL 2: INSERIMENTO NUOVA TESSERA / RINNOVO (CON OPZIONE "TESSERA 365")
@@ -1865,436 +1174,6 @@ export const MembersView: React.FC<MembersViewProps> = ({
                   className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold shadow-xs"
                 >
                   Conferma Nuova Tessera / Rinnovo
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================================
-          MODAL 3: ISCRIVI NUOVO SOCIO (CON OPZIONE TESSERA 365)
-         ===================================================================== */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-xl w-full p-6 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="font-bold text-slate-900 text-base">Iscrivi Nuovo Socio</h3>
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveNewMember} className="space-y-4 text-xs">
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="font-semibold text-slate-700">Tipologia Iscritto:</span>
-                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-800 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.isMinor === false}
-                    onChange={(e) => {
-                      const isAdult = e.target.checked;
-                      setFormData({
-                        ...formData,
-                        isMinor: !isAdult,
-                        group: isAdult ? 'Adulti' : '6-11',
-                      });
-                    }}
-                    className="rounded border-slate-300 text-emerald-600"
-                  />
-                  <span>Socio Adulto (Maggiorenne — campi genitore facoltativi)</span>
-                </label>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Nome {formData.isMinor === false ? 'Socio Adulto' : memberSubjectLabel} *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Nome e Cognome"
-                    value={formData.childName}
-                    onChange={(e) => setFormData({ ...formData, childName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Data di Nascita</label>
-                  <input
-                    type="text"
-                    placeholder="GG/MM/AAAA"
-                    value={formData.birthDate}
-                    onChange={(e) => setFormData({ ...formData, birthDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Luogo di Nascita</label>
-                  <input
-                    type="text"
-                    placeholder="Comune"
-                    value={formData.birthPlace}
-                    onChange={(e) => setFormData({ ...formData, birthPlace: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Gruppo Età *</label>
-                  <select
-                    value={formData.group}
-                    onChange={(e) =>
-                      setFormData({ ...formData, group: e.target.value as AgeGroup })
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    {availableAgeGroups.map((ag) => (
-                      <option key={ag.id} value={ag.id}>
-                        {ag.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Codice Fiscale Bimbo/a
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.childFiscalCode}
-                    onChange={(e) =>
-                      setFormData({ ...formData, childFiscalCode: e.target.value.toUpperCase() })
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono uppercase"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Indirizzo di Residenza
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.childAddress}
-                    onChange={(e) => setFormData({ ...formData, childAddress: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Nome Genitore</label>
-                  <input
-                    type="text"
-                    value={formData.parentName}
-                    onChange={(e) => setFormData({ ...formData, parentName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Telefono Genitore</label>
-                  <input
-                    type="tel"
-                    value={formData.parentPhone}
-                    onChange={(e) => setFormData({ ...formData, parentPhone: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-slate-700 font-medium mb-1">Email Genitore</label>
-                  <input
-                    type="email"
-                    value={formData.parentEmail}
-                    onChange={(e) => setFormData({ ...formData, parentEmail: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-              </div>
-
-              {/* Tessera, Data Emissione e Opzione Tessera 365 */}
-              <div className="pt-2 border-t border-slate-100 space-y-3">
-                <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Assicurazione UsAcli *
-                    </label>
-                    <select
-                      value={formData.insuranceType}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          insuranceType: e.target.value as InsuranceType,
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                    >
-                      {availableCardTypes.map((ct) => (
-                        <option key={ct.id} value={ct.id}>
-                          {getInsuranceDisplayLabel(ct.id, profile)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">Numero Tessera</label>
-                    <input
-                      type="text"
-                      placeholder="Es. 27PC0001"
-                      value={formData.membershipCardNumber}
-                      onChange={(e) =>
-                        setFormData({ ...formData, membershipCardNumber: e.target.value })
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Data Emissione Tessera
-                    </label>
-                    <input
-                      type="date"
-                      value={formData.cardIssueDate || defaultIssueDate}
-                      onChange={(e) => {
-                        const nextIssue = e.target.value;
-                        const can365 = isTessera365Eligible(nextIssue);
-                        const nextVal: CardValidityType =
-                          formData.cardValidityType === 'tessera_365' && can365
-                            ? 'tessera_365'
-                            : 'solare';
-                        setFormData({
-                          ...formData,
-                          cardIssueDate: nextIssue,
-                          cardValidityType: nextVal,
-                          expiryDate: calculateCardExpiryDate(nextIssue, nextVal),
-                        });
-                      }}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3 items-end">
-                  <div className="col-span-2">
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Formula Validità Tessera
-                    </label>
-                    <select
-                      value={formData.cardValidityType || 'solare'}
-                      onChange={(e) => {
-                        const val = e.target.value as CardValidityType;
-                        const issue = formData.cardIssueDate || defaultIssueDate;
-                        setFormData({
-                          ...formData,
-                          cardValidityType: val,
-                          expiryDate: calculateCardExpiryDate(issue, val),
-                        });
-                      }}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                    >
-                      <option value="solare">Ordinaria Solare (Scade 31 Dicembre)</option>
-                      <option value="tessera_365" disabled={!newMemberEligible365}>
-                        Tessera 365 (Stesso giorno anno dopo — attivabile dal 1° Settembre)
-                      </option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-medium mb-1">
-                      Scadenza Calcolata
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.expiryDate}
-                      onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono font-bold bg-slate-50"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-slate-100 space-y-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Allergie o Intolleranze
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Es. Api, celiachia, arachidi..."
-                    value={formData.allergies}
-                    onChange={(e) => setFormData({ ...formData, allergies: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">
-                    Condizioni Particolari / Note Educative
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.notesConditions}
-                    onChange={(e) => setFormData({ ...formData, notesConditions: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-6 pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.isPaid}
-                      onChange={(e) => setFormData({ ...formData, isPaid: e.target.checked })}
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span>Quota Tessera Pagata</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newMemberRecordCash}
-                      onChange={(e) => setNewMemberRecordCash(e.target.checked)}
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span>Registra incasso tessera nel Flusso di Cassa</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.photoConsent}
-                      onChange={(e) => setFormData({ ...formData, photoConsent: e.target.checked })}
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span>Consenso Foto / Video concesso</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={!!formData.confirmationEmailSent}
-                      onChange={(e) =>
-                        setFormData({ ...formData, confirmationEmailSent: e.target.checked })
-                      }
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span>Email conferma/ricevuta già inviata</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={!!formData.signedFormEmailSent}
-                      onChange={(e) =>
-                        setFormData({ ...formData, signedFormEmailSent: e.target.checked })
-                      }
-                      className="rounded-sm border-slate-300 text-sky-600"
-                    />
-                    <span>Mail inviata per firma modulo</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={!!formData.formSignedAndArchived}
-                      onChange={(e) =>
-                        setFormData({ ...formData, formSignedAndArchived: e.target.checked })
-                      }
-                      className="rounded-sm border-slate-300 text-emerald-600"
-                    />
-                    <span>Modulo firmato e archiviato</span>
-                  </label>
-                </div>
-
-                {newMemberRecordCash && formData.isPaid && (
-                  <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2.5">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-slate-700 font-medium mb-1">
-                          Importo Quota Tessera (€)
-                        </label>
-                        <input
-                          type="number"
-                          step="1"
-                          value={newMemberCashAmount}
-                          onChange={(e) => setNewMemberCashAmount(Number(e.target.value))}
-                          className="w-full px-3 py-1.5 bg-white rounded-lg border border-slate-200 font-mono"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-700 font-medium mb-1">
-                          Metodo Pagamento
-                        </label>
-                        <select
-                          value={newMemberCashMethod}
-                          onChange={(e) => setNewMemberCashMethod(e.target.value as PaymentMethod)}
-                          className="w-full px-3 py-1.5 bg-white rounded-lg border border-slate-200"
-                        >
-                          <option value="Bonifico">Bonifico</option>
-                          <option value="Contanti">Contanti</option>
-                          <option value="POS">POS</option>
-                          <option value="Paypal">Paypal</option>
-                        </select>
-                      </div>
-                    </div>
-                    <TransactionDateSelector
-                      mode={newMemberCashDateMode}
-                      customDate={newMemberCashCustomDate}
-                      onChangeMode={setNewMemberCashDateMode}
-                      onChangeCustomDate={setNewMemberCashCustomDate}
-                      label="Data di registrazione nel Flusso di Cassa:"
-                      idPrefix="members-new-cash"
-                    />
-                  </div>
-                )}
-                {/* Buono Spesa iniziale opzionale */}
-                <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-teal-900 font-semibold mb-1">
-                      Buono Spesa Disponibile (€)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.50"
-                      min="0"
-                      value={formData.voucherBalance ?? 0}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          voucherBalance: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full px-3 py-1.5 bg-white rounded-lg border border-teal-300 font-mono font-bold text-teal-900"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-teal-900 font-medium mb-1">
-                      Note Buono Spesa (opzionale)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Es. Buono recupero attività / Bonus famiglia..."
-                      value={formData.voucherNotes || ''}
-                      onChange={(e) => setFormData({ ...formData, voucherNotes: e.target.value })}
-                      className="w-full px-3 py-1.5 bg-white rounded-lg border border-teal-200"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold shadow-xs"
-                >
-                  Salva Tesserato
                 </button>
               </div>
             </form>

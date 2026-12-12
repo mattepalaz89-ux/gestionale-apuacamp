@@ -111,4 +111,7 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/members/MembersSection.tsx',
   // Redesign 2b-5b — Soci: scheda del socio.
   'src/members/MemberPanel.tsx',
+  // Redesign 2b-5c — Soci: modulo Nuovo socio / Modifica socio.
+  'src/members/MemberForm.tsx',
+  'src/members/memberForm.ts',
 ];
