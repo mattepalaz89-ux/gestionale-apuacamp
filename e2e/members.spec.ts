@@ -1,5 +1,6 @@
 // Redesign tappa 2b-5a — pagina Soci: testata con il menu "Altro", pannello Modulo Google, filtri, elenco
 // (tabella su computer, lista su telefono), stati che si cambiano con un clic, 50 soci alla volta (finto Google Drive).
+// Tappa 2b-5b — scheda del socio nel pannello laterale, "Chiama" e "Scrivi", elimina con Annulla.
 // SE UN TEST FALLISCE: un comando, un filtro o un salvataggio della pagina Soci non funziona più come prima.
 // Correggi la modifica, non il test.
 import { expect, test, type Page } from '@playwright/test';
@@ -14,12 +15,18 @@ const registry = (p: Page) => p.getByTestId('members-registry');
 const pageTitle = (p: Page, title: string) => p.getByRole('heading', { level: 1, name: title, exact: true });
 const nav = (p: Page) => p.getByRole('navigation', { name: 'Navigazione principale' });
 const toast = (p: Page, text: string | RegExp) => p.getByRole('status').filter({ hasText: text });
+const memberPanel = (p: Page, name: string) => p.getByRole('dialog', { name });
+/** Id dei soci sul finto Drive. */
+const driveMemberIds = (p: Page) =>
+  p.evaluate(() => JSON.parse((window as any).__drive.content).members.map((m: any) => m.id) as string[]);
+const driveTx = (p: Page, id: string) =>
+  p.evaluate((tid) => JSON.parse((window as any).__drive.content).transactions.find((t: any) => t.id === tid), id);
 /** Il socio salvato sul finto Drive. */
 const driveMember = (p: Page, id: string) =>
   p.evaluate((mid) => JSON.parse((window as any).__drive.content).members.find((m: any) => m.id === mid), id);
 
 /** Tre soci riconoscibili al posto dei primi tre dell'anagrafica di prova (250 in tutto). */
-async function startOnMembers(page: Page) {
+async function startOnMembers(page: Page, extra?: (db: any) => void) {
   await openApp(page);
   await setDriveDb(page, (db) => {
     db.members[0] = {
@@ -46,6 +53,8 @@ async function startOnMembers(page: Page) {
       parentEmail: 'indirizzo.email.lunghissimo.del.genitore.per.la.prova@example.com',
     };
   });
+  // setDriveDb manda la funzione al browser come testo: i dati in più arrivano con una seconda chiamata.
+  if (extra) await setDriveDb(page, extra);
   await login(page);
   await waitDriveLoaded(page);
   await nav(page)
@@ -204,7 +213,108 @@ test.describe('Soci (computer)', () => {
   });
 });
 
+test.describe('Scheda del socio (computer)', () => {
+  test('il nome apre la scheda: dati in quattro parti, copia, stato su Drive, Esc chiude', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await startOnMembers(page);
+    await registry(page).getByRole('button', { name: 'Anna Rossi', exact: true }).click();
+    const panel = memberPanel(page, 'Anna Rossi');
+    await expect(panel).toBeVisible();
+    for (const title of ['Socio', 'Tessera e quota', 'Genitore e contatti', 'Modulo e consensi']) {
+      await expect(panel.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    }
+    await expect(panel).toContainText('Arachidi');
+    await expect(panel).toContainText('Paola Rossi');
+
+    await panel.getByRole('button', { name: 'Copia email di Anna Rossi' }).click();
+    await expect(toast(page, 'Email copiata')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('g@example.com');
+
+    await panel.getByRole('button', { name: 'Mail firma da inviare, Anna Rossi' }).click();
+    await expect.poll(async () => (await driveMember(page, 'm0')).signedFormEmailSent, { timeout: 15_000 }).toBe(true);
+    await expect(panel.getByRole('button', { name: 'Mail firma inviata, Anna Rossi' })).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(page.locator('#btn-toggle-form-email-m0')).toContainText('Mail firma inviata');
+  });
+
+  test('"Modifica" chiude la scheda e apre la finestra di modifica; l\'icona della riga apre la stessa scheda', async ({
+    page,
+  }) => {
+    await startOnMembers(page);
+    await page.locator('#btn-member-quick-info-m1').click();
+    const panel = memberPanel(page, 'Bruno Adulto');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('Non autorizzato');
+    await panel.getByRole('button', { name: 'Modifica', exact: true }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Salva Modifiche Anagrafica' })).toBeVisible();
+  });
+
+  test('"Elimina socio" lo toglie subito, anche da Drive; Annulla lo rimette con il movimento ricollegato', async ({
+    page,
+  }) => {
+    await startOnMembers(page, (db) => {
+      db.transactions = [
+        ...(db.transactions || []),
+        {
+          id: 'tx-anna',
+          date: '2027-03-01',
+          category: 'Tessere',
+          income: 20,
+          expense: null,
+          method: 'Bonifico',
+          description: 'Quota tessera',
+          memberId: 'm0',
+        },
+      ];
+    });
+    await registry(page).getByRole('button', { name: 'Anna Rossi', exact: true }).click();
+    await memberPanel(page, 'Anna Rossi').getByRole('button', { name: 'Elimina socio' }).click();
+    await expect(memberPanel(page, 'Anna Rossi')).toBeHidden();
+    await expect(registry(page).getByRole('button', { name: 'Anna Rossi', exact: true })).toHaveCount(0);
+    await expect.poll(async () => (await driveMemberIds(page)).includes('m0'), { timeout: 15_000 }).toBe(false);
+    await expect.poll(async () => (await driveTx(page, 'tx-anna')).memberId, { timeout: 15_000 }).toBeUndefined();
+
+    await toast(page, "Anna Rossi eliminato dall'anagrafica").getByRole('button', { name: 'Annulla' }).click();
+    await expect(registry(page).getByRole('button', { name: 'Anna Rossi', exact: true })).toBeVisible();
+    await expect.poll(async () => (await driveMemberIds(page))[0], { timeout: 15_000 }).toBe('m0');
+    await expect.poll(async () => (await driveTx(page, 'tx-anna')).memberId, { timeout: 15_000 }).toBe('m0');
+    expect((await driveTx(page, 'tx-anna')).relatedMemberName).toBeUndefined();
+  });
+
+  test('accessibilità della scheda (axe)', async ({ page }) => {
+    await startOnMembers(page);
+    await registry(page).getByRole('button', { name: 'Anna Rossi', exact: true }).click();
+    await expect(memberPanel(page, 'Anna Rossi')).toBeVisible();
+    await expectNoAxeViolations(page, 'dialog[open]');
+  });
+});
+
 test.describe('Soci (telefono)', () => {
+  test('dalla lista la scheda a tutto schermo con "Chiama" e "Scrivi"; nome lunghissimo senza scorrimento; axe', async ({
+    page,
+  }) => {
+    await startOnMembers(page);
+    await page.setViewportSize(PHONE);
+    await registry(page).getByRole('button', { name: 'Anna Rossi', exact: true }).click();
+    const panel = memberPanel(page, 'Anna Rossi');
+    await expect(panel.getByRole('link', { name: 'Chiama' })).toHaveAttribute('href', 'tel:333987654');
+    await expect(panel.getByRole('link', { name: 'Scrivi' })).toHaveAttribute('href', 'mailto:g@example.com');
+    await expectNoAxeViolations(page, 'dialog[open]');
+    await page.keyboard.press('Escape');
+
+    await registry(page).getByRole('button', { name: LONG_NAME, exact: true }).click();
+    const long = memberPanel(page, LONG_NAME);
+    await expect(long).toBeVisible();
+    const overflow = await long.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
   test('lista senza tabella, "Filtri", menu della riga; nessuno scorrimento orizzontale', async ({ page }) => {
     await startOnMembers(page);
     await page.setViewportSize(PHONE);

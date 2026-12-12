@@ -84,6 +84,7 @@ import {
   deleteEventFromState,
   deleteBookingFromState,
   captureBookingRemoval,
+  captureMemberRemoval,
   captureTransactionRemoval,
   captureTransactionRemovals,
   restoreTransactionRemoval,
@@ -94,6 +95,7 @@ import {
   restoreRecurringRemoval,
   type RecurringRemoval,
   restoreBookingRemoval,
+  restoreMemberRemoval,
   deleteGadgetOrderFromState,
   deleteTransactionsFromState,
   deleteStaffMemberFromState,
@@ -1947,7 +1949,18 @@ export default function App() {
   };
 
   const handleDeleteMember = (id: string) => {
-    applyAction('Eliminazione socio', (prev) => deleteMemberFromState(prev, id));
+    // Redesign 2b-5b: eliminazione subito, con "Annulla" per 5 secondi che rimette il socio e
+    // i collegamenti di movimenti, iscrizioni, ordini e ricevute (non l'Annulla globale).
+    const removal = captureMemberRemoval(appStateRef.current, id);
+    const applied = applyAction('Eliminazione socio', (prev) => deleteMemberFromState(prev, id));
+    if (!applied || !removal) return;
+    toast.show({
+      message: t('members.panel.deleted', { name: removal.member.childName }),
+      tone: 'success',
+      undo: () => {
+        applyAction('Ripristino socio', (prev) => restoreMemberRemoval(prev, removal));
+      },
+    });
   };
 
   // --- Handlers for Events & Bookings ---

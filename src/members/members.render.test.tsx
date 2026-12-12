@@ -10,6 +10,7 @@ import { MembersFilterBar } from './MembersFilterBar';
 import { MembersSection, type MembersSectionProps } from './MembersSection';
 import { memberMenuItems, type MemberRowHandlers } from './memberRow';
 import { DEFAULT_MEMBER_SORT, NO_MEMBER_FILTERS } from './registry';
+import { MemberPanelBody, memberPanelActions, type MemberPanelHandlers } from './MemberPanel';
 
 // Redesign tappa 2b-5a — pagina Soci: testata, menu "Altro", pannello Modulo Google, filtri, elenco (scelte 1–13).
 
@@ -333,5 +334,61 @@ describe('elenco lungo e vuoti', () => {
     );
     assert.match(text(html), /Nessun socio corrisponde ai filtri/);
     assert.match(text(html), /Togli i filtri/);
+  });
+});
+
+// Redesign tappa 2b-5b — scheda del socio nel pannello laterale (scelte 1–6).
+const panelHandlers: MemberPanelHandlers = { ...handlers, onCopyText: noop, onDelete: noop };
+
+describe('scheda del socio', () => {
+  it('socio completo: quattro parti, Chiama e Scrivi, copie, ultimo invio, buono e consenso foto', () => {
+    const m = { ...anna, voucherBalance: 15, signedFormSentAt: '02/05/2027', childAddress: 'Via Roma 1, Massa' };
+    const html = renderToStaticMarkup(<MemberPanelBody member={m} profile={profile} handlers={panelHandlers} />);
+    const body = text(html);
+    assert.match(html, /id="member-quick-info-modal"/);
+    for (const title of ['Socio', 'Tessera e quota', 'Genitore e contatti', 'Modulo e consensi']) {
+      assert.match(body, new RegExp(title));
+    }
+    assert.match(html, /href="tel:3331234567"[^>]*>[\s\S]*?Chiama/);
+    assert.match(html, /href="mailto:paola@example.com"[^>]*>[\s\S]*?Scrivi/);
+    assert.match(html, /aria-label="Copia codice fiscale di Anna Rossi"/);
+    assert.match(html, /aria-label="Copia codice fiscale del genitore di Anna Rossi"/);
+    assert.match(html, /aria-label="Copia email di Anna Rossi"/);
+    assert.match(body, /Via Roma 1, Massa/);
+    assert.match(body, /Tessera 365 \(12 mesi\)/);
+    assert.match(body, /Ultimo invio: 02\/05\/2027/);
+    assert.match(body, /Arachidi/);
+    assert.match(body, /Non autorizzato/);
+    assert.match(body, /15,00/);
+    assert.match(html, /aria-label="Da pagare, Anna Rossi"/);
+    assert.match(html, /aria-label="Modulo firmato, Anna Rossi"/);
+    assert.doesNotMatch(html, /id="btn-toggle-form-/); // gli id restano solo nella tabella
+  });
+
+  it('socio senza dati: niente Chiama, Scrivi né Copia; "Senza numero" e "Nessuna email"', () => {
+    const html = renderToStaticMarkup(<MemberPanelBody member={empty} profile={profile} handlers={panelHandlers} />);
+    const body = text(html);
+    assert.doesNotMatch(html, /href="tel:/);
+    assert.doesNotMatch(html, /href="mailto:/);
+    assert.doesNotMatch(html, /aria-label="Copia /);
+    assert.match(body, /Senza numero/);
+    assert.match(body, /Nessuna email/);
+    assert.match(body, /Codice fiscale mancante/);
+    assert.match(body, /Nessuna allergia segnalata/);
+  });
+
+  it('azioni in ordine, con la tessera digitale solo se disponibile ed "Elimina socio" in fondo', () => {
+    assert.deepEqual(
+      memberPanelActions(anna, panelHandlers).map((a) => a.label),
+      ['Modifica', 'Rinnova tessera', 'Emetti ricevuta', 'Modulo da firmare', 'Tessera digitale', 'Elimina socio'],
+    );
+    const { onDigitalCard: _omit, ...withoutCard } = panelHandlers;
+    assert.deepEqual(
+      memberPanelActions(anna, withoutCard).map((a) => a.id),
+      ['edit', 'renew', 'receipt', 'consent', 'delete'],
+    );
+    const actions = memberPanelActions(anna, panelHandlers);
+    assert.equal(actions[0].variant, 'primary');
+    assert.equal(actions[actions.length - 1].variant, 'danger');
   });
 });

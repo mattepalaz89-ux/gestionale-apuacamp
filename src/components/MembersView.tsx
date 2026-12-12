@@ -1,9 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
-  Mail,
   Receipt,
   Trash2,
-  Edit3,
   CreditCard,
   CalendarCheck,
   Save,
@@ -14,8 +12,6 @@ import {
   FileSignature,
   Ticket,
   Eye,
-  Copy,
-  Check,
 } from 'lucide-react';
 import {
   Member,
@@ -49,7 +45,6 @@ import { MemberDataConsentModal } from './MemberDataConsentModal';
 import { getInsuranceDisplayLabel } from '../utils/digitalCard';
 import { TransactionDateSelector } from './TransactionDateSelector';
 import {
-  formatEuro,
   MemberSortField,
   SortDirection,
   sortMembersList,
@@ -58,7 +53,7 @@ import {
 import { todayIso } from '../utils/dates';
 import { membershipCardPrice, pendingCardNumberLabel } from '../utils/affiliation';
 import { newId } from '../utils/ids';
-import { t, tPlural } from '../i18n';
+import { t, tPlural, type MessageKey } from '../i18n';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/Toast';
 import { DESKTOP_QUERY, useMediaQuery } from '../navigation/useMediaQuery';
@@ -67,6 +62,7 @@ import { MembersFormPanel } from '../members/MembersFormPanel';
 import { MembersStatus } from '../members/MembersStatus';
 import { MembersSection } from '../members/MembersSection';
 import { confirmationSent, type MemberRowHandlers } from '../members/memberRow';
+import { MemberPanel, type MemberPanelHandlers } from '../members/MemberPanel';
 import {
   DEFAULT_MEMBER_SORT,
   MEMBERS_PAGE_SIZE,
@@ -144,7 +140,6 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [quickInfoMemberId, setQuickInfoMemberId] = useState<string | null>(null);
-  const [copiedFieldKey, setCopiedFieldKey] = useState<string | null>(null);
   const [confirmDeleteMemberId, setConfirmDeleteMemberId] = useState<string | null>(null);
   const [consentModalMember, setConsentModalMember] = useState<Member | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -161,14 +156,6 @@ export const MembersView: React.FC<MembersViewProps> = ({
     [quickInfoMemberId, members]
   );
 
-  const handleCopyText = (text: string, key: string) => {
-    if (!text) return;
-    navigator.clipboard?.writeText(text).catch(() => {});
-    setCopiedFieldKey(key);
-    setTimeout(() => {
-      setCopiedFieldKey((prev) => (prev === key ? null : prev));
-    }, 1800);
-  };
 
   const handleToggleFormEmailSent = (member: Member) => {
     const currentlySent = isMemberFormEmailSent(member);
@@ -709,16 +696,17 @@ export const MembersView: React.FC<MembersViewProps> = ({
     }
   };
 
-  // Copia del codice fiscale dalla riga (scelta 13): esito nel messaggio in basso.
-  const copyFiscalCode = (m: Member) => {
-    const done = () => toast.show({ message: t('members.messages.fiscalCopied') });
+  // Copie dalla riga e dalla scheda (2b-5a scelta 13, 2b-5b scelta 5): esito nel messaggio in basso.
+  const copyText = (text: string, done: MessageKey) => {
+    const ok = () => toast.show({ message: t(done) });
     const failed = () => toast.show({ message: t('members.messages.copyFailed'), tone: 'danger' });
     if (!navigator.clipboard) {
       failed();
       return;
     }
-    navigator.clipboard.writeText(m.childFiscalCode).then(done, failed);
+    navigator.clipboard.writeText(text).then(ok, failed);
   };
+  const copyFiscalCode = (m: Member) => copyText(m.childFiscalCode, 'members.messages.fiscalCopied');
 
   const rowHandlers: MemberRowHandlers = {
     onOpen: (m) => setQuickInfoMemberId(m.id),
@@ -735,6 +723,14 @@ export const MembersView: React.FC<MembersViewProps> = ({
     onToggleFormEmail: handleToggleFormEmailSent,
     onToggleFormSigned: (m) => onUpdateMember({ ...m, formSignedAndArchived: !m.formSignedAndArchived }),
     onCopyFiscalCode: copyFiscalCode,
+  };
+
+  // Scheda del socio (2b-5b): stesse azioni della riga, più copie ed "Elimina socio" con Annulla (in App).
+  const panelHandlers: MemberPanelHandlers = {
+    ...rowHandlers,
+    onCopyText: (text, kind) =>
+      copyText(text, kind === 'email' ? 'members.panel.emailCopied' : 'members.panel.parentFiscalCopied'),
+    onDelete: (m) => onDeleteMember(m.id),
   };
 
   // Comandi dalla ricerca delle funzioni (una volta per richiesta).
@@ -2306,403 +2302,14 @@ export const MembersView: React.FC<MembersViewProps> = ({
         </div>
       )}
 
-      {/* =====================================================================
-          MODAL 4: SCHEDA RAPIDA SOCIO (POPUP 1-CLICK CON TUTTE LE INFO IMMEDIATAMENTE VISIBILI)
-         ===================================================================== */}
-      {quickInfoMember && (
-        <div
-          id="member-quick-info-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto space-y-4">
-            <div className="flex items-start justify-between pb-3 border-b border-slate-200 gap-3">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-lg font-extrabold text-slate-900">
-                    {quickInfoMember.childName}
-                  </h3>
-                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
-                    Gruppo {quickInfoMember.group}
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded text-xs font-bold border ${getInsuranceBadgeClass(
-                      quickInfoMember.insuranceType
-                    )}`}
-                  >
-                    {getInsuranceDisplayLabel(quickInfoMember.insuranceType, profile)}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Scheda Rapida Socio — Informazioni principali, Codice Fiscale, Contatti e Stato Modulo Firma
-                </p>
-              </div>
-              <button
-                id="btn-close-member-quick-info"
-                type="button"
-                onClick={() => setQuickInfoMemberId(null)}
-                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 text-lg leading-none"
-              >
-                ✕
-              </button>
-            </div>
+      {/* Scheda del socio (redesign 2b-5b): pannello laterale al posto del popup. */}
+      <MemberPanel
+        member={quickInfoMember}
+        profile={profile}
+        handlers={panelHandlers}
+        onClose={() => setQuickInfoMemberId(null)}
+      />
 
-            {/* 1. Codice Fiscale & Dati Principali Socio */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-slate-900 text-white space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                    Codice Fiscale Socio / Partecipante
-                  </span>
-                  {quickInfoMember.childFiscalCode && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyText(
-                          quickInfoMember.childFiscalCode,
-                          `cf-popup-${quickInfoMember.id}`
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold text-white transition"
-                    >
-                      {copiedFieldKey === `cf-popup-${quickInfoMember.id}` ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-300" />
-                          <span>Copiato!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copia CF</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-                <div className="font-mono text-base font-extrabold tracking-wider text-white">
-                  {quickInfoMember.childFiscalCode || 'NON INSERITO'}
-                </div>
-                <div className="text-[11px] text-slate-300 pt-1 border-t border-white/10">
-                  Nato/a il{' '}
-                  <strong className="text-white">{quickInfoMember.birthDate || 'N/D'}</strong> a{' '}
-                  <strong className="text-white">{quickInfoMember.birthPlace || 'N/D'}</strong>
-                </div>
-                {quickInfoMember.childAddress && (
-                  <div className="text-[11px] text-slate-300">
-                    Residenza: <strong className="text-white">{quickInfoMember.childAddress}</strong>
-                  </div>
-                )}
-              </div>
-
-              {/* 2. Tessera, Tipo e Scadenza */}
-              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-900">
-                    Tessera US ACLI & Scadenza
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateMember({
-                        ...quickInfoMember,
-                        isPaid: !quickInfoMember.isPaid,
-                      })
-                    }
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                      quickInfoMember.isPaid
-                        ? 'bg-emerald-600 text-white border-emerald-700'
-                        : 'bg-rose-600 text-white border-rose-700'
-                    }`}
-                  >
-                    {quickInfoMember.isPaid ? 'Quota Pagata ✓' : 'Quota Da Pagare'}
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div>
-                    <span className="text-[10px] text-slate-500 block">Tipo di Tessera</span>
-                    <span className="font-bold text-slate-900">
-                      {getInsuranceDisplayLabel(quickInfoMember.insuranceType, profile)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-500 block">Numero Tessera</span>
-                    <span className="font-mono font-bold text-slate-900">
-                      {quickInfoMember.membershipCardNumber || 'Da assegnare'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-500 block">Scadenza Tessera</span>
-                    <span className="font-mono font-extrabold text-emerald-900">
-                      {quickInfoMember.expiryDate || 'N/D'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-500 block">Formula Validità</span>
-                    <span className="font-semibold text-slate-800">
-                      {quickInfoMember.cardValidityType === 'tessera_365'
-                        ? 'Tessera 365 (12 mesi)'
-                        : 'Solare (31/12)'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Genitore, Mail, Telefono & CF Genitore */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Genitore / Tutore & Recapiti
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <span className="text-[10px] text-slate-500 block">Nome Genitore / Tutore</span>
-                  <span className="font-bold text-slate-900 text-sm">
-                    {quickInfoMember.parentName || '-'}
-                  </span>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-slate-500 block">
-                      Codice Fiscale Genitore (730)
-                    </span>
-                    {quickInfoMember.parentFiscalCode && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopyText(
-                            quickInfoMember.parentFiscalCode,
-                            `cf-parent-${quickInfoMember.id}`
-                          )
-                        }
-                        className="text-[10px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5"
-                      >
-                        {copiedFieldKey === `cf-parent-${quickInfoMember.id}` ? (
-                          <>
-                            <Check className="w-3 h-3" /> Copiato
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" /> Copia CF
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                  <span className="font-mono font-bold text-slate-900 text-sm">
-                    {quickInfoMember.parentFiscalCode || 'Non inserito'}
-                  </span>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-slate-500 block">Indirizzo Email</span>
-                    {quickInfoMember.parentEmail && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopyText(
-                            quickInfoMember.parentEmail,
-                            `email-popup-${quickInfoMember.id}`
-                          )
-                        }
-                        className="text-[10px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5"
-                      >
-                        {copiedFieldKey === `email-popup-${quickInfoMember.id}` ? (
-                          <>
-                            <Check className="w-3 h-3" /> Copiata
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" /> Copia Mail
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                  {quickInfoMember.parentEmail ? (
-                    <a
-                      href={`mailto:${quickInfoMember.parentEmail}`}
-                      className="font-semibold text-emerald-800 hover:underline break-all"
-                    >
-                      {quickInfoMember.parentEmail}
-                    </a>
-                  ) : (
-                    <span className="text-slate-400 italic">Nessuna email</span>
-                  )}
-                </div>
-                <div>
-                  <span className="text-[10px] text-slate-500 block">Telefono</span>
-                  {quickInfoMember.parentPhone ? (
-                    <a
-                      href={`tel:${quickInfoMember.parentPhone}`}
-                      className="font-mono font-bold text-slate-900 hover:text-emerald-700"
-                    >
-                      {quickInfoMember.parentPhone}
-                    </a>
-                  ) : (
-                    <span className="text-slate-400 italic">Nessun telefono</span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Stato Modulo Firma (Doppio tracciamento con toggle 1-click) */}
-            <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-950">
-                  Stato Modulo Firma & Consensi (Clicca per aggiornare)
-                </span>
-                {quickInfoMember.signedFormSentAt && (
-                  <span className="text-[10px] font-mono text-blue-800">
-                    Ultimo invio: {quickInfoMember.signedFormSentAt}
-                  </span>
-                )}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleToggleFormEmailSent(quickInfoMember)}
-                  className={`flex items-center justify-between p-2.5 rounded-lg border font-semibold transition ${
-                    isMemberFormEmailSent(quickInfoMember)
-                      ? 'bg-sky-100 text-sky-950 border-sky-300'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Mail className="w-4 h-4 text-sky-700" />
-                    <span>Mail inviata per firma modulo</span>
-                  </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/80">
-                    {isMemberFormEmailSent(quickInfoMember) ? 'SÌ ✓' : 'NO'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateMember({
-                      ...quickInfoMember,
-                      formSignedAndArchived: !quickInfoMember.formSignedAndArchived,
-                    })
-                  }
-                  className={`flex items-center justify-between p-2.5 rounded-lg border font-semibold transition ${
-                    quickInfoMember.formSignedAndArchived
-                      ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="flex items-center gap-1.5">
-                    <FileSignature className="w-4 h-4 text-emerald-700" />
-                    <span>Modulo firmato e archiviato</span>
-                  </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/80">
-                    {quickInfoMember.formSignedAndArchived ? 'SÌ ✓' : 'NO'}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* 5. Allergie, Note, Consenso Foto e Buono Spesa */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                <span className="text-[10px] font-bold uppercase text-slate-500 block">
-                  Allergie & Note Mediche / Educative
-                </span>
-                <div className="font-semibold text-rose-800">
-                  {quickInfoMember.allergies || 'Nessuna allergia segnalata'}
-                </div>
-                {quickInfoMember.notesConditions && (
-                  <div className="text-slate-600">{quickInfoMember.notesConditions}</div>
-                )}
-              </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                <span className="text-[10px] font-bold uppercase text-slate-500 block">
-                  Consenso Foto & Buono Spesa
-                </span>
-                <div className="font-semibold text-slate-800">
-                  Consenso Foto/Video:{' '}
-                  <strong
-                    className={
-                      quickInfoMember.photoConsent ? 'text-emerald-700' : 'text-rose-700'
-                    }
-                  >
-                    {quickInfoMember.photoConsent ? 'Autorizzato ✓' : 'NON Autorizzato'}
-                  </strong>
-                </div>
-                <div className="font-semibold text-teal-800">
-                  Buono Spesa Disponibile:{' '}
-                  <strong className="font-mono">
-                    {formatEuro(quickInfoMember.voucherBalance || 0)}
-                  </strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Footer Azioni Rapide dal Popup */}
-            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const m = quickInfoMember;
-                    setQuickInfoMemberId(null);
-                    setEditingMember({ ...m });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-slate-900 hover:bg-slate-800 text-white"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Modifica Socio</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const m = quickInfoMember;
-                    setQuickInfoMemberId(null);
-                    setConsentModalMember(m);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200"
-                >
-                  <FileSignature className="w-3.5 h-3.5" />
-                  <span>Modulo Firma PDF / Gmail</span>
-                </button>
-                {onOpenDigitalCardModal && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const m = quickInfoMember;
-                      setQuickInfoMemberId(null);
-                      onOpenDigitalCardModal(m);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    <span>Tessera Digitale</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const m = { ...quickInfoMember, confirmationEmailSent: true };
-                    onUpdateMember(m);
-                    setQuickInfoMemberId(null);
-                    onSelectMemberForReceipt(m);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200"
-                >
-                  <Receipt className="w-3.5 h-3.5" />
-                  <span>Ricevuta</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setQuickInfoMemberId(null)}
-                className="px-4 py-1.5 rounded-lg font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700"
-              >
-                Chiudi
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Modulo Riepilogo Dati, Consenso Foto & Privacy da Firmare (Download PDF + Invio Gmail) */}
       <MemberDataConsentModal

@@ -398,6 +398,70 @@ export function deleteMemberFromState(state: AppState, memberId: string): AppSta
   };
 }
 
+/** Quello che serve per annullare l'eliminazione di un socio (redesign 2b-5b, "Annulla" per 5 secondi). */
+export interface MemberRemoval {
+  member: Member;
+  /** Posizione del socio nell'elenco. */
+  index: number;
+  /** Movimenti, iscrizioni, ordini gadget e ricevute collegati al socio (`memberId`). */
+  transactionIds: string[];
+  bookingIds: string[];
+  gadgetOrderIds: string[];
+  receiptIds: string[];
+  /** Movimenti senza `relatedMemberName`, che l'eliminazione riempie con il nome del socio. */
+  filledNameIds: string[];
+}
+
+const idsLinkedTo = (items: { id: string; memberId?: string }[], memberId: string): string[] =>
+  items.filter((x) => x.memberId === memberId).map((x) => x.id);
+
+/** Fotografa un socio prima dell'eliminazione; `null` se non esiste. */
+export function captureMemberRemoval(state: AppState, memberId: string): MemberRemoval | null {
+  const index = state.members.findIndex((m) => m.id === memberId);
+  if (index < 0) return null;
+  return {
+    member: state.members[index],
+    index,
+    transactionIds: idsLinkedTo(state.transactions, memberId),
+    bookingIds: idsLinkedTo(state.bookings, memberId),
+    gadgetOrderIds: idsLinkedTo(state.gadgetOrders, memberId),
+    receiptIds: idsLinkedTo(state.receipts || [], memberId),
+    filledNameIds: state.transactions
+      .filter((t) => t.memberId === memberId && !t.relatedMemberName)
+      .map((t) => t.id),
+  };
+}
+
+/**
+ * Annulla l'eliminazione: rimette il socio al suo posto (al massimo in fondo) e ricollega solo ciò che è
+ * ancora presente e non è stato collegato ad altro nel frattempo. Il nome messo sui movimenti
+ * dall'eliminazione si toglie solo se è ancora quello. Se il socio c'è già restituisce lo stato invariato.
+ */
+export function restoreMemberRemoval(state: AppState, removal: MemberRemoval): AppState {
+  const { member } = removal;
+  if (state.members.some((m) => m.id === member.id)) return state;
+  const members = [...state.members];
+  members.splice(Math.min(removal.index, members.length), 0, member);
+  const relink = <T extends { id: string; memberId?: string }>(items: T[], ids: string[]): T[] => {
+    const wanted = new Set(ids);
+    return items.map((x) => (wanted.has(x.id) && !x.memberId ? { ...x, memberId: member.id } : x));
+  };
+  const filled = new Set(removal.filledNameIds);
+  const transactions = relink(state.transactions, removal.transactionIds).map((t) => {
+    if (!filled.has(t.id) || t.memberId !== member.id || t.relatedMemberName !== member.childName) return t;
+    const { relatedMemberName: _filled, ...rest } = t;
+    return rest as CashTransaction;
+  });
+  return {
+    ...state,
+    members,
+    transactions,
+    bookings: relink(state.bookings, removal.bookingIds),
+    gadgetOrders: relink(state.gadgetOrders, removal.gadgetOrderIds),
+    receipts: relink(state.receipts || [], removal.receiptIds),
+  };
+}
+
 /**
  * Pure referential-integrity helper: deletes an event and its bookings while preserving all accounting
  * transactions and receipts (unlinking `relatedEventId` and `bookingId` to `undefined`).
