@@ -14,6 +14,7 @@ import {
   type BookingFormValues,
 } from './bookingForm';
 import { formatEventDate } from './format';
+import { MemberPicker } from '../members/MemberPicker';
 import { CheckField, FormGroup, useFocusFirstError } from './formParts';
 import { COST_METHODS, methodLabel, type FormErrors } from './reportForms';
 
@@ -72,21 +73,15 @@ export function BookingForm({ event, members, initial, labelsListId, onSubmit, o
       </p>
 
       <FormGroup title={t('events.bookingForm.groups.who')}>
-        <Field label={t('events.bookingForm.member')}>
+        <Field label={t('events.bookingForm.member')} hint={v.memberId ? undefined : t('events.bookingForm.memberHint')}>
           {(c) => (
-            <select
-              {...c}
-              className={CONTROL_CLASS}
+            <MemberPicker
+              control={c}
+              members={members}
               value={v.memberId}
-              onChange={(e) => priced(withMember(v, members.find((m) => m.id === e.target.value)), ['childName', 'parentName', 'voucher'])}
-            >
-              <option value="">{t('events.bookingForm.memberNone')}</option>
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {memberOption(m)}
-                </option>
-              ))}
-            </select>
+              optionLabel={memberOption}
+              onChange={(id) => priced(withMember(v, members.find((m) => m.id === id)), ['childName', 'parentName', 'voucher'])}
+            />
           )}
         </Field>
         <Field label={t('events.bookingForm.childName')} error={err('childName')} required>

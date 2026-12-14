@@ -37,6 +37,7 @@ import {
   resolveInsuranceTypeLabels,
 } from '../utils/digitalCard';
 import { compressImageFileToDataUrl } from '../utils/formAndReceiptTemplates';
+import { formatIsoToDisplay } from '../utils/dates';
 
 interface DigitalMemberCardModalProps {
   isOpen: boolean;
@@ -342,7 +343,7 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
     `• Socio Tesserato: ${activeMember.childName}\n` +
     `• Numero Tessera: ${overrideCardNumber}\n` +
     `• Copertura Assicurativa: ${effectiveInsuranceDisplay}\n` +
-    `• Validità / Scadenza: ${overrideExpiryDate}\n\n` +
+    `• Validità / Scadenza: ${formatIsoToDisplay(overrideExpiryDate)}\n\n` +
     `In allegato trovi il documento della Tessera Digitale.\n` +
     `Un cordiale saluto,\n${profile.name}`;
   const mailtoHref = `mailto:${encodeURIComponent(

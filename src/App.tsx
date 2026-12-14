@@ -2978,6 +2978,9 @@ export default function App() {
             <CardsView
               members={appState.members}
               bookings={appState.bookings}
+              events={appState.events}
+              staff={appState.staff}
+              transactions={appState.transactions}
               profile={appState.profile}
               onAddMember={handleAddMember}
               onUpdateMember={handleUpdateMember}

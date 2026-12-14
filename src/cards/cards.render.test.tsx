@@ -191,7 +191,7 @@ describe('elenco', () => {
     const html = list([{ ...carlo, expiryDate: '2025-12-31' }], false);
     assert.doesNotMatch(html, /<table/);
     assert.match(html, /id="btn-card-renew-m3"/);
-    assert.match(text(html), /25X3 · 31 dicembre 2025/);
+    assert.match(text(html), /25X3 · 31\/12\/2025/);
   });
 
   it('vuoto: "Nessuna tessera" con "Nuova tessera"; filtri senza risultati con "Togli i filtri"', () => {

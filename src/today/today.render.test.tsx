@@ -188,8 +188,8 @@ describe('UpcomingEvents', () => {
       <UpcomingEvents briefings={[b('a', 0), b('b', 3, { allergiesList: two })]} onOpenEvents={noop} />,
     );
     const all = text(html);
-    assert.match(all, /Uscita a 2027-02-03 · oggi · 4 iscritti/);
-    assert.match(all, /Uscita b 2027-02-03 · tra 3 giorni · 4 iscritti 2 con allergie/);
+    assert.match(all, /Uscita a 03\/02\/2027 · oggi · 4 iscritti/);
+    assert.match(all, /Uscita b 03\/02\/2027 · tra 3 giorni · 4 iscritti 2 con allergie/);
     assert.doesNotMatch(all, /senza consenso foto|email da inviare|senza tessera/);
     assert.deepEqual(buttons(html), ['Apri Eventi']);
   });

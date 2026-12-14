@@ -27,7 +27,7 @@ import {
   formatRemainingTimeHuman,
   getVisualAlertMeta,
 } from '../utils/criticalDeadlines';
-import { nextOccurrenceIso, todayIso } from '../utils/dates';
+import { nextOccurrenceIso, todayIso, formatIsoToDisplay } from '../utils/dates';
 import { newId } from '../utils/ids';
 import type { NavTab } from '../navigation/sections';
 
@@ -252,7 +252,7 @@ export const CriticalDeadlinesWidget: React.FC<CriticalDeadlinesWidgetProps> = (
       resolutionNote:
         actionNoteText.trim() ||
         existing?.resolutionNote ||
-        `Rimandata al ${actionPostponeDate}`,
+        `Rimandata al ${formatIsoToDisplay(actionPostponeDate)}`,
       isCompleted: false,
       updatedAt: todayIso(),
     };
@@ -447,7 +447,7 @@ export const CriticalDeadlinesWidget: React.FC<CriticalDeadlinesWidgetProps> = (
             newDesc.trim() || 'Inserito manualmente dallo scadenziario.',
           usefulContacts: '',
           documents: [],
-          notes: `Scadenza inserita manualmente: ${newDate}`,
+          notes: `Scadenza inserita manualmente: ${formatIsoToDisplay(newDate)}`,
         });
       }
     }

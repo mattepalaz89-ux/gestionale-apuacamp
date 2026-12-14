@@ -84,7 +84,7 @@ export function buildAccountingSpreadsheetTabs(params: {
 
   const riepilogoRows: (string | number | boolean)[][] = [
     [`RENDICONTO ECONOMICO-FINANZIARIO ESERCIZIO ${fiscalYear} — ${associationName}`, ''],
-    ['Data generazione prospetto', new Date().toLocaleDateString('it-IT')],
+    ['Data generazione prospetto', new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })],
     ['', ''],
     ['1. RIEPILOGO SALDI E LIQUIDITÀ', 'IMPORTO (€)'],
     ['Fondo Iniziale Totale (Apertura Esercizio)', totals.initialFund],

@@ -71,7 +71,7 @@ import {
   resolveReceiptConfig,
   ReceiptPlaceholderContext,
 } from '../utils/formAndReceiptTemplates';
-import { todayIso } from '../utils/dates';
+import { todayIso, formatIsoToDisplay } from '../utils/dates';
 import { newId } from '../utils/ids';
 import type { ViewPart } from '../navigation/sections';
 
@@ -973,7 +973,7 @@ export const ReceiptConfigView: React.FC<ReceiptConfigViewProps> = ({
                             (#{r.progressive}/{r.year})
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 font-mono whitespace-nowrap">{r.issueDate}</td>
+                        <td className="py-2.5 px-3 font-mono whitespace-nowrap">{formatIsoToDisplay(r.issueDate)}</td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           {isCancelled ? (
                             <div>

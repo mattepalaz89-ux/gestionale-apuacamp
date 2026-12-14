@@ -71,7 +71,7 @@ describe('BookingForm', () => {
   it('evento, gruppi, conti: quota base e "Da pagare" con lo sconto del 10 %', () => {
     const html = render();
     const plain = text(html);
-    assert.match(plain, /Uscita · 15 maggio 2027/);
+    assert.match(plain, /Uscita · 15\/05\/2027/);
     assert.deepEqual(h3(html), ['Chi partecipa', 'Quota', 'Pagamento', 'Note']);
     assert.match(plain, /Quota base 130,00\s€/);
     assert.match(plain, /Da pagare 117,00\s€/);
@@ -79,16 +79,21 @@ describe('BookingForm', () => {
     assertLabelled(html);
   });
 
-  it('nuovo partecipante: casella dell\'anagrafica, niente buono; soci con il loro buono nel menu', () => {
+  it('nuovo partecipante: casella dell\'anagrafica, niente buono; il socio si cerca scrivendo', () => {
     const html = render();
     assert.match(text(html), /Aggiungi anche in anagrafica soci/);
     assert.doesNotMatch(text(html), /Buono spesa da usare/);
-    assert.match(text(html), /Anna Rossi · Paola Rossi · buono 20,00\s€/);
-    assert.match(text(html), /Luca Bianchi · Marco Bianchi/);
+    // Patch C-1: campo di ricerca (combobox) con l'elenco dei suggerimenti, vuoto finché non si scrive.
+    assert.match(html, /<input[^>]*role="combobox"[^>]*aria-expanded="false"/);
+    assert.match(html, /placeholder="Scrivi nome o cognome"/);
+    assert.match(text(html), /Scrivi il nome del socio o del genitore/);
+    assert.doesNotMatch(text(html), /Luca Bianchi · Marco Bianchi/);
   });
 
-  it('socio con buono: campo del buono con il disponibile, niente casella dell\'anagrafica', () => {
+  it('socio con buono: il campo mostra il socio scelto (con «Togli»), campo del buono, niente casella dell\'anagrafica', () => {
     const html = render({ ...newBookingForm(ev, '2027-03-01'), memberId: 'm-1' });
+    assert.match(html, /role="combobox"[^>]*value="Anna Rossi · Paola Rossi · buono 20,00\s€"/);
+    assert.match(html, /aria-label="Togli il socio scelto"/);
     assert.match(text(html), /Buono spesa da usare \(€\)/);
     assert.match(text(html), /Disponibile 20,00\s€/);
     assert.doesNotMatch(text(html), /Aggiungi anche in anagrafica soci/);

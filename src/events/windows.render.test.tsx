@@ -108,7 +108,7 @@ describe('HomonymDialog', () => {
     );
     assert.match(text(html), /Più soci si chiamano Anna Rossi/);
     assert.match(text(html), /1 di 2/);
-    assert.match(text(html), /Nato\/a il 1 febbraio 2018 · genitore Paola · tessera T-1/);
+    assert.match(text(html), /Nato\/a il 01\/02\/2018 · genitore Paola · tessera T-1/);
     assert.doesNotMatch(html, /sm:flex-row/, 'il pulsante sta sotto i dati, non accanto');
     assert.match(text(html), /Nato\/a il – · genitore Bea · tessera –/);
     assert.equal((html.match(/Collega Anna Rossi/g) ?? []).length, 2);

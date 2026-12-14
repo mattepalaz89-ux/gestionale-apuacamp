@@ -67,7 +67,7 @@ describe('TransactionPanel', () => {
     assert.deepEqual(labels(html).slice(4), ['Data', 'Socio', 'Collaboratore', "Natura dell'erogazione", 'Evento']);
     assert.match(html, /Giulia Guida \(Guida\)/);
     assert.match(html, /id="select-cashflow-new-event"/);
-    assert.match(html, /Rifugio \(15 maggio 2027\)/);
+    assert.match(html, /Rifugio \(15\/05\/2027\)/);
   });
 
   it('Paypal su spesa: campo Conto con l’etichetta delle uscite PayPal', () => {

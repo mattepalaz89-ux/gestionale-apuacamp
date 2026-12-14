@@ -8,8 +8,14 @@ import { INITIAL_ASSOCIATION_PROFILE } from '../data/initialData';
 const noCategories = { ...INITIAL_ASSOCIATION_PROFILE, eventCategories: undefined };
 
 describe('formatEventDate', () => {
-  it('una data AAAA-MM-GG si scrive per esteso', () => {
-    assert.equal(formatEventDate('2027-05-15'), '15 maggio 2027');
+  // Patch C-1: l'utente vuole le date come 15/05/2027, ovunque.
+  it('una data AAAA-MM-GG si scrive giorno/mese/anno', () => {
+    assert.equal(formatEventDate('2027-05-15'), '15/05/2027');
+  });
+
+  it('una data già giorno/mese/anno (anche con trattini o senza zeri) resta giorno/mese/anno', () => {
+    assert.equal(formatEventDate('15/05/2027'), '15/05/2027');
+    assert.equal(formatEventDate('5-5-2027'), '05/05/2027');
   });
 
   it('un testo che non è una data resta com\'è', () => {

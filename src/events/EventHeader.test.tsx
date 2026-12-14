@@ -83,9 +83,9 @@ describe('EventHeader con due eventi', () => {
     assert.ok(buttons(html).some((x) => /aria-label="Altro"/.test(x) || text(x) === 'Altro'));
   });
 
-  it('titolo, data per esteso, luogo e prezzi', () => {
+  it('titolo, data (15/05/2027), luogo e prezzi', () => {
     assert.match(html, /<h2[^>]*>Campo estivo<\/h2>/);
-    assert.match(text(html), /15 maggio 2027/);
+    assert.match(text(html), /15\/05\/2027/);
     assert.match(text(html), /Rifugio Forte dei Marmi/);
     assert.match(text(html), /Soci 100,00\s€ · Non soci 120,00\s€/);
   });

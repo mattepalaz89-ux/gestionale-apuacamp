@@ -82,7 +82,7 @@ describe('focusMonth', () => {
 });
 
 describe('pendingCollections', () => {
-  it('saldi aperti delle iscrizioni confermate e tessere non pagate, come oggi', () => {
+  it('saldi aperti delle iscrizioni confermate; tessere da saldare = il numero calcolato con la regola C-1', () => {
     const r = pendingCollections(
       [
         booking({ balanceAmount: 50 }),
@@ -91,9 +91,9 @@ describe('pendingCollections', () => {
         booking({ isBalancePaid: true, balanceAmount: 100 }),
         booking({ balanceAmount: 0 }),
       ],
-      [member({ isPaid: false }), member({ isPaid: true }), member({ isPaid: false })],
+      3,
     );
-    assert.deepEqual(r, { amount: 80, bookings: 2, unpaidCards: 2 });
+    assert.deepEqual(r, { amount: 80, bookings: 2, unpaidCards: 3 });
   });
 });
 
@@ -228,17 +228,57 @@ describe('topCategories', () => {
 
 describe('latestTransactions', () => {
   it('i più recenti per data, anche con date miste, al massimo 5', () => {
-    const r = latestTransactions([
-      tx({ id: 'a', date: '2027-01-01' }),
-      tx({ id: 'b', date: '15/03/2027' }),
-      tx({ id: 'c', date: '2027-02-01' }),
-      tx({ id: 'd', date: '2027-05-01' }),
-      tx({ id: 'e', date: '01/04/2027' }),
-      tx({ id: 'f', date: '2027-06-01' }),
-    ]);
+    const r = latestTransactions(
+      [
+        tx({ id: 'a', date: '2027-01-01' }),
+        tx({ id: 'b', date: '15/03/2027' }),
+        tx({ id: 'c', date: '2027-02-01' }),
+        tx({ id: 'd', date: '2027-05-01' }),
+        tx({ id: 'e', date: '01/04/2027' }),
+        tx({ id: 'f', date: '2027-05-09' }),
+      ],
+      2027,
+      today,
+    );
     assert.deepEqual(
       r.map((t) => t.id),
       ['f', 'd', 'e', 'b', 'c'],
+    );
+  });
+  it("solo l'anno mostrato e niente movimenti con data futura o illeggibile", () => {
+    const r = latestTransactions(
+      [
+        tx({ id: 'ok1', date: '2027-01-05' }),
+        tx({ id: 'tomorrow', date: '2027-05-11' }),
+        tx({ id: 'nextYear', date: '2028-01-02' }),
+        tx({ id: 'lastYear', date: '2026-12-30' }),
+        tx({ id: 'bad', date: 'boh' }),
+        tx({ id: 'ok2', date: '10/05/2027' }),
+      ],
+      2027,
+      today,
+    );
+    assert.deepEqual(
+      r.map((t) => t.id),
+      ['ok2', 'ok1'],
+    );
+  });
+  it('anno già concluso o futuro: i più recenti di quell’anno (il limite di oggi vale solo per l’anno in corso)', () => {
+    const list = [tx({ id: 'jan', date: '2028-01-10' }), tx({ id: 'mar', date: '2028-03-01' }), tx({ id: 'old', date: '2026-12-01' })];
+    assert.deepEqual(
+      latestTransactions(list, 2028, today).map((t) => t.id),
+      ['mar', 'jan'],
+    );
+    assert.deepEqual(
+      latestTransactions(list, 2026, today).map((t) => t.id),
+      ['old'],
+    );
+  });
+  it('a parità di data resta l’ordine della lista (il più nuovo inserito è in cima)', () => {
+    const r = latestTransactions([tx({ id: 'new', date: '2027-05-01' }), tx({ id: 'old', date: '2027-05-01' })], 2027, today);
+    assert.deepEqual(
+      r.map((t) => t.id),
+      ['new', 'old'],
     );
   });
 });

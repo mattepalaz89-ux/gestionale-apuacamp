@@ -1,9 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AssociationProfile, EventBooking, Member } from '../types';
+import type { AssociationProfile, CashTransaction, EventBooking, EventItem, Member, StaffMember } from '../types';
 import { DEFAULT_MEMBER_SORT } from '../members/registry';
 import { cardStatus } from '../members/renewal';
-import { NO_CARDS_FILTERS, cardsStats, enrolledBookings, filterCards, type CardsFilters } from './cardsRegistry';
+import {
+  NO_CARDS_FILTERS,
+  cardsStats,
+  cardsToSettle,
+  enrolledBookings,
+  eventEnded,
+  filterCards,
+  settleEvents,
+  type CardsFilters,
+  type SettleContext,
+} from './cardsRegistry';
 import { ageGroupOptions, cardTypeOptions } from '../members/options';
 
 const ref = new Date(2026, 11, 1); // 1 dicembre 2026
@@ -61,9 +71,15 @@ const bookings = [
   booking({ id: 'b3', memberId: 'm1', childName: 'Altro nome', eventName: 'Gita' }),
 ];
 
+const event = (over: Partial<EventItem>): EventItem =>
+  ({ id: 'e1', name: 'Campo estivo', category: 'campo', date: '2026-12-20', location: '', memberPrice: 0, nonMemberPrice: 0, status: 'aperto', ...over }) as EventItem;
+// Il campo estivo e la gita non sono ancora conclusi (1 dicembre 2026).
+const ctx: SettleContext = { bookings, events: [event({}), event({ id: 'e2', name: 'Gita' })], staff: [], transactions: [] };
+const noCtx: SettleContext = { bookings: [], events: [], staff: [], transactions: [] };
+
 const ids = (list: Member[]) => list.map((m) => m.id);
 const run = (f: Partial<CardsFilters>) =>
-  ids(filterCards(members, bookings, { ...NO_CARDS_FILTERS, ...f }, DEFAULT_MEMBER_SORT, ref));
+  ids(filterCards(members, ctx, { ...NO_CARDS_FILTERS, ...f }, DEFAULT_MEMBER_SORT, ref));
 
 test('iscritti alle attività: iscrizioni confermate, per id o per stesso nome', () => {
   assert.deepEqual(
@@ -78,7 +94,7 @@ test('iscritti alle attività: iscrizioni confermate, per id o per stesso nome',
 });
 
 test('numeri in alto con le regole di prima', () => {
-  assert.deepEqual(cardsStats(members, bookings, ref), {
+  assert.deepEqual(cardsStats(members, ctx, ref), {
     active: 2,
     total: 4,
     tessera365: 1,
@@ -86,7 +102,7 @@ test('numeri in alto con le regole di prima', () => {
     inactive: 1,
   });
   // Senza scadenza ma con numero e quota pagata: "in regola", come prima.
-  assert.equal(cardsStats([{ ...base, expiryDate: '' }], [], ref).active, 1);
+  assert.equal(cardsStats([{ ...base, expiryDate: '' }], noCtx, ref).active, 1);
 });
 
 test('filtri di stato', () => {
@@ -104,7 +120,7 @@ test('scaduta conta anche senza numero; quota da pagare va tra "senza numero o d
   const noNumberExpired: Member = { ...missing, id: 'x', expiryDate: '31/12/2025' };
   const unpaid: Member = { ...base, id: 'y', isPaid: false };
   const f = (status: CardsFilters['status']) =>
-    ids(filterCards([noNumberExpired, unpaid], [], { ...NO_CARDS_FILTERS, status }, DEFAULT_MEMBER_SORT, ref));
+    ids(filterCards([noNumberExpired, unpaid], noCtx, { ...NO_CARDS_FILTERS, status }, DEFAULT_MEMBER_SORT, ref));
   assert.deepEqual(f('expired'), ['x']);
   assert.deepEqual(f('unpaidOrMissing'), ['y', 'x']); // ordinati per nome: Anna, Dario
 });
@@ -119,7 +135,7 @@ test('ricerca su numero, socio e genitore; copertura', () => {
 
 test('«da mandare» non è un numero di tessera', () => {
   assert.equal(cardStatus({ ...base, membershipCardNumber: 'Da mandare all’ente' }, ref).kind, 'missing');
-  assert.equal(cardsStats([{ ...base, membershipCardNumber: 'da mandare' }], [], ref).active, 0);
+  assert.equal(cardsStats([{ ...base, membershipCardNumber: 'da mandare' }], noCtx, ref).active, 0);
 });
 
 test('opzioni di copertura e fasce d’età dell’associazione (o quelle di sempre)', () => {
@@ -138,4 +154,63 @@ test('opzioni di copertura e fasce d’età dell’associazione (o quelle di sem
     ageGroupOptions({ hasAdultMembers: true } as AssociationProfile).map((g) => g.id),
     ['3-6', '6-11', '11-14', 'Adulti'],
   );
+});
+
+// Tessere da saldare (patch C-1): scaduta / senza numero / da pagare E legata a un evento non concluso,
+// oppure a un evento concluso durante il quale la tessera non era valida.
+const evIds = (list: EventItem[]) => list.map((e) => e.id);
+const carlo = expiredEnrolled; // tessera scaduta il 31/12/2025
+const withEvent = (ev: Partial<EventItem>, extra: Partial<SettleContext> = {}): SettleContext => ({
+  bookings: [booking({ id: 'bx', eventId: ev.id || 'e1', childName: 'Carlo Scaduto' })],
+  events: [event(ev)],
+  staff: [],
+  transactions: [],
+  ...extra,
+});
+
+test('evento concluso: per data anche se lo stato è rimasto «aperto»', () => {
+  assert.equal(eventEnded(event({ date: '2026-11-30' }), ref), true);
+  assert.equal(eventEnded(event({ date: '2026-11-28', endDate: '2026-12-01' }), ref), false);
+  assert.equal(eventEnded(event({ date: '2026-12-20', status: 'concluso' }), ref), true);
+  assert.equal(eventEnded(event({ date: '2026-12-20' }), ref), false);
+});
+
+test('da saldare: evento non concluso e tessera scaduta', () => {
+  assert.deepEqual(evIds(settleEvents(carlo, withEvent({}), ref)), ['e1']);
+});
+
+test('non da saldare: tessera valida oggi, anche se iscritto', () => {
+  assert.deepEqual(settleEvents(active, { ...withEvent({}), bookings: [booking({ memberId: 'm0', childName: 'Anna Rossi' })] }, ref), []);
+});
+
+test('evento concluso: conta solo se durante l’evento la tessera non era valida', () => {
+  // Tessera scaduta il 31/12/2025: un evento finito nel 2025 era coperto, uno del 2026 no.
+  assert.deepEqual(settleEvents(carlo, withEvent({ date: '2025-07-10', endDate: '2025-07-20' }), ref), []);
+  assert.deepEqual(evIds(settleEvents(carlo, withEvent({ date: '2026-07-10', endDate: '2026-07-20' }), ref)), ['e1']);
+  // Scade durante l'evento: per una parte non era coperto.
+  assert.deepEqual(evIds(settleEvents(carlo, withEvent({ date: '2025-12-30', endDate: '2026-01-02' }), ref)), ['e1']);
+});
+
+test('evento annullato non conta', () => {
+  assert.deepEqual(settleEvents(carlo, withEvent({ status: 'annullato' }), ref), []);
+});
+
+test('iscrizione non confermata non conta', () => {
+  const c = withEvent({});
+  c.bookings = [booking({ childName: 'Carlo Scaduto', confirmed: false })];
+  assert.deepEqual(settleEvents(carlo, c, ref), []);
+});
+
+test('staff di un evento: compenso registrato con quell’evento, stesso nome del socio', () => {
+  const staff: StaffMember[] = [{ id: 's1', name: ' carlo scaduto ', role: 'Educatore' }];
+  const tx = { id: 't1', date: '2026-11-20', category: 'Staff', income: null, expense: 50, method: 'Bonifico', description: '', staffId: 's1', relatedEventId: 'e1' } as CashTransaction;
+  const c: SettleContext = { bookings: [], events: [event({})], staff, transactions: [tx] };
+  assert.deepEqual(evIds(settleEvents(carlo, c, ref)), ['e1']);
+  // Compenso per un altro evento: non lega Carlo al campo estivo.
+  assert.deepEqual(settleEvents(carlo, { ...c, transactions: [{ ...tx, relatedEventId: 'altro' }] }, ref), []);
+});
+
+test('scaduti senza eventi non sono da saldare; elenco dei soci da saldare', () => {
+  const lonely: Member = { ...carlo, id: 'z', childName: 'Zeno Solo' };
+  assert.deepEqual(ids(cardsToSettle([carlo, lonely, active], withEvent({}), ref)), ['m2']);
 });

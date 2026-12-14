@@ -596,6 +596,11 @@ const FORMS = {
 };
 const eventPanel = (p: Page, title = 'Nuovo evento') => p.getByRole('dialog', { name: title });
 const bookingPanel = (p: Page) => p.getByRole('dialog', { name: 'Aggiungi iscritto' });
+/** Patch C-1: il socio si cerca scrivendo e si sceglie dall'elenco dei suggerimenti. */
+const pickMember = async (form: Locator, typed: string, option: RegExp) => {
+  await form.getByRole('combobox', { name: 'Socio in anagrafica' }).fill(typed);
+  await form.getByRole('option', { name: option }).click();
+};
 
 test.describe('Pannelli evento e iscrizione (computer)', () => {
   test('nuovo evento con la virgola: compare tra gli eventi e sul Drive', async ({ page }) => {
@@ -645,7 +650,7 @@ test.describe('Pannelli evento e iscrizione (computer)', () => {
     await page.locator('#btn-events-add-participant').click();
     const form = bookingPanel(page);
     await expect(form).toContainText('Uscita al rifugio');
-    await form.getByLabel('Socio in anagrafica').selectOption('m-anna');
+    await pickMember(form, 'anna', /Anna Buono/);
     await expect(form.getByLabel('Nome del partecipante')).toHaveValue('Anna Buono');
     await expect(form.getByText(/Disponibile 20,00\s€/)).toBeVisible();
     await form.getByLabel('Buono spesa da usare (€)').fill('20');
@@ -669,7 +674,7 @@ test.describe('Pannelli evento e iscrizione (computer)', () => {
     await startOnEvents(page, FORMS);
     await page.locator('#btn-events-add-participant').click();
     const form = bookingPanel(page);
-    await form.getByLabel('Socio in anagrafica').selectOption('m-anna');
+    await pickMember(form, 'anna', /Anna Buono/);
     await form.getByLabel('Buono spesa da usare (€)').fill('30');
     await form.getByRole('button', { name: 'Conferma iscrizione' }).click();
     await expect(form.getByText('Non puoi usare più del buono disponibile.')).toBeVisible();
@@ -715,7 +720,7 @@ test.describe('Pannelli evento e iscrizione (computer)', () => {
     await expectNoAxeViolations(page, 'dialog[open]');
     await page.keyboard.press('Escape');
     await page.locator('#btn-events-add-participant').click();
-    await bookingPanel(page).getByLabel('Socio in anagrafica').selectOption('m-anna');
+    await pickMember(bookingPanel(page), 'anna', /Anna Buono/);
     await expectNoAxeViolations(page, 'dialog[open]');
   });
 });
@@ -727,7 +732,9 @@ test.describe('Pannelli evento e iscrizione (telefono)', () => {
     await page.locator('#btn-events-add-participant').click();
     const form = bookingPanel(page);
     await expect(form).toContainText(LONG_NAME);
-    expect(await form.getByLabel('Socio in anagrafica').locator('option').count()).toBeGreaterThan(200);
+    // Patch C-1: con 250 soci si cerca scrivendo; l'elenco dei suggerimenti aperto non deve sporgere.
+    await form.getByRole('combobox', { name: 'Socio in anagrafica' }).fill('socio');
+    await expect(form.getByRole('listbox', { name: 'Soci trovati' }).getByRole('option')).toHaveCount(8);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
     expect(await form.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(PHONE.width);
     const overflow = await form.evaluate((el) =>
@@ -735,7 +742,12 @@ test.describe('Pannelli evento e iscrizione (telefono)', () => {
     );
     expect(overflow).toBeLessThanOrEqual(0);
     await expectNoAxeViolations(page, 'dialog[open]');
+    // Il primo Esc chiude i suggerimenti, il secondo la finestra.
     await page.keyboard.press('Escape');
+    await expect(form.getByRole('listbox', { name: 'Soci trovati' })).toBeHidden();
+    await expect(form).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(form).toBeHidden();
     await header(page).getByRole('button', { name: 'Altro' }).click();
     await page.getByRole('menuitem', { name: 'Modifica evento' }).click();
     await expect(eventPanel(page, 'Modifica evento').getByLabel("Nome dell'evento")).toHaveValue(LONG_NAME);

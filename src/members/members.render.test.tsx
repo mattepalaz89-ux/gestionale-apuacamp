@@ -495,7 +495,7 @@ describe('rinnovo della tessera', () => {
         onCancel={noop}
       />,
     );
-    assert.match(text(html), /Tessera attuale: 26X1 · scade il 31 dicembre 2026/);
+    assert.match(text(html), /Tessera attuale: 26X1 · scade il 31\/12\/2026/);
   });
 
   it('senza tessera: "Nessuna tessera"; con emissione a marzo la Tessera 365 non si può scegliere', () => {

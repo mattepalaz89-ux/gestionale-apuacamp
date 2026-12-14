@@ -10,7 +10,7 @@ import type {
   StaffMember,
   StaffThresholdsConfig,
 } from '../types';
-import { parseDayMonthYear } from '../utils/dates';
+import { parseDayMonthYear, parseToIsoDate } from '../utils/dates';
 import { calculateCategoryBreakdown, sortCashTransactions } from '../utils/finance';
 import { diffDays, parseAnyDate } from '../utils/notifications';
 import { calculateStaffAnnualSummary, type StaffAnnualSummary } from '../utils/staff';
@@ -53,16 +53,16 @@ export function focusMonth(year: number, today: Date): number {
   return year < current ? 12 : 1;
 }
 
-/** "Da incassare", con la stessa regola del vecchio Cruscotto. */
+/** "Da incassare": saldi aperti degli eventi; le tessere da saldare arrivano già contate (`cardsToSettle`, patch C-1). */
 export function pendingCollections(
   bookings: EventBooking[],
-  members: Member[],
+  cardsToSettleCount: number,
 ): { amount: number; bookings: number; unpaidCards: number } {
   const open = bookings.filter((b) => b.confirmed && !b.isBalancePaid && b.balanceAmount > 0);
   return {
     amount: round2(open.reduce((s, b) => s + b.balanceAmount, 0)),
     bookings: open.length,
-    unpaidCards: members.filter((m) => !m.isPaid).length,
+    unpaidCards: cardsToSettleCount,
   };
 }
 
@@ -144,6 +144,20 @@ export function topCategories(
 }
 
 /** I movimenti più recenti per data (anche con date scritte in modi diversi). */
-export function latestTransactions(transactions: CashTransaction[], count = 5): CashTransaction[] {
-  return sortCashTransactions(transactions, 'date', 'desc').slice(0, count);
+/**
+ * "Ultimi movimenti": dell'anno mostrato (date illeggibili escluse), i più recenti per data.
+ * Nell'anno in corso solo fino a oggi: un movimento con data futura non è tra gli «ultimi».
+ */
+export function latestTransactions(
+  transactions: CashTransaction[],
+  year: number,
+  today: Date,
+  count = 5,
+): CashTransaction[] {
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const shown = transactions.filter((t) => {
+    const iso = parseToIsoDate(t.date);
+    return !!iso && Number(iso.slice(0, 4)) === year && (year !== today.getFullYear() || iso <= todayIso);
+  });
+  return sortCashTransactions(shown, 'date', 'desc').slice(0, count);
 }

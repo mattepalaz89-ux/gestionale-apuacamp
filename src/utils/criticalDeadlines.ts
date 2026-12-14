@@ -8,21 +8,6 @@ import {
 } from '../types';
 import { parseAnyDate, diffDays } from './notifications';
 
-const SHORT_MONTHS_IT = [
-  'Gen',
-  'Feb',
-  'Mar',
-  'Apr',
-  'Mag',
-  'Giu',
-  'Lug',
-  'Ago',
-  'Set',
-  'Ott',
-  'Nov',
-  'Dic',
-];
-
 const FULL_MONTHS_IT = [
   'Gennaio',
   'Febbraio',
@@ -58,10 +43,11 @@ export interface SolarYearProgressSummary {
 export function formatItalianShortDate(dateStr: string): string {
   const parsed = parseAnyDate(dateStr);
   if (!parsed) return dateStr;
+  // Patch C-1: come in tutta l'app, 15/05/2027.
   const d = String(parsed.getDate()).padStart(2, '0');
-  const m = SHORT_MONTHS_IT[parsed.getMonth()] || '';
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
   const y = parsed.getFullYear();
-  return `${d} ${m} ${y}`;
+  return `${d}/${m}/${y}`;
 }
 
 export function getDayOfYear(date: Date): { dayOfYear: number; totalDays: number; percent: number } {
@@ -491,7 +477,7 @@ export function buildCriticalYearDeadlines(params: {
       items.push({
         id: rId,
         title: `Rinnovo Incarico / Nomina: ${r.roleTitle} (${r.personName})`,
-        description: `Scadenza mandato o nomina registrata in Governance (${r.expiryDate}). ${
+        description: `Scadenza mandato o nomina registrata in Governance (${formatItalianShortDate(r.expiryDate)}). ${
           r.notes || ''
         }`,
         dueDate: r.expiryDate,

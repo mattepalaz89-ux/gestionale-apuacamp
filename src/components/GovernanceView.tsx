@@ -33,7 +33,7 @@ import {
 } from '../services/googleWorkspace';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { parseAnyDate, diffDays } from '../utils/notifications';
-import { addYearsIso, currentYear, todayIso } from '../utils/dates';
+import { addYearsIso, currentYear, todayIso, formatIsoToDisplay } from '../utils/dates';
 import { approvalAssemblyDates, approvalAssemblyTitle } from '../utils/assemblies';
 
 interface GovernanceViewProps {
@@ -241,7 +241,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
         `====================================================================`,
         ` Oggetto: ${asm.title}`,
         ` Anno Sociale di riferimento: ${asm.fiscalYear}`,
-        ` Data convocazione / svolgimento: ${asm.scheduledDate}`,
+        ` Data convocazione / svolgimento: ${formatIsoToDisplay(asm.scheduledDate)}`,
         ` Termine statutario approvazione: ${asm.approvalDeadline}`,
         ` Stato: ${asm.status === 'svolta_approvata' ? 'APPROVATA' : 'IN REDAZIONE'}`,
         `--------------------------------------------------------------------`,
@@ -249,7 +249,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
         asm.minutesSummary || 'Approvazione rendiconto economico-finanziario e relazione attività.',
         ``,
         `Il Presidente: ${profile.president}`,
-        `Documento archiviato dal Gestionale ${profile.name} in data ${new Date().toLocaleDateString('it-IT')}.`,
+        `Documento archiviato dal Gestionale ${profile.name} in data ${new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })}.`,
       ].join('\n');
 
       const fileName = `Verbale_${asm.fiscalYear}_${asm.title
@@ -569,7 +569,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
                         }`}
                       >
                         {isExpiredOrMissing && <AlertTriangle className="w-3 h-3" />}
-                        {role.expiryDate}
+                        {formatIsoToDisplay(role.expiryDate)}
                         {daysLeft < 0
                           ? ' (Scaduto)'
                           : isExpiringSoon
@@ -668,7 +668,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
                   <div className="flex items-center gap-4 text-[11px] text-slate-500 font-mono pt-1">
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                      Data Assemblea: <strong className="text-slate-800">{asm.scheduledDate}</strong>
+                      Data Assemblea: <strong className="text-slate-800">{formatIsoToDisplay(asm.scheduledDate)}</strong>
                     </span>
                     <span className="flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5 text-amber-600" />
@@ -778,7 +778,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
                       <span className="font-semibold text-slate-800">{f.name}</span>
                       {f.modifiedTime && (
                         <span className="ml-2 text-[10px] text-slate-400 font-mono">
-                          {new Date(f.modifiedTime).toLocaleDateString('it-IT')}
+                          {new Date(f.modifiedTime).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })}
                         </span>
                       )}
                     </div>

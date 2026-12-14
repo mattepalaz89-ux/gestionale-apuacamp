@@ -1,3 +1,5 @@
+import { eventEnded, memberEvents, settleEvents, type SettleContext } from '../cards/cardsRegistry';
+import { formatIsoToDisplay as fd } from './dates';
 import {
   Member,
   EventItem,
@@ -101,12 +103,12 @@ export function generatePreEventBriefings(
           const daysExpFromEvent = diffDays(cardExp, evDate);
           if (daysExpFromEvent < 0) {
             cardStatus = 'expired_before_event';
-            cardDetails = `Tessera ${cardNum} SCADUTA il ${matchedMember.expiryDate} (prima dell'evento del ${ev.date})`;
+            cardDetails = `Tessera ${cardNum} SCADUTA il ${fd(matchedMember.expiryDate)} (prima dell'evento del ${fd(ev.date)})`;
           } else if (daysExpFromEvent <= 30) {
             cardStatus = 'expiring_soon';
-            cardDetails = `Tessera ${cardNum} in scadenza il ${matchedMember.expiryDate} (${daysExpFromEvent} gg dall'evento)`;
+            cardDetails = `Tessera ${cardNum} in scadenza il ${fd(matchedMember.expiryDate)} (${daysExpFromEvent} gg dall'evento)`;
           } else {
-            cardDetails = `Tessera ${cardNum} (${matchedMember.insuranceType}) valida fino al ${matchedMember.expiryDate}`;
+            cardDetails = `Tessera ${cardNum} (${matchedMember.insuranceType}) valida fino al ${fd(matchedMember.expiryDate)}`;
           }
         } else {
           cardDetails = `Tessera ${cardNum} (${matchedMember.insuranceType}) - data scadenza non indicata`;
@@ -219,7 +221,7 @@ export function generateSystemNotifications(
       ? []
       : duplicateGroups.filter((grp) => !ignoredDuplicateSet.has(grp.signature));
   for (const grp of visibleDuplicateGroups) {
-    const datesStr = grp.allTransactions.map((t) => t.date).join(' vs ');
+    const datesStr = grp.allTransactions.map((t) => fd(t.date)).join(' vs ');
     notifications.push({
       id: `notif-dup-${grp.groupId}`,
       type: 'urgent',
@@ -267,8 +269,8 @@ export function generateSystemNotifications(
         type: 'urgent',
         category: 'pre_evento',
         title: `[Evento: ${b.event.name}] ${b.missingOrExpiredCardList.length} partecipanti senza tessera valida o in scadenza`,
-        description: `Verifica immediata prima dell'evento (${b.event.date}): ${names}.`,
-        date: b.daysUntilEvent >= 0 ? `Tra ${b.daysUntilEvent} gg` : b.event.date,
+        description: `Verifica immediata prima dell'evento (${fd(b.event.date)}): ${names}.`,
+        date: b.daysUntilEvent >= 0 ? `Tra ${b.daysUntilEvent} gg` : fd(b.event.date),
         targetId: b.event.id,
         targetType: 'event',
         actionLabel: 'Apri Briefing Evento',
@@ -307,9 +309,9 @@ export function generateSystemNotifications(
         id: `notif-preev-safety-${b.event.id}`,
         type: b.allergiesList.length > 0 ? 'urgent' : 'warning',
         category: 'pre_evento',
-        title: `Briefing Sicurezza & Privacy per "${b.event.name}" (${b.event.date})`,
+        title: `Briefing Sicurezza & Privacy per "${b.event.name}" (${fd(b.event.date)})`,
         description: parts.join(' • '),
-        date: b.event.date,
+        date: fd(b.event.date),
         targetId: b.event.id,
         targetType: 'event',
         actionLabel: 'Scheda Partecipanti',
@@ -356,7 +358,7 @@ export function generateSystemNotifications(
       category: 'email_non_inviate',
       title: `Email prenotazione Gadget da inviare: ${go.childName}`,
       description: `Prenotato "${go.gadgetName}" (${go.variant}, x${go.quantity} - € ${go.totalPrice}). Invia conferma/ricevuta a ${go.parentName} (${go.parentEmail || 'n/d'}).`,
-      date: go.date,
+      date: fd(go.date),
       targetId: go.id,
       targetType: 'gadget_order',
       actionLabel: 'Gestisci Ordine Gadget',
@@ -373,10 +375,10 @@ export function generateSystemNotifications(
         type: daysLeft <= 30 ? 'urgent' : 'warning',
         category: 'governance_scadenze',
         title: `Promemoria Assemblea Soci: ${asm.title}`,
-        description: `Data prevista: ${asm.scheduledDate} (Termine approvazione: ${asm.approvalDeadline}). Stato: ${
+        description: `Data prevista: ${fd(asm.scheduledDate)} (Termine approvazione: ${fd(asm.approvalDeadline)}). Stato: ${
           asm.status === 'da_convocare' ? 'Da convocare' : 'Convocata'
         }. Ricordati di salvare il verbale su Google Drive.`,
-        date: `Scad. ${asm.approvalDeadline}`,
+        date: `Scad. ${fd(asm.approvalDeadline)}`,
         targetId: asm.id,
         targetType: 'governance',
         actionLabel: 'Vai a Governance & Drive',
@@ -396,10 +398,10 @@ export function generateSystemNotifications(
         type: daysLeft < 0 || isPlaceholder ? 'urgent' : 'warning',
         category: 'governance_scadenze',
         title: `Scadenza Carica Associativa: ${role.roleTitle}`,
-        description: `${role.personName} — Scadenza mandato: ${role.expiryDate}${
+        description: `${role.personName} — Scadenza mandato: ${fd(role.expiryDate)}${
           daysLeft < 0 ? ' (SCADUTO)' : ` (tra ${daysLeft} giorni)`
         }. ${role.notes || ''}`,
-        date: role.expiryDate,
+        date: fd(role.expiryDate),
         targetId: role.id,
         targetType: 'governance',
         actionLabel: 'Aggiorna Carica',
@@ -422,10 +424,10 @@ export function generateSystemNotifications(
         type: daysToSub <= 14 ? 'urgent' : daysToSub <= 60 ? 'warning' : 'info',
         category: 'bandi_scadenze',
         title: `Scadenza Presentazione Bando: ${g.title}`,
-        description: `Ente: ${g.promoter} — Termine invio domanda: ${g.submissionDeadline} (${
+        description: `Ente: ${g.promoter} — Termine invio domanda: ${fd(g.submissionDeadline)} (${
           daysToSub < 0 ? 'SCADUTO' : `tra ${daysToSub} gg`
         }). Importo richiesto: € ${g.requestedAmount}.`,
-        date: g.submissionDeadline,
+        date: fd(g.submissionDeadline),
         targetId: g.id,
         targetType: 'grant',
         actionLabel: 'Apri Scheda Bando',
@@ -445,10 +447,10 @@ export function generateSystemNotifications(
         type: daysToRep <= 20 ? 'urgent' : daysToRep <= 90 ? 'warning' : 'info',
         category: 'bandi_scadenze',
         title: `Scadenza Rendicontazione Bando: ${g.title}`,
-        description: `Ente: ${g.promoter} — Termine rendicontazione spese: ${g.reportingDeadline} (${
+        description: `Ente: ${g.promoter} — Termine rendicontazione spese: ${fd(g.reportingDeadline)} (${
           daysToRep < 0 ? 'SCADUTO' : `tra ${daysToRep} gg`
         }). Verifica fatture e allegati in Drive.`,
-        date: g.reportingDeadline,
+        date: fd(g.reportingDeadline),
         targetId: g.id,
         targetType: 'grant',
         actionLabel: 'Rendiconta Bando',
@@ -478,10 +480,10 @@ export function generateSystemNotifications(
           ? 'governance_scadenze'
           : 'scadenze_manuali',
       title: `[Scadenza Manuale] ${c.title}`,
-      description: `${c.description} — Scadenza fissata al ${c.dueDate} (${countdownLabel})${
+      description: `${c.description} — Scadenza fissata al ${fd(c.dueDate)} (${countdownLabel})${
         c.recurrenceLabel ? ` · Ricorrenza: ${c.recurrenceLabel}` : ''
       }.`,
-      date: `${c.dueDate} (${countdownLabel})`,
+      date: `${fd(c.dueDate)} (${countdownLabel})`,
       targetId: c.id,
       targetType: 'custom_deadline',
       actionLabel:
@@ -490,9 +492,10 @@ export function generateSystemNotifications(
     });
   }
 
-  // 5. TESSERE DA REGOLARIZZARE / IN SCADENZA (SOLO PER SOCI ISCRITTI AD EVENTI O ATTIVITÀ)
-  // I soci degli anni precedenti restano salvati in Anagrafica ma non generano notifiche di rinnovo
-  // finché non si iscrivono effettivamente a un evento o attività.
+  // 5. TESSERE DA REGOLARIZZARE / IN SCADENZA (patch C-1: stessa regola delle «tessere da saldare»)
+  // Avviso solo per chi partecipa (iscritto o staff) a un evento non concluso, oppure a un evento concluso
+  // durante il quale la tessera non era valida. I soci degli anni precedenti restano in Anagrafica senza avvisi.
+  const settleCtx: SettleContext = { bookings, events, staff, transactions };
   for (const m of members) {
     const normalizedMemberName = m.childName.trim().toLowerCase();
     const memberBookings = bookings.filter(
@@ -502,11 +505,14 @@ export function generateSystemNotifications(
           b.childName.trim().toLowerCase() === normalizedMemberName)
     );
     const isEnrolledInActivity = memberBookings.length > 0;
+    const toSettle = settleEvents(m, settleCtx, referenceDate);
+    const openEvents = memberEvents(m, settleCtx).filter((ev) => !eventEnded(ev, referenceDate));
 
-    if (!isEnrolledInActivity) {
+    if (!isEnrolledInActivity && toSettle.length === 0 && openEvents.length === 0) {
       continue;
     }
 
+    const eventNames = (list: EventItem[]) => Array.from(new Set(list.map((ev) => ev.name))).join(', ');
     const enrolledEventNames = Array.from(
       new Set(memberBookings.map((b) => b.eventName))
     ).join(', ');
@@ -514,39 +520,46 @@ export function generateSystemNotifications(
     const cardNum = (m.membershipCardNumber || '').trim();
     const expDate = parseAnyDate(m.expiryDate);
     const daysToExp = expDate ? diffDays(expDate, referenceDate) : 999;
-
-    if (
+    const unpaidOrMissing =
       !m.isPaid ||
       !cardNum ||
       cardNum.toLowerCase().includes('attesa') ||
-      cardNum.toLowerCase().includes('mandare')
-    ) {
+      cardNum.toLowerCase().includes('mandare');
+
+    if (toSettle.length > 0 && unpaidOrMissing) {
+      const names = eventNames(toSettle);
       notifications.push({
         id: `notif-unpaid-${m.id}`,
         type: 'warning',
         category: 'tessere',
-        title: `Rinnovo/ Emissione Tessera richiesto (Iscritto a: ${enrolledEventNames}): ${m.childName}`,
+        title: `Rinnovo/ Emissione Tessera richiesto (Iscritto a: ${names}): ${m.childName}`,
         description: cardNum
-          ? `Iscritto all'attività "${enrolledEventNames}" con stato tessera "${cardNum}" (${m.insuranceType}). Regolarizzare prima dell'attività.`
-          : `Iscritto all'attività "${enrolledEventNames}" ma privo di numero tessera UsAcli o quota non pagata. Genitore: ${m.parentName}.`,
+          ? `Iscritto all'attività "${names}" con stato tessera "${cardNum}" (${m.insuranceType}). Regolarizzare prima dell'attività.`
+          : `Iscritto all'attività "${names}" ma privo di numero tessera UsAcli o quota non pagata. Genitore: ${m.parentName}.`,
         date: 'In attesa',
         targetId: m.id,
         targetType: 'member',
         actionLabel: 'Rinnova / Regolarizza Tessera',
       });
-    } else if (daysToExp <= 30) {
+    } else if (
+      !unpaidOrMissing &&
+      ((toSettle.length > 0 && daysToExp < 0) || (openEvents.length > 0 && daysToExp >= 0 && daysToExp <= 30))
+    ) {
+      const names = eventNames(toSettle.length > 0 ? toSettle : openEvents);
       notifications.push({
         id: `notif-expiring-${m.id}`,
         type: daysToExp < 0 ? 'urgent' : 'warning',
         category: 'tessere',
-        title: `Rinnovo Tessera ${daysToExp < 0 ? 'SCADUTA' : 'in scadenza'} (Iscritto a: ${enrolledEventNames}): ${m.childName}`,
-        description: `Il socio è iscritto a "${enrolledEventNames}" e la tessera n. ${cardNum} (${m.insuranceType}) scade il ${m.expiryDate}. Contattare ${m.parentName} per il rinnovo.`,
-        date: m.expiryDate,
+        title: `Rinnovo Tessera ${daysToExp < 0 ? 'SCADUTA' : 'in scadenza'} (Iscritto a: ${names}): ${m.childName}`,
+        description: `Il socio è iscritto a "${names}" e la tessera n. ${cardNum} (${m.insuranceType}) scade il ${fd(m.expiryDate)}. Contattare ${m.parentName} per il rinnovo.`,
+        date: fd(m.expiryDate),
         targetId: m.id,
         targetType: 'member',
         actionLabel: 'Rinnova Tessera',
       });
     }
+
+    if (!isEnrolledInActivity) continue;
 
     if (
       m.needsLevelUp ||
@@ -687,7 +700,7 @@ export function filterNotificationsByResolutions(
       // The postponed date has arrived -> show in active alerts with updated date and note
       activeNotifications.push({
         ...n,
-        date: `Rimandata al ${rec.postponedUntilDate}`,
+        date: `Rimandata al ${fd(rec.postponedUntilDate)}`,
         description: rec.note ? `[Nota: ${rec.note}] ${n.description}` : n.description,
       });
     } else {

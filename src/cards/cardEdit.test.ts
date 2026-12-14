@@ -165,3 +165,8 @@ test('controlli: data obbligatoria; quota valida solo se pagata e da registrare'
     amount: 'members.editor.errors.amount',
   });
 });
+
+test('scadenza salvata come 2027-09-10: nel campo si vede 10/09/2027 (patch C-1)', () => {
+  const v = cardEditFormFor({ ...carlo, expiryDate: '2027-09-10' }, profile, '2027-03-01');
+  assert.equal(v.expiryDate, '10/09/2027');
+});

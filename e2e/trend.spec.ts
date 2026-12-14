@@ -36,6 +36,17 @@ async function startOnTrend(page: Page) {
     });
     db.receipts = [receipt('r1', 1, 100, 'emessa'), receipt('r2', 2, 50, 'emessa'), receipt('r3', 3, 70, 'annullata')];
     db.members[0].isPaid = false;
+    // Patch C-1: una tessera è «da saldare» solo se il socio partecipa a un evento non concluso.
+    db.events = [
+      { id: 'ev-t', name: 'Uscita', category: 'rifugio', date: '2099-05-01', location: 'Rifugio', memberPrice: 100, nonMemberPrice: 120, status: 'aperto' },
+    ];
+    db.bookings = [
+      {
+        id: 'bk-t', eventId: 'ev-t', eventName: 'Uscita', memberId: db.members[0].id, childName: db.members[0].childName, parentName: 'Genitore',
+        confirmed: true, depositAmount: 0, balanceAmount: 0, isDepositPaid: true, isBalancePaid: true, totalPrice: 100,
+        annualCardValid: false, extraInsurancePaid: false, paymentMethod: 'Bonifico',
+      },
+    ];
   });
   await login(page);
   await waitDriveLoaded(page);

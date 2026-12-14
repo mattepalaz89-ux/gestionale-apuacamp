@@ -5,7 +5,7 @@ import {
   RecurringExpensePlan,
 } from '../types';
 import { parseAnyDate } from './notifications';
-import { currentYear } from './dates';
+import { currentYear, formatIsoToDisplay } from './dates';
 
 export interface RecurringExpenseOccurrence {
   planId: string;
@@ -232,7 +232,7 @@ export function evaluateRecurringExpensePlans(
     if (plan.durationMode === 'numero_rate' && plan.maxInstallments) {
       durationSummaryLabel = `${plan.maxInstallments} rate (${paidOccurrencesCount}/${plan.maxInstallments} pagate)`;
     } else if (plan.durationMode === 'fino_a_data' && plan.endDate) {
-      durationSummaryLabel = `Fino al ${plan.endDate} (${allOccurrences.length} scadenze)`;
+      durationSummaryLabel = `Fino al ${formatIsoToDisplay(plan.endDate)} (${allOccurrences.length} scadenze)`;
     } else {
       durationSummaryLabel = `Continuativa (${effectiveYearOccurrences.length} scadenze nel ${activeYear})`;
     }

@@ -34,6 +34,7 @@ import { MembersOverview } from '../trend/MembersOverview';
 import { StaffOverview } from '../trend/StaffOverview';
 import { ReceiptsOverview } from '../trend/ReceiptsOverview';
 import { RecentTransactions } from '../trend/RecentTransactions';
+import { cardsToSettle } from '../cards/cardsRegistry';
 
 /** Ultima richiesta di esportazione eseguita: se la pagina si rimonta, il file non si riscarica. */
 let lastExportRequest = 0;
@@ -64,6 +65,7 @@ export function DashboardView({
   transactions,
   members,
   bookings,
+  events,
   profile,
   staff,
   receipts,
@@ -86,6 +88,10 @@ export function DashboardView({
   });
   const series = useMemo(() => monthlySeries(transactions, year), [transactions, year]);
   const today = new Date();
+  const toSettle = useMemo(
+    () => cardsToSettle(members, { bookings, events, staff, transactions }, new Date()).length,
+    [members, bookings, events, staff, transactions],
+  );
 
   const handleExport = async () => {
     setExporting(true);
@@ -130,7 +136,7 @@ export function DashboardView({
           totals={totals}
           year={year}
           incomeCount={transactions.filter((tx) => (tx.income || 0) > 0).length}
-          pending={pendingCollections(bookings, members)}
+          pending={pendingCollections(bookings, toSettle)}
           onOpenCash={() => setActiveTab('cashflow')}
           onOpenToday={() => setActiveTab('notifications')}
         />
@@ -168,7 +174,7 @@ export function DashboardView({
               onOpenRegistry={onOpenReceiptsRegistry}
             />
             <RecentTransactions
-              transactions={latestTransactions(transactions)}
+              transactions={latestTransactions(transactions, year, today)}
               onOpenCash={() => setActiveTab('cashflow')}
             />
           </div>

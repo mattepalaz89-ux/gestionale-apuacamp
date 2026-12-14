@@ -12,7 +12,7 @@ import {
   ReceiptTemplateConfig,
 } from '../types';
 import { formatEuro } from './finance';
-import { currentYear, todayIso } from './dates';
+import { currentYear, formatIsoToDisplay, todayIso } from './dates';
 
 /**
  * Libreria predefinita di campi per la generazione dei Moduli Google (Google Forms).
@@ -1291,7 +1291,7 @@ export async function generateReceiptPdfBlobWithOverlays(
     ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 16px monospace';
     ctx.fillText(
-      `Atto N° ${params.receiptNumber}  |  Data: ${params.docDate}`,
+      `Atto N° ${params.receiptNumber}  |  Data: ${formatIsoToDisplay(params.docDate)}`,
       rightX - 20,
       y + 30
     );
@@ -1331,7 +1331,7 @@ export async function generateReceiptPdfBlobWithOverlays(
     ctx.textAlign = 'right';
     ctx.fillStyle = '#64748b';
     ctx.font = '15px monospace';
-    ctx.fillText(`Emessa il ${params.docDate}`, rightX, y);
+    ctx.fillText(`Emessa il ${formatIsoToDisplay(params.docDate)}`, rightX, y);
 
     y += 18;
     ctx.strokeStyle = '#e2e8f0';
@@ -1387,7 +1387,7 @@ export async function generateReceiptPdfBlobWithOverlays(
     ctx.textAlign = 'right';
     ctx.fillStyle = '#475569';
     ctx.font = '16px monospace';
-    ctx.fillText(`Data: ${params.docDate}`, rightX, y);
+    ctx.fillText(`Data: ${formatIsoToDisplay(params.docDate)}`, rightX, y);
 
     if (params.config.showAffiliation && params.profile.affiliation) {
       y += 22;
@@ -1866,7 +1866,7 @@ export function renderMemberSummaryConsentJpeg(params: {
   docDate?: string;
 }): string {
   const { member, profile } = params;
-  const docDate = params.docDate || new Date().toLocaleDateString('it-IT');
+  const docDate = params.docDate || new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
   const W = CONSENT_W;
   const H = CONSENT_H;
@@ -1919,7 +1919,7 @@ export function renderMemberSummaryConsentJpeg(params: {
   );
   ctx.textAlign = 'right';
   ctx.font = '14px monospace';
-  ctx.fillText(`Data scheda: ${docDate}`, rightX, y);
+  ctx.fillText(`Data scheda: ${formatIsoToDisplay(docDate)}`, rightX, y);
 
   y += 20;
   ctx.fillStyle = '#64748b';
@@ -2082,7 +2082,7 @@ export function renderMemberSummaryConsentJpeg(params: {
   const sig1Y = y + legalBoxH - 22;
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 14px sans-serif';
-  ctx.fillText(`Luogo e Data: ________________, ${docDate}`, leftX + 16, sig1Y);
+  ctx.fillText(`Luogo e Data: ________________, ${formatIsoToDisplay(docDate)}`, leftX + 16, sig1Y);
 
   ctx.textAlign = 'right';
   ctx.fillText('FIRMA DEL GENITORE / TUTORE (Obbligatoria per Iscrizione e GDPR):', rightX - 280, sig1Y);

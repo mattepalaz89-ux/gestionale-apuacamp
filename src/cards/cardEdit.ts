@@ -10,6 +10,7 @@ import type {
 import { calculateCardExpiryDate, isTessera365Eligible } from '../utils/csvExcelImporter';
 import { membershipCardPrice, pendingCardNumberLabel } from '../utils/affiliation';
 import { getInsuranceDisplayLabel } from '../utils/digitalCard';
+import { formatIsoToDisplay } from '../utils/dates';
 import { readAmount, type FormErrors } from '../events/reportForms';
 
 export interface CardEditValues {
@@ -40,7 +41,7 @@ export function cardEditFormFor(m: Member, profile: AssociationProfile, today: s
     insurance: m.insuranceType || 'Gold',
     validity,
     issueDate,
-    expiryDate: m.expiryDate || calculateCardExpiryDate(issueDate, validity),
+    expiryDate: formatIsoToDisplay(m.expiryDate) || calculateCardExpiryDate(issueDate, validity),
     isPaid: m.isPaid,
     archivePrevious: false,
     recordCash: false,

@@ -39,7 +39,7 @@ export interface ConsentPanelProps {
 
 type Preview = { state: 'loading' } | { state: 'ready'; url: string } | { state: 'failed' };
 
-const today = () => new Date().toLocaleDateString('it-IT');
+const today = () => new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
 export function ConsentPanel(p: ConsentPanelProps): JSX.Element {
   const { member } = p;

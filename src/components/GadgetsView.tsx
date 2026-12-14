@@ -22,7 +22,7 @@ import {
   normalizePaymentMethod,
 } from '../utils/csvExcelImporter';
 import { generateReceiptEmailLink } from '../utils/export';
-import { todayIso, parseToIsoDate } from '../utils/dates';
+import { todayIso, parseToIsoDate, formatIsoToDisplay } from '../utils/dates';
 import { newId } from '../utils/ids';
 import { TransactionDateSelector } from './TransactionDateSelector';
 
@@ -486,7 +486,7 @@ export const GadgetsView: React.FC<GadgetsViewProps> = ({
                   return (
                     <tr key={order.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4 font-mono text-slate-600 whitespace-nowrap">
-                        {order.date}
+                        {formatIsoToDisplay(order.date)}
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-bold text-slate-900">{order.childName}</div>

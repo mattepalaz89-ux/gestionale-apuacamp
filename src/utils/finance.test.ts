@@ -1088,10 +1088,21 @@ describe('Interactive Resolution (with Note) & Postponement of Notifications and
       confirmationEmailSent: true,
     };
 
+    // Patch C-1: l'evento deve esistere (qui non ancora concluso) perché la tessera sia «da saldare».
+    const openEvent = {
+      id: 'ev-2027-01',
+      name: 'Weekend Rifugio Del Freo',
+      category: 'weekend',
+      date: '2027-03-01',
+      location: '',
+      memberPrice: 130,
+      nonMemberPrice: 150,
+      status: 'aperto',
+    } as EventItem;
     const notifsWithActivity = generateSystemNotifications(
       [pastYearMember],
       [activeBooking],
-      [],
+      [openEvent],
       [],
       [],
       [],

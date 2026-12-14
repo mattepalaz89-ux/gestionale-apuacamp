@@ -7,6 +7,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
 import { t, tPlural, type PluralKey } from '../i18n';
 import type { PreEventBriefing } from '../types';
+import { formatIsoToDisplay } from '../utils/dates';
 
 export interface UpcomingEventsProps {
   /** Già filtrati e ordinati con `upcomingEvents`. */
@@ -38,7 +39,7 @@ export function UpcomingEvents({ briefings, onOpenEvents }: UpcomingEventsProps)
                 <li key={b.event.id} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
                   <p className="break-words text-sm font-medium text-foreground">{b.event.name}</p>
                   <p className="text-sm text-muted-foreground">
-                    {`${b.event.date} · ${when} · ${tPlural('today.events.participants', b.totalConfirmed)}`}
+                    {`${formatIsoToDisplay(b.event.date)} · ${when} · ${tPlural('today.events.participants', b.totalConfirmed)}`}
                   </p>
                   {signals.length > 0 && (
                     <ul className="flex flex-col gap-1 text-sm text-warning">

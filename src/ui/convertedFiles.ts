@@ -101,6 +101,8 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/components/DashboardView.tsx',
   // Redesign 2b-5a — Soci: testata, filtri ed elenco.
   'src/members/registry.ts',
+  'src/members/MemberPicker.tsx',
+  'src/members/memberSearch.ts',
   'src/members/MembersHeader.tsx',
   'src/members/MembersFormPanel.tsx',
   'src/members/MembersStatus.tsx',

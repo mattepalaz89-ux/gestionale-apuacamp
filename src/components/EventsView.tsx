@@ -57,7 +57,7 @@ import { findBookingMember, linkBookingToMember, participantNeeds, paymentState 
 import { DESKTOP_QUERY, useMediaQuery } from '../navigation/useMediaQuery';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatCurrency, t, tPlural } from '../i18n';
-import { todayIso as getTodayIso } from '../utils/dates';
+import { todayIso as getTodayIso, formatIsoToDisplay } from '../utils/dates';
 import {
   matchMemberForRegistration,
   calculateStaffAnnualSummary,
@@ -637,7 +637,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
           `Iscrizione ${currentEvent.name} - ${profile.name}`,
         description:
           customParams?.description ||
-          `Modulo di prenotazione per ${currentEvent.name} (${currentEvent.date}, ${
+          `Modulo di prenotazione per ${currentEvent.name} (${formatIsoToDisplay(currentEvent.date)}, ${
             currentEvent.location
           }). Fasce d'età: ${currentEvent.ageGroups || 'Tutte'}. Condizioni: ${
             currentEvent.conditions || '-'
@@ -1081,7 +1081,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
           onClose={() => setIsFormBuilderOpen(false)}
           initialFormType="evento"
           initialTitle={`Iscrizione ${currentEvent.name} - ${profile.name}`}
-          initialDescription={`Modulo di prenotazione per ${currentEvent.name} (${currentEvent.date}, ${
+          initialDescription={`Modulo di prenotazione per ${currentEvent.name} (${formatIsoToDisplay(currentEvent.date)}, ${
             currentEvent.location
           }). Fasce d'età: ${currentEvent.ageGroups || 'Tutte'}. Condizioni: ${
             currentEvent.conditions || '-'

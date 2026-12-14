@@ -20,7 +20,7 @@ import {
   PaymentAccountId,
 } from '../types';
 import { formatEuro } from '../utils/finance';
-import { currentYear, todayIso } from '../utils/dates';
+import { currentYear, todayIso, formatIsoToDisplay } from '../utils/dates';
 import { newId } from '../utils/ids';
 import {
   calculateStaffAnnualSummary,
@@ -660,7 +660,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
                   return (
                     <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 px-4 font-mono text-slate-600 tabular-nums whitespace-nowrap">
-                        {tx.date}
+                        {formatIsoToDisplay(tx.date)}
                       </td>
                       <td className="py-2.5 px-4 text-slate-900 font-medium">
                         <div>{tx.description}</div>
@@ -1232,7 +1232,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
                       />
                       <div>
                         <div className="font-bold text-slate-900">
-                          {m.transaction.date} — {m.transaction.description}
+                          {formatIsoToDisplay(m.transaction.date)} — {m.transaction.description}
                         </div>
                         <div className="text-[11px] text-emerald-700 font-semibold">
                           → Collaboratore: {m.staffMember.name} ({STAFF_PAYMENT_KIND_LABELS[m.inferredKind]})
@@ -1301,7 +1301,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
                   <p className="text-[11px] text-slate-500">{profile.affiliation}</p>
                 </div>
                 <div className="text-right font-mono text-[11px] text-slate-500">
-                  Data: {selectedReceiptPayment.date}
+                  Data: {formatIsoToDisplay(selectedReceiptPayment.date)}
                 </div>
               </div>
 

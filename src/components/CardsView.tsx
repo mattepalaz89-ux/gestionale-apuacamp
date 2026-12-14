@@ -2,7 +2,7 @@
 // numero" / "Modifica tessera", "Rinnova" e "Nuova tessera" nei pannelli laterali. È l'unica vista dei rinnovi:
 // "Rinnovi (n)" di Soci porta qui con "Da rinnovare" (T7). Le regole stanno in src/cards e src/members.
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import type { AssociationProfile, CashTransaction, EventBooking, Member } from '../types';
+import type { AssociationProfile, CashTransaction, EventBooking, EventItem, Member, StaffMember } from '../types';
 import { t } from '../i18n';
 import { todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
@@ -27,12 +27,20 @@ import { memberFromForm, newMemberForm, newMemberTransaction, type MemberFormVal
 /** Comandi che arrivano da Soci ("Rinnovi (n)") e dalla ricerca delle funzioni ("Rinnova tessera"). */
 export type CardsRequestIntent = 'cards-to-renew';
 
+const NONE_EVENTS: EventItem[] = [];
+const NONE_STAFF: StaffMember[] = [];
+const NONE_TX: CashTransaction[] = [];
+
 /** Ultima richiesta eseguita: se la pagina si rimonta, non si riapplica. */
 let lastCardsRequest = 0;
 
 export interface CardsViewProps {
   members: Member[];
   bookings: EventBooking[];
+  /** Eventi, staff e movimenti: servono a capire chi ha la tessera «da saldare» (patch C-1). */
+  events?: EventItem[];
+  staff?: StaffMember[];
+  transactions?: CashTransaction[];
   profile: AssociationProfile;
   onUpdateMember(member: Member): void;
   onAddMember(member: Omit<Member, 'id'>): Member | void;
@@ -46,6 +54,9 @@ export interface CardsViewProps {
 export function CardsView({
   members,
   bookings,
+  events = NONE_EVENTS,
+  staff = NONE_STAFF,
+  transactions = NONE_TX,
   profile,
   onUpdateMember,
   onAddMember,
@@ -80,10 +91,14 @@ export function CardsView({
     () => cardTypes.map((c) => ({ id: c.id, label: getInsuranceDisplayLabel(c.id, profile) })),
     [cardTypes, profile],
   );
-  const stats = cardsStats(members, bookings, today);
+  const settleCtx = useMemo(
+    () => ({ bookings, events, staff, transactions }),
+    [bookings, events, staff, transactions],
+  );
+  const stats = useMemo(() => cardsStats(members, settleCtx, new Date()), [members, settleCtx]);
   const rows = useMemo(
-    () => filterCards(members, bookings, filters, sort, new Date()),
-    [members, bookings, filters, sort],
+    () => filterCards(members, settleCtx, filters, sort, new Date()),
+    [members, settleCtx, filters, sort],
   );
 
   // "Rinnovi (n)" di Soci e "Rinnova tessera" della ricerca: una volta per richiesta.

@@ -1,9 +1,9 @@
-import { formatDate } from '../i18n';
 import type { AssociationProfile } from '../types';
+import { formatIsoToDisplay } from '../utils/dates';
 
-/** Data dell'evento per esteso ('2027-05-15' → '15 maggio 2027'); un testo che non è una data resta com'è. */
+/** Data come la vuole l'associazione: '2027-05-15' → '15/05/2027' (patch C-1); un testo che non è una data resta com'è. */
 export function formatEventDate(raw: string): string {
-  return formatDate(raw, 'long') || raw;
+  return formatIsoToDisplay(raw) || raw;
 }
 
 /** Etichetta della categoria: quella dell'associazione se c'è, altrimenti l'id con gli spazi. */

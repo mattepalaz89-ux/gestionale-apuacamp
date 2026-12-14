@@ -1429,7 +1429,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
                         Anno {arch.year}
                       </span>
                       <span className="text-slate-500 font-mono text-[11px]">
-                        Archiviato il {new Date(arch.archivedAt).toLocaleDateString('it-IT')}
+                        Archiviato il {new Date(arch.archivedAt).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })}
                       </span>
                       {arch.driveFileId && (
                         <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[10px]">

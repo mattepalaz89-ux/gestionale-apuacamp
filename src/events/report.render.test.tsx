@@ -62,7 +62,7 @@ describe('EventReport', () => {
     assert.match(html, /aria-label="Elimina Cambusa dalla cassa"/);
     assert.match(html, /aria-label="Elimina il compenso di Giulia Guida"/);
     assert.match(plain, /Totale nell'anno 380,00\s€/);
-    assert.match(plain, /10 aprile 2027/);
+    assert.match(plain, /10\/04\/2027/);
   });
 
   it('"Tutto il residuo" solo se resta qualcosa per lo staff', () => {

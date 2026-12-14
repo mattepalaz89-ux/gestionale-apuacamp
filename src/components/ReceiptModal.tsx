@@ -64,7 +64,7 @@ import {
   googleSignIn,
   uploadFileToDrive,
 } from '../services/googleWorkspace';
-import { todayIso } from '../utils/dates';
+import { formatIsoToDisplay, todayIso } from '../utils/dates';
 import { membershipCardPrice, membershipReceiptSubtitle } from '../utils/affiliation';
 import { newId } from '../utils/ids';
 import {
@@ -271,7 +271,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             id: `li-rec-${matchedExisting.id}`,
             category: 'evento',
             title: matchedExisting.description,
-            subtitle: `Ricevuta N° ${matchedExisting.number} del ${matchedExisting.issueDate}`,
+            subtitle: `Ricevuta N° ${matchedExisting.number} del ${formatIsoToDisplay(matchedExisting.issueDate)}`,
             amount: matchedExisting.amount,
             enabled: true,
           },
@@ -334,7 +334,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 ? 'gadget'
                 : 'evento',
             title: transaction.description,
-            subtitle: `Movimento registrato in data ${transaction.date}`,
+            subtitle: `Movimento registrato in data ${formatIsoToDisplay(transaction.date)}`,
             amount: transaction.income ?? transaction.expense ?? 0,
             enabled: true,
           },
@@ -443,7 +443,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     sconto_importo: formatEuro(receiptTotals.discountAmount),
     buono_importo: formatEuro(receiptTotals.voucherApplied),
     metodo_pagamento: customPaymentMethod,
-    data: docDate,
+    data: formatIsoToDisplay(docDate),
     numero_ricevuta: receiptNumber,
     anno: profile.activeYear,
     asd_nome: profile.name,
@@ -1234,7 +1234,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <p className="text-[11px] text-rose-800 mt-0.5">
                   Il numero di ricevuta <strong className="font-mono">{receiptNumber}</strong> è già
                   stato registrato nell&apos;anno <strong>{docYear}</strong> (emessa il{' '}
-                  {duplicateMatch.issueDate} a {duplicateMatch.payerName} per{' '}
+                  {formatIsoToDisplay(duplicateMatch.issueDate)} a {duplicateMatch.payerName} per{' '}
                   {formatEuro(duplicateMatch.amount)}). Vuoi forzare comunque l&apos;emissione con
                   questo numero o usare il primo progressivo libero?
                 </p>
@@ -2249,7 +2249,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <div className="bg-blue-900 text-white py-1.5 px-4 rounded-xs text-[11px] font-bold uppercase tracking-widest flex items-center justify-between">
                   <span>{badgeTitle}</span>
                   <span className="font-mono">
-                    Prot. N° {receiptNumber} del {docDate}
+                    Prot. N° {receiptNumber} del {formatIsoToDisplay(docDate)}
                   </span>
                 </div>
               </div>
@@ -2273,7 +2273,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   {badgeTitle}
                 </span>
                 <div className="font-mono text-slate-500 text-[11px] mt-1.5">
-                  #{receiptNumber} · {docDate}
+                  #{receiptNumber} · {formatIsoToDisplay(docDate)}
                 </div>
               </div>
             </div>
@@ -2303,7 +2303,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <div className="font-mono text-slate-600 text-[11px] mt-2">
                   N°: <span className="font-bold text-slate-900">{receiptNumber}</span>
                 </div>
-                <div className="font-mono text-slate-600 text-[11px]">Data: {docDate}</div>
+                <div className="font-mono text-slate-600 text-[11px]">Data: {formatIsoToDisplay(docDate)}</div>
               </div>
             </div>
           )}

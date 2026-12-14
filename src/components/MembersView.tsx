@@ -139,7 +139,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
       ...member,
       signedFormEmailSent: nextSent,
       signedFormSentAt: nextSent
-        ? member.signedFormSentAt || new Date().toLocaleDateString('it-IT')
+        ? member.signedFormSentAt || new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
         : undefined,
     });
   };
