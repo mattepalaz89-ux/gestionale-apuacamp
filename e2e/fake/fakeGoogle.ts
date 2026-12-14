@@ -105,3 +105,30 @@ export async function uploadFileToDrive(params: { name: string; existingFileId?:
   drive.uploads.push({ id, name: params.name, existing: !!params.existingFileId });
   return { id, name: params.name, webViewLink: 'https://drive.example/' + id };
 }
+
+// Finto Gmail: registra l'email invece di spedirla. ?gmailFail=1 fa fallire il primo invio.
+export async function sendGmailMessageWithAttachment(msg: {
+  to: string;
+  subject: string;
+  bodyText: string;
+  attachmentFileName: string;
+  attachmentPdfBlob: Blob;
+}): Promise<any> {
+  await sleep(100);
+  if (params.get('gmailFail') && !w.__gmailFailed) {
+    w.__gmailFailed = true;
+    drive.log.push({ t: Date.now(), op: 'GMAIL-FAILED' });
+    throw new Error('Gmail non raggiungibile');
+  }
+  drive.gmail = drive.gmail || [];
+  drive.gmail.push({
+    to: msg.to,
+    subject: msg.subject,
+    body: msg.bodyText,
+    attachment: msg.attachmentFileName,
+    attachmentType: msg.attachmentPdfBlob?.type,
+    attachmentSize: msg.attachmentPdfBlob?.size ?? 0,
+  });
+  drive.log.push({ t: Date.now(), op: 'GMAIL:' + msg.to });
+  return { id: 'gmail' + drive.gmail.length, threadId: 't1' };
+}

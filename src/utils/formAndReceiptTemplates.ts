@@ -1845,16 +1845,31 @@ export async function exportReceiptToPdfWithOverlays(
 // GENERAZIONE PDF A4: MODULO RIEPILOGO DATI SOCIO, CONSENSI FOTO & PRIVACY DA FIRMARE
 // ============================================================================
 
+const CONSENT_W = 1240;
+const CONSENT_H = 1754; // A4 @ 150 DPI
+
 export async function generateMemberSummaryConsentPdfBlob(params: {
   member: Member;
   profile: AssociationProfile;
   docDate?: string;
 }): Promise<Blob> {
+  return buildPdfBlobFromJpegDataUrl(renderMemberSummaryConsentJpeg(params), CONSENT_W, CONSENT_H);
+}
+
+/**
+ * Disegna il modulo da firmare (A4) e lo restituisce come immagine JPEG (data URL).
+ * È la stessa immagine del PDF: il pannello "Modulo da firmare" la usa come anteprima e per la stampa.
+ */
+export function renderMemberSummaryConsentJpeg(params: {
+  member: Member;
+  profile: AssociationProfile;
+  docDate?: string;
+}): string {
   const { member, profile } = params;
   const docDate = params.docDate || new Date().toLocaleDateString('it-IT');
 
-  const W = 1240;
-  const H = 1754; // A4 @ 150 DPI
+  const W = CONSENT_W;
+  const H = CONSENT_H;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -2131,8 +2146,7 @@ export async function generateMemberSummaryConsentPdfBlob(params: {
     H - pad - 18
   );
 
-  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
-  return buildPdfBlobFromJpegDataUrl(jpegDataUrl, W, H);
+  return canvas.toDataURL('image/jpeg', 0.94);
 }
 
 export async function exportMemberSummaryConsentToPdf(params: {

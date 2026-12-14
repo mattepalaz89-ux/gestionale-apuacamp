@@ -357,7 +357,17 @@ Il redesign avanza una pagina alla volta. Le basi comuni sono:
 - **Rinnova**: lo stesso pannello di Soci (`RenewCardForm`, §5.14), senza aggiornare il Foglio Google (come prima in Tessere).
 - **Guida "?"** nel formato nuovo (`PAGE_GUIDES.tessere`, 4 righe; "Da rinnovare" apre lo stato).
 - **Prove**: `e2e/cards.spec.ts` (testata, numeri e menu; da Soci a "Da rinnovare" con filtri, ricerca e "Togli i filtri"; "Assegna numero" con incasso su Drive; "Rinnova" con storico e movimento; "Nuova tessera"; ricerca delle funzioni; axe della pagina e del pannello; telefono a 390 px senza tabella e senza scorrimento, pannello a tutto schermo); test di resa in `src/cards/cards.render.test.tsx`, regole in `cardsRegistry.test.ts` e `cardEdit.test.ts`.
-- **Resta da convertire**: il "Modulo da firmare" (`MemberDataConsentModal`, patch 2b-6b) e la finestra della tessera digitale (tappa Impostazioni).
+- **Resta da convertire**: la finestra della tessera digitale (tappa Impostazioni). Il "Modulo da firmare" è convertito con la patch 2b-6b (§5.16).
+
+### 5.16 Modulo da firmare (redesign 2b-6b, SOC-19)
+
+- **Pannello laterale** `src/members/ConsentPanel.tsx` ("Modulo da firmare di {nome}", in `CONVERTED_FILES`), aperto da Soci (menu "Altre azioni per {nome}" › "Modulo da firmare", `#btn-member-consent-pdf-<id>`, e scheda del socio). La vecchia finestra `MemberDataConsentModal.tsx` non esiste più.
+- **Anteprima = PDF**: `renderMemberSummaryConsentJpeg` (`src/utils/formAndReceiptTemplates.ts`) disegna il modulo A4 (1240×1754) e restituisce l'immagine JPEG; `generateMemberSummaryConsentPdfBlob` la mette nel PDF. Il pannello mostra la stessa immagine: anteprima, PDF scaricato, stampa e allegato Gmail sono identici.
+- **Stampa**: `printDocumentImage` (`src/utils/printImage.ts`) mette l'immagine in una pagina A4 senza margini dentro il riquadro invisibile `#print-frame` (riusato) e apre la stampa del browser: si stampa solo il modulo, non la schermata.
+- **Stato del modulo**: caselle "Email per la firma inviata" (con "Inviata il {data}") e "Modulo firmato e archiviato", salvate subito (`withFormEmailSent`, `withFormSigned`, stesse regole del menu della riga).
+- **Invio con Gmail** (`src/members/ConsentEmailForm.tsx`, regole in `src/members/consentForm.ts`): email del genitore obbligatoria con la @ (`validateConsentEmail`), oggetto e messaggio dal modello `modulo_iscrizione_da_firmare` compilato (`consentEmailDraft`), allegato `Riepilogo_Dati_e_Consensi_<nome>_<anno>.pdf`. Sessione scaduta → nuovo accesso Google e un secondo tentativo, come prima. Riuscito: `afterConsentEmailSent` (email del genitore, inviata, data di oggi) e messaggio breve; non riuscito: errore nel pannello, testi conservati.
+- **Modello per tutti i soci**: "Modifica il modello per tutti i soci" → oggetto e testo con le variabili; `withConsentTemplate` cambia solo quel modello in `profile.emailTemplates`.
+- **Prove**: `e2e/consent.spec.ts` (riga e scheda; caselle su Drive; download del PDF; stampa; email obbligatoria, invio con allegato PDF e socio aggiornato; errore di Gmail e secondo invio; modello salvato su Drive; axe; telefono a tutto schermo); finto Gmail in `e2e/fake/fakeGoogle.ts` (`window.__drive.gmail`, `?gmailFail=1`); test di resa in `src/members/consent.render.test.tsx`, regole in `consentForm.test.ts` e `src/utils/printImage.test.ts`.
 
 ## 6. Suite di Test Unitari e Verifica Build (`npm run check`)
 

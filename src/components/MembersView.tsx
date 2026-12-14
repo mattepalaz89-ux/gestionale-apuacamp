@@ -19,7 +19,7 @@ import {
   updateMembersGoogleSheet,
 } from '../services/googleWorkspace';
 import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
-import { MemberDataConsentModal } from './MemberDataConsentModal';
+import { ConsentPanel } from '../members/ConsentPanel';
 import { getInsuranceDisplayLabel } from '../utils/digitalCard';
 import { isMemberFormEmailSent } from '../utils/finance';
 import { todayIso } from '../utils/dates';
@@ -618,16 +618,15 @@ export const MembersView: React.FC<MembersViewProps> = ({
       />
 
 
-      {/* Modulo Riepilogo Dati, Consenso Foto & Privacy da Firmare (Download PDF + Invio Gmail) */}
-      <MemberDataConsentModal
-        isOpen={!!consentModalMember}
-        onClose={() => setConsentModalMember(null)}
+      {/* Modulo da firmare (redesign 2b-6b, SOC-19): pannello laterale con anteprima, PDF, stampa e Gmail */}
+      <ConsentPanel
         member={
           consentModalMember
             ? members.find((m) => m.id === consentModalMember.id) || consentModalMember
             : null
         }
         profile={profile}
+        onClose={() => setConsentModalMember(null)}
         onUpdateMember={(updated) => {
           onUpdateMember(updated);
           setConsentModalMember(updated);

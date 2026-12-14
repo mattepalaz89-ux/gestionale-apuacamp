@@ -128,4 +128,8 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/cards/CardsList.tsx',
   'src/cards/CardEditForm.tsx',
   'src/components/CardsView.tsx',
+  // Redesign 2b-6b — Modulo da firmare.
+  'src/members/consentForm.ts',
+  'src/members/ConsentEmailForm.tsx',
+  'src/members/ConsentPanel.tsx',
 ];
