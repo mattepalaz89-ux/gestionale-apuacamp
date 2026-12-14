@@ -1132,6 +1132,10 @@ export const BackupView: React.FC<BackupViewProps> = ({
                       label: 'Pre-Ripristino / Conflitto',
                       color: 'bg-orange-50 text-orange-800 border-orange-200',
                     },
+                    'pre-merge': {
+                      label: 'Unione con un altro dispositivo',
+                      color: 'bg-orange-50 text-orange-800 border-orange-200',
+                    },
                     'pre-login-local': {
                       label: 'Dati inseriti prima del login',
                       color: 'bg-sky-50 text-sky-800 border-sky-200',

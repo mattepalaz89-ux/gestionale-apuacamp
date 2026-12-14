@@ -9,6 +9,8 @@ import {
   listStoredAccounts,
   migrateLegacyLocalStorageSnapshots,
   clearMemoryStoreForTests,
+  saveSyncBase,
+  loadSyncBase,
 } from './localDb';
 import { createDefaultAppState, hydrateAppState } from './storage';
 
@@ -141,5 +143,22 @@ test('Blocco 1.4: apuacamp_working_snapshot_v4_latest viene migrata su snapshot:
   assert.equal(migratedLocal.profile.name, 'ASD Offline Senza Login');
   assert.equal(migratedLocal.version, 3);
   assert.deepEqual(fakeStorage.dumpKeys(), []);
+});
+
+// Patch S-1: la "base" dell'unione (ultima versione letta o scritta su Drive) resta anche dopo i salvataggi locali.
+test('localDb - base dell\'unione: si salva, resta dopo saveLocalSnapshot, è separata per account', async () => {
+  clearMemoryStoreForTests();
+  const base = createDefaultAppState();
+  base.version = 7;
+  assert.equal(await loadSyncBase('a@x.it'), null);
+  await saveSyncBase('a@x.it', base);
+  assert.equal((await loadSyncBase('a@x.it'))?.version, 7);
+  const local = createDefaultAppState();
+  local.version = 9;
+  await saveLocalSnapshot('a@x.it', local, 7);
+  assert.equal((await loadSyncBase('a@x.it'))?.version, 7);
+  assert.equal((await loadLocalSnapshot('a@x.it'))?.version, 9);
+  assert.equal(await loadSyncBase('b@x.it'), null);
+  assert.deepEqual(await listStoredAccounts(), ['a@x.it']);
 });
 

@@ -16,10 +16,12 @@ import {
   DuplicateDetectionMode,
   StaffMember,
   StaffThresholdsConfig,
+  IssuedReceipt,
 } from '../types';
 import { formatEuro } from './finance';
 import { calculateStaffAnnualSummary } from './staff';
 import { parseIsoToLocalDate } from './dates';
+import { duplicateReceiptNumbers } from './syncMerge';
 
 /**
  * Parses Italian "DD/MM/YYYY", ISO "YYYY-MM-DD", or textual dates into a Date object (at midnight local)
@@ -201,7 +203,8 @@ export function generateSystemNotifications(
   staff: StaffMember[] = [],
   activeYear?: number,
   staffThresholds?: Partial<StaffThresholdsConfig>,
-  duplicateGroups: DuplicateTransactionGroup[] = []
+  duplicateGroups: DuplicateTransactionGroup[] = [],
+  receipts: IssuedReceipt[] = []
 ): NotificationItem[] {
   const notifications: NotificationItem[] = [];
   const completedSet = new Set(completedDeadlineIds);
@@ -231,6 +234,22 @@ export function generateSystemNotifications(
       targetId: grp.groupId,
       targetType: 'duplicate_group',
       actionLabel: 'Apri Popup Duplicati',
+    });
+  }
+
+  // 0b. Patch S-1: ricevute emesse con lo stesso numero (due dispositivi che le emettono insieme)
+  for (const dup of duplicateReceiptNumbers(receipts)) {
+    const names = dup.ids
+      .map((id) => receipts.find((r) => r.id === id)?.payerName || '')
+      .filter(Boolean)
+      .join(', ');
+    notifications.push({
+      id: `notif-receipt-dup-${dup.year}-${dup.number}`,
+      type: 'urgent',
+      category: 'duplicati',
+      title: `${dup.ids.length === 2 ? 'Due' : dup.ids.length} ricevute con lo stesso numero: ${dup.number}`,
+      description: `Le ricevute di ${names} hanno lo stesso numero. Apri Ricevute e correggi il numero di una delle due.`,
+      date: String(dup.year),
     });
   }
 

@@ -10,6 +10,7 @@ import type {
   EventItem,
   GadgetOrder,
   GrantItem,
+  IssuedReceipt,
   Member,
   NotificationItem,
   NotificationResolutionRecord,
@@ -58,6 +59,7 @@ interface NotificationsViewProps {
   transactions?: CashTransaction[];
   duplicateGroups?: DuplicateTransactionGroup[];
   staff?: StaffMember[];
+  receipts?: IssuedReceipt[];
   profile: AssociationProfile;
   initialFund: number;
   initialFundBank: number;
@@ -98,6 +100,7 @@ export function NotificationsView({
   transactions = [],
   duplicateGroups = [],
   staff = [],
+  receipts = [],
   profile,
   initialFund,
   initialFundBank,
@@ -140,6 +143,7 @@ export function NotificationsView({
         profile.activeYear,
         profile.staffThresholds,
         duplicateGroups,
+        receipts,
       ),
     [
       members,
@@ -158,6 +162,7 @@ export function NotificationsView({
       staff,
       profile.activeYear,
       profile.staffThresholds,
+      receipts,
     ],
   );
 

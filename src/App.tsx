@@ -111,7 +111,10 @@ import {
   migrateLegacyLocalStorageSnapshots,
   clearLocalAccountData,
   subscribeLocalDbWriteStatus,
+  saveSyncBase,
+  loadSyncBase,
 } from './utils/localDb';
+import { mergeAppStates, sameData, syncNoticeText } from './utils/syncMerge';
 import { anonymizeArchivedHealthData } from './utils/sanitize';
 import { decideSyncAction, decideSaveAction } from './utils/syncOrder';
 import { createSaveQueue, SaveQueue } from './utils/saveQueue';
@@ -186,6 +189,10 @@ function detectLegalRouteFromLocation(): LegalPageType | null {
 // FIX 6: ruolo della scheda del browser (una sola scheda può modificare i dati)
 type TabRole = 'pending' | 'writer' | 'reader';
 const WRITER_TAB_LOCK_NAME = 'gestionale-asd-writer';
+
+// Patch S-1: controllo delle modifiche fatte da altri dispositivi e limite oltre il quale l'unione chiede conferma.
+const DRIVE_POLL_MS = 15_000;
+const MAX_MERGE_REMOVALS = 10;
 
 export default function App() {
   const toast = useToast();
@@ -275,6 +282,12 @@ export default function App() {
   const liveDriveFileIdRef = useRef<string | undefined>(undefined);
   // Blocco 1.1: Native Google Drive file version string from the last load or save
   const knownDriveVersionRef = useRef<string | null>(null);
+  // Patch S-1: ultima versione letta o scritta su Drive (base dell'unione automatica) e unione in corso.
+  const syncBaseRef = useRef<AppState | null>(null);
+  const mergeRemoteRef = useRef<
+    ((remote: AppState, email: string, driveVersion?: string | null) => Promise<'merged' | 'needs-choice'>) | null
+  >(null);
+  const mergeDepthRef = useRef(0);
   // FIX anti-wipe: Drive writes are allowed ONLY after the remote database has been read successfully
   // in this session (or after confirming that no database exists yet on Drive).
   const driveReadyRef = useRef<boolean>(false);
@@ -473,8 +486,10 @@ export default function App() {
       }
       lastSavedJsonRef.current = jsonStr;
       lastKnownRemoteCountRef.current = countAppStateRecords(stateToPush);
+      syncBaseRef.current = stateToPush;
       await saveLocalSnapshot(email, stateToPush, stateToPush.version || 1);
       await updateLastSyncedVersion(email, stateToPush.version || 1);
+      await saveSyncBase(email, stateToPush).catch(() => {});
       setDriveAuthExpiredNotice(false);
       setLastDriveSavedAt(
         new Date().toLocaleTimeString('it-IT', {
@@ -508,6 +523,9 @@ export default function App() {
                 if ((parsedRemote.version || 1) > maxKnownVersionRef.current) {
                   maxKnownVersionRef.current = parsedRemote.version || 1;
                 }
+                // Patch S-1: Drive è cambiato da un altro dispositivo → unione automatica; il popup solo se serve scegliere
+                const outcome = await mergeRemoteRef.current?.(parsedRemote, email, loaded.driveVersion);
+                if (outcome === 'merged') return;
                 setSyncConflictModal({
                   isOpen: true,
                   remoteState: parsedRemote,
@@ -544,6 +562,14 @@ export default function App() {
     );
   }
 
+  // Patch S-1: svuota Annulla / Ripeti (gli stati salvati lì non contengono le modifiche dell'altro dispositivo)
+  const clearUndoRedo = () => {
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    setUndoStack([]);
+    setRedoStack([]);
+  };
+
   // Apply remote state cleanly into memory & IndexedDB without triggering a save loop
   const applyRemoteStateLocally = useCallback(
     async (
@@ -565,9 +591,13 @@ export default function App() {
       const jsonStr = serializeAppStateCompact(remoteState);
       lastSavedJsonRef.current = jsonStr;
       lastBusinessSignatureRef.current = getBusinessPayloadSignature(remoteState);
+      // Patch S-1: dati arrivati da Drive → nuova base dell'unione; Annulla non deve riportare indietro i dati altrui
+      if (!sameData(appStateRef.current, remoteState)) clearUndoRedo();
+      syncBaseRef.current = remoteState;
       appStateRef.current = remoteState;
       setAppState(remoteState);
       await saveLocalSnapshot(email, remoteState, remoteState.version || 1);
+      await saveSyncBase(email, remoteState).catch(() => {});
       setDriveAuthExpiredNotice(false);
       const timeStr = modifiedTime
         ? new Date(modifiedTime).toLocaleTimeString('it-IT', {
@@ -586,6 +616,80 @@ export default function App() {
     },
     [getBusinessPayloadSignature]
   );
+
+  // Patch S-1: unione automatica delle modifiche quando Drive è cambiato da un altro dispositivo.
+  // Restituisce 'needs-choice' (e non tocca nulla) nei casi in cui deve scegliere la persona.
+  const mergeRemoteIntoLocal = async (
+    remoteState: AppState,
+    email: string,
+    driveVersion?: string | null,
+  ): Promise<'merged' | 'needs-choice'> => {
+    if (mergeDepthRef.current >= 3) return 'needs-choice';
+    const storedBase = syncBaseRef.current ?? (await loadSyncBase(email).catch(() => null));
+    // La base passa dalla stessa lettura dei dati di Drive: una base salvata da una versione precedente
+    // dell'app non deve far sembrare "modificati là" tutti i record (e far risorgere quelli eliminati qui)
+    const base = storedBase ? parseBackupJSON(serializeAppStateCompact(storedBase)) : null;
+    const local = appStateRef.current;
+    // Casi pericolosi: nessuna base conosciuta (copia vecchia) o Drive svuotato mentre qui ci sono dati
+    if (!base) return 'needs-choice';
+    if (countAppStateRecords(remoteState) === 0 && countAppStateRecords(local) > 0) return 'needs-choice';
+    const result = mergeAppStates(base, local, remoteState);
+    if (result.removedFromRemote > MAX_MERGE_REMOVALS) return 'needs-choice';
+
+    if (driveVersion) knownDriveVersionRef.current = String(driveVersion);
+    lastKnownRemoteCountRef.current = countAppStateRecords(remoteState);
+    syncBaseRef.current = remoteState;
+    void saveSyncBase(email, remoteState).catch(() => {});
+    driveSaveQueueRef.current?.cancelPending();
+
+    // Lo stesso dato cambiato dai due lati: la versione che perde va nei backup su Drive
+    if (result.overlaps.length > 0) {
+      const losing = result.overlaps[0].kept === 'local' ? remoteState : local;
+      void createDriveBackupSnapshot(losing, 'pre-merge').catch(() => {});
+    }
+    const hasDetails = result.overlaps.length > 0 || result.keptDespiteDeletion.length > 0;
+
+    // Niente da aggiungere ai dati di Drive: si prendono quelli (con l'avviso se qualcosa è stato scelto)
+    if (sameData(result.state, remoteState)) {
+      await applyRemoteStateLocally(remoteState, email, undefined, driveVersion);
+      if (hasDetails) {
+        setRemoteUpdatedNotice(syncNoticeText(result));
+      } else {
+        const plain = t('sync.merged');
+        setRemoteUpdatedNotice(plain);
+        setTimeout(() => setRemoteUpdatedNotice((prev) => (prev === plain ? null : prev)), 6000);
+      }
+      return 'merged';
+    }
+    const nextVersion =
+      Math.max(local.version || 1, remoteState.version || 1, maxKnownVersionRef.current) + 1;
+    maxKnownVersionRef.current = nextVersion;
+    const merged: AppState = {
+      ...result.state,
+      version: nextVersion,
+      updatedAt: new Date().toISOString(),
+      updatedBy: email,
+    };
+    clearUndoRedo();
+    isHydratingFromDriveRef.current = true;
+    lastBusinessSignatureRef.current = getBusinessPayloadSignature(merged);
+    appStateRef.current = merged;
+    setAppState(merged);
+    setTimeout(() => {
+      isHydratingFromDriveRef.current = false;
+    }, 0);
+    setRemoteUpdatedNotice(syncNoticeText(result));
+    mergeDepthRef.current += 1;
+    try {
+      await pushStateToGoogleDriveNow(merged, email);
+    } catch (err) {
+      console.warn('Salvataggio dopo l\'unione non riuscito (riprovo con il prossimo salvataggio):', err);
+    } finally {
+      mergeDepthRef.current -= 1;
+    }
+    return 'merged';
+  };
+  mergeRemoteRef.current = mergeRemoteIntoLocal;
 
   // Pull latest state from the connected account's Google Drive ("database_gestionale_asd.json")
   // using optimistic concurrency (decideSyncAction) and per-account IndexedDB snapshot
@@ -749,7 +853,7 @@ export default function App() {
           return;
         }
 
-        // decision === 'conflict' -> Pause auto-save and show explicit conflict resolution dialog
+        // decision === 'conflict' -> Patch S-1: unione automatica; il popup solo se serve scegliere
         if (remoteState && localCandidate) {
           if (localCandidate !== inMemoryState) {
             isHydratingFromDriveRef.current = true;
@@ -760,6 +864,8 @@ export default function App() {
               isHydratingFromDriveRef.current = false;
             }, 250);
           }
+          const outcome = await mergeRemoteRef.current?.(remoteState, email, remoteDb?.driveVersion);
+          if (outcome === 'merged') return;
           setSyncConflictModal({
             isOpen: true,
             remoteState,
@@ -1112,6 +1218,13 @@ export default function App() {
             if ((parsedRemote.version || 1) > maxKnownVersionRef.current) {
               maxKnownVersionRef.current = parsedRemote.version || 1;
             }
+            // Patch S-1: unione automatica; il popup solo se serve scegliere
+            const outcome = await mergeRemoteRef.current?.(
+              parsedRemote,
+              email,
+              loaded.driveVersion || meta.version,
+            );
+            if (outcome === 'merged') return;
             setSyncConflictModal({
               isOpen: true,
               remoteState: parsedRemote,
@@ -1157,7 +1270,7 @@ export default function App() {
     };
   }, [checkRemoteDriveUpdates]);
 
-  // Periodic Automatic Google Drive Sync & Remote Change Poll (every 60 seconds)
+  // Periodic Automatic Google Drive Sync & Remote Change Poll (Patch S-1: every 15 seconds, prima 60)
   useEffect(() => {
     if (!googleUserEmail) return;
     const interval = setInterval(async () => {
@@ -1176,7 +1289,7 @@ export default function App() {
       if (currentCompactJson !== lastSavedJsonRef.current || !liveDriveFileIdRef.current) {
         driveSaveQueueRef.current?.enqueue(currentState);
       }
-    }, 60_000);
+    }, DRIVE_POLL_MS);
     return () => clearInterval(interval);
   }, [checkRemoteDriveUpdates, googleUserEmail, syncConflictModal.isOpen]);
 
@@ -1455,7 +1568,8 @@ export default function App() {
         appState.staff,
         appState.profile.activeYear,
         appState.profile.staffThresholds,
-        duplicateGroups
+        duplicateGroups,
+        appState.receipts
       ),
     [
       appState.members,
@@ -1476,6 +1590,7 @@ export default function App() {
       appState.staff,
       appState.profile.activeYear,
       appState.profile.staffThresholds,
+      appState.receipts,
     ]
   );
 
@@ -2662,7 +2777,11 @@ export default function App() {
 
           {/* Banner if remote database was updated from another device and auto-pulled (Blocco 1.1) */}
           {remoteUpdatedNotice && (
-            <div className="no-print mb-4 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-950 shadow-2xs">
+            <div
+              role="status"
+              data-testid="remote-updated-notice"
+              className="no-print mb-4 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-950 shadow-2xs"
+            >
               <div className="font-semibold">{remoteUpdatedNotice}</div>
               <button
                 type="button"
@@ -2977,6 +3096,7 @@ export default function App() {
               transactions={appState.transactions}
               duplicateGroups={duplicateGroups}
               staff={appState.staff}
+              receipts={appState.receipts}
               profile={appState.profile}
               initialFund={appState.initialFund}
               initialFundBank={appState.initialFundBank}

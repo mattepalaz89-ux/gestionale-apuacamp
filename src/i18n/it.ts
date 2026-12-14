@@ -1553,6 +1553,34 @@ export const it = {
       more: 'Tessera digitale e ricevuta sono nel menu della riga',
     },
   },
+  sync: {
+    merged: 'Unite le modifiche fatte da un altro dispositivo.',
+    overlapOne: '«{label}» ({field}) era cambiato anche lì: tenuta la modifica più recente; l’altra è nei backup su Drive.',
+    overlapMany:
+      '{count} dati erano cambiati anche lì: {list}. Tenute le modifiche più recenti; le altre sono nei backup su Drive.',
+    keptRemoteDeleted: '«{label}» era stato eliminato da un altro dispositivo ma era stato modificato qui: l’ho tenuto.',
+    keptLocalDeleted: '«{label}» era stato eliminato qui ma modificato da un altro dispositivo: l’ho tenuto.',
+    profile: 'Dati dell’associazione',
+    funds: 'Saldi iniziali',
+    fields: {
+      childName: 'nome',
+      parentName: 'genitore',
+      parentPhone: 'telefono',
+      parentEmail: 'email',
+      email: 'email',
+      isPaid: 'quota pagata',
+      membershipCardNumber: 'numero di tessera',
+      expiryDate: 'scadenza',
+      notes: 'note',
+      description: 'descrizione',
+      date: 'data',
+      income: 'importo',
+      expense: 'importo',
+      amount: 'importo',
+      name: 'nome',
+      other: 'un dato',
+    },
+  },
 } as const;
 
 export type Messages = typeof it;

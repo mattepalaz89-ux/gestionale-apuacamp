@@ -44,6 +44,8 @@ export interface LocalSnapshotRecord {
   lastSyncedVersion: number | null;
   savedAt: string;
   lastDailyBackupDate?: string;
+  /** Patch S-1: ultima versione letta o scritta su Drive, base dell'unione automatica delle modifiche. */
+  syncBase?: AppState;
 }
 
 // Fallback in-memory store for Node test environment or strict private browsing without IndexedDB
@@ -381,9 +383,31 @@ export async function saveLocalSnapshot(
     lastSyncedVersion: resolvedLastSynced,
     savedAt: new Date().toISOString(),
     lastDailyBackupDate: existing?.lastDailyBackupDate,
+    syncBase: existing?.syncBase,
   };
 
   await idbPutRecord(record);
+}
+
+/** Patch S-1: salva la base dell'unione (l'ultima versione letta o scritta su Drive). */
+export async function saveSyncBase(email: string, base: AppState): Promise<void> {
+  const normEmail = normalizeAccountKey(email);
+  const key = makeStoreKey(normEmail);
+  const existing = await idbGetRecord(key);
+  await idbPutRecord({
+    key,
+    email: normEmail,
+    state: existing?.state ?? base,
+    lastSyncedVersion: existing?.lastSyncedVersion ?? null,
+    savedAt: new Date().toISOString(),
+    lastDailyBackupDate: existing?.lastDailyBackupDate,
+    syncBase: base,
+  });
+}
+
+export async function loadSyncBase(email: string): Promise<AppState | null> {
+  const record = await idbGetRecord(makeStoreKey(email));
+  return record?.syncBase ?? null;
 }
 
 export async function loadLocalSnapshotRecord(
