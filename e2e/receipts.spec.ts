@@ -51,9 +51,10 @@ test.describe('Ricevute', () => {
 
     // Annullamento dal registro prima che il caricamento del PDF finisca
     await page.getByRole('button', { name: 'Ricevute', exact: true }).first().click();
-    await page.locator('[title="Annulla ricevuta mantenendo la traccia del numero progressivo nel registro"]').first().click();
-    await page.getByPlaceholder(/Motivo obbligatorio/).fill('Importo errato');
-    await page.getByRole('button', { name: 'Conferma Annullamento' }).click();
+    await page.getByRole('button', { name: /Altre azioni per la ricevuta/ }).first().click();
+    await page.getByRole('menuitem', { name: 'Annulla ricevuta' }).click();
+    await page.locator('#input-receipt-cancel-reason').fill('Importo errato');
+    await page.locator('#btn-receipt-cancel-confirm').click();
 
     // Fine caricamento: il collegamento al PDF arriva, l'annullamento NON viene perso
     await expect.poll(async () => (await driveReceipts(page))[0]?.driveFileId, { timeout: 20_000 }).toBe('file1');

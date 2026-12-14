@@ -220,6 +220,8 @@ export interface EventItem {
   customReserveFund?: number;
   googleFormId?: string;
   googleFormUrl?: string;
+  /** Risposte del Modulo Google già lette (anche quelle di chi poi è stato ritirato): non si importano di nuovo. */
+  formResponseIds?: string[];
   driveSheetId?: string;
   driveSheetUrl?: string;
 }

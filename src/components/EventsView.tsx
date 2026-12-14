@@ -31,6 +31,7 @@ import {
   DRIVE_CATEGORY_FOLDERS,
 } from '../services/googleWorkspace';
 import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
+import type { FormImportResult, FormResponseRow } from '../events/formImport';
 import { EventHeader } from '../events/EventHeader';
 import { ParticipantsSection } from '../events/ParticipantsSection';
 import { EventBriefing } from '../events/EventBriefing';
@@ -75,6 +76,8 @@ interface EventsViewProps {
   onUpdateEvent: (ev: EventItem) => void;
   onDeleteEvent: (id: string) => void;
   onAddBooking: (booking: Omit<EventBooking, 'id'>) => EventBooking | void;
+  /** Patch D-1: aggiunge gli iscritti dalle risposte del Modulo Google (senza doppioni). */
+  onImportFormResponses?: (eventId: string, rows: FormResponseRow[]) => FormImportResult | null;
   onUpdateBooking: (booking: EventBooking) => void;
   onDeleteBooking: (id: string, alsoDeleteLinkedTransactions?: boolean) => void;
   onAddMember: (member: Omit<Member, 'id'>) => Member;
@@ -102,6 +105,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onUpdateEvent,
   onDeleteEvent,
   onAddBooking,
+  onImportFormResponses,
   onUpdateBooking,
   onDeleteBooking,
   onAddMember,
@@ -757,81 +761,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
     setIsSyncingForm(true);
     try {
       const data = await fetchGoogleFormResponses(formId.trim());
-      let added = 0;
-      const defDep = currentEvent.depositDefault ?? Math.round(currentEvent.memberPrice / 2);
-      for (const resp of data.responses) {
-        const consumed = new Set<string>(['_responseId', '_submittedAt']);
-        const pick = (keywords: string[]): string => {
-          for (const [k, v] of Object.entries(resp)) {
-            if (consumed.has(k)) continue;
-            if (keywords.some((kw) => k.toLowerCase().includes(kw))) {
-              consumed.add(k);
-              return (v || '').trim();
-            }
-          }
-          return '';
-        };
-
-        const cName =
-          pick(['nome e cognome bimbo', 'nome bimbo', 'partecipante']) ||
-          'Partecipante Modulo';
-        const cFiscalCode = pick(['codice fiscale bimbo', 'cf bimbo', 'codice fiscale']);
-        const cBirthDate = pick(['data di nascita', 'nascita']);
-        const pName = pick(['genitore', 'tutore']);
-        const pEmail = pick(['email', 'mail']);
-        const pPhone = pick(['telefono', 'cellulare']);
-
-        const extraNotes: string[] = [];
-        for (const [k, v] of Object.entries(resp)) {
-          if (consumed.has(k)) continue;
-          const cleanV = (v || '').trim();
-          if (cleanV && cleanV.toLowerCase() !== 'no' && cleanV.toLowerCase() !== 'nessuna') {
-            extraNotes.push(`${k}: ${cleanV}`);
-          }
-        }
-        const notes = extraNotes.join(' | ');
-
-        const matchRes = matchMemberForRegistration(members, {
-          childName: cName,
-          childFiscalCode: cFiscalCode,
-          birthDate: cBirthDate,
-        });
-        const matchedMember = matchRes.status === 'unique' ? matchRes.member : undefined;
-
-        const alreadyExists = eventBookings.some(
-          (b) =>
-            (matchedMember?.id && b.memberId === matchedMember.id) ||
-            b.childName.trim().toLowerCase() === cName.trim().toLowerCase()
-        );
-        if (!alreadyExists) {
-          const createdBk = onAddBooking({
-            eventId: currentEvent.id,
-            eventName: currentEvent.name,
-            memberId: matchedMember?.id,
-            childName: cName,
-            parentName: pName || matchedMember?.parentName || '',
-            parentEmail: pEmail || matchedMember?.parentEmail || '',
-            parentPhone: pPhone || matchedMember?.parentPhone || '',
-            confirmed: true,
-            depositAmount: defDep,
-            balanceAmount: Math.max(0, currentEvent.memberPrice - defDep),
-            isDepositPaid: false,
-            isBalancePaid: false,
-            totalPrice: currentEvent.memberPrice,
-            annualCardValid: !!matchedMember?.isPaid,
-            extraInsurancePaid: false,
-            paymentMethod: 'Bonifico',
-            notes,
-            confirmationEmailSent: false,
-          });
-          if (matchRes.status === 'ambiguous' && createdBk) {
-            setAmbiguousBookingDisambiguations((prev) => [
-              ...prev,
-              { bookingId: createdBk.id, childName: cName, candidates: matchRes.candidates },
-            ]);
-          }
-          added++;
-        }
+      // ID scritto a mano: resta sull'evento, così da ora in poi le risposte arrivano da sole.
+      if (!currentEvent.googleFormId) onUpdateEvent({ ...currentEvent, googleFormId: formId.trim() });
+      // Patch D-1 (C-2): stessa regola dell'importazione automatica (niente doppioni, i ritirati non tornano).
+      const result = onImportFormResponses?.(currentEvent.id, data.responses);
+      const added = result?.added.length ?? 0;
+      if (result && result.ambiguous.length > 0) {
+        setAmbiguousBookingDisambiguations((prev) => [...prev, ...result.ambiguous]);
       }
       setStatusMsg({
         text: `Sincronizzazione Google Form completata: ${added} nuove iscrizioni importate (segnate con "Email da Inviare !").`,

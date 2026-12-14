@@ -134,4 +134,15 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/members/consentForm.ts',
   'src/members/ConsentEmailForm.tsx',
   'src/members/ConsentPanel.tsx',
+  // Pacchetto D-1 — Moduli Google automatici, pagina Ricevute (2b-7).
+  'src/events/formImport.ts',
+  'src/events/useFormAutoImport.ts',
+  'src/receipts/receiptsRegistry.ts',
+  'src/receipts/ReceiptsHeader.tsx',
+  'src/receipts/ReceiptsFilterBar.tsx',
+  'src/receipts/ReceiptsList.tsx',
+  'src/receipts/ReceiptForms.tsx',
+  'src/receipts/ReceiptsSection.tsx',
+  'src/gadgets/gadgetItemForm.ts',
+  'src/gadgets/GadgetItemPanel.tsx',
 ];

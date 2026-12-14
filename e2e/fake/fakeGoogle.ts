@@ -132,3 +132,14 @@ export async function sendGmailMessageWithAttachment(msg: {
   drive.log.push({ t: Date.now(), op: 'GMAIL:' + msg.to });
   return { id: 'gmail' + drive.gmail.length, threadId: 't1' };
 }
+
+// Finto Google Moduli: le risposte stanno in window.__forms[formId] = [{ _responseId, 'Nome e cognome bimbo': … }].
+// Un modulo assente risponde come Google ("non trovato"); ?formsAuthFail=1 simula la sessione scaduta.
+export async function fetchGoogleFormResponses(formId: string): Promise<any> {
+  await sleep(50);
+  if (params.get('formsAuthFail')) throw new Error('AUTH_REQUIRED');
+  const responses = (w.__forms || {})[formId];
+  drive.log.push({ t: Date.now(), op: 'FORM:' + formId });
+  if (!responses) throw new Error('Modulo Google non trovato');
+  return { formTitle: 'Modulo', questionsMap: {}, responses: responses.map((r: any) => ({ ...r })) };
+}

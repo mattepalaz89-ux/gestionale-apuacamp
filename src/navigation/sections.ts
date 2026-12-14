@@ -87,7 +87,8 @@ export type AppIntent =
   | 'new-member'
   | 'open-members-form'
   | 'export-members'
-  | 'cards-to-renew';
+  | 'cards-to-renew'
+  | 'new-receipt';
 
 export interface SectionAction {
   id: string;
@@ -313,6 +314,7 @@ export const SECTIONS: readonly Section[] = [
     view: 'receipts_config',
     part: 'registry',
     actions: [
+      { id: 'nuova', titleKey: 'nav.actions.ricevute.nuova', keywords: ['emetti', 'fai ricevuta', 'ricevuta socio'], intent: 'new-receipt' },
       { id: 'registro', titleKey: 'nav.actions.ricevute.registro', keywords: ['ricevute emesse', '730', 'detrazione'] },
       { id: 'annulla', titleKey: 'nav.actions.ricevute.annulla', keywords: ['annullare', 'storno'] },
       { id: 'esporta-registro', titleKey: 'nav.actions.ricevute.esporta-registro', keywords: ['excel', 'xlsx'] },

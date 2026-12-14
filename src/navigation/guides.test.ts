@@ -32,7 +32,7 @@ describe('PAGE_GUIDES', () => {
         'Crea un nuovo evento',
         'Tocca un iscritto per vedere allergie, note e contatti',
         "Segna caparra e saldo pagati e registra l'incasso",
-        'Importa iscritti da Excel o dal Modulo Google, dal menu Altro',
+        'Chi compila il Modulo Google compare da solo tra gli iscritti; da Altro importi da Excel',
       ],
     );
     assert.deepEqual(

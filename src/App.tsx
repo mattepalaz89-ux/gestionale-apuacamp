@@ -59,6 +59,9 @@ const BackupView = lazy(() =>
 const ReceiptConfigView = lazy(() =>
   import('./components/ReceiptConfigView').then((m) => ({ default: m.ReceiptConfigView }))
 );
+const ReceiptsSection = lazy(() =>
+  import('./receipts/ReceiptsSection').then((m) => ({ default: m.ReceiptsSection }))
+);
 const ReceiptModal = lazy(() =>
   import('./components/ReceiptModal').then((m) => ({ default: m.ReceiptModal }))
 );
@@ -148,7 +151,7 @@ import {
 import { formatEuro } from './utils/finance';
 import { useToast } from './ui/Toast';
 import type { FundValues } from './cash/fundForm';
-import { t } from './i18n';
+import { t, tPlural } from './i18n';
 import { generateSystemNotifications } from './utils/notifications';
 import {
   detectDuplicatesForNewTransactions,
@@ -168,7 +171,10 @@ import {
   ensureGestionaleDriveStructure,
   createDriveBackupSnapshot,
   checkDriveFileVersion,
+  fetchGoogleFormResponses,
 } from './services/googleWorkspace';
+import { importFormResponses, keepFormResponseIds, type FormImportResult, type FormResponseRow } from './events/formImport';
+import { useFormAutoImport } from './events/useFormAutoImport';
 
 function detectLegalRouteFromLocation(): LegalPageType | null {
   if (typeof window === 'undefined') return null;
@@ -2090,7 +2096,7 @@ export default function App() {
   const handleUpdateEvent = (updatedEv: EventItem) => {
     applyAction('Modifica evento', (prev) => ({
       ...prev,
-      events: prev.events.map((e) => (e.id === updatedEv.id ? updatedEv : e)),
+      events: prev.events.map((e) => (e.id === updatedEv.id ? keepFormResponseIds(e, updatedEv) : e)),
       bookings: prev.bookings.map((b) =>
         b.eventId === updatedEv.id ? { ...b, eventName: updatedEv.name } : b
       ),
@@ -2109,6 +2115,16 @@ export default function App() {
       bookings: [booking, ...prev.bookings],
     }));
     return booking;
+  };
+
+  // Patch D-1 (C-2): iscrizioni dalle risposte del Modulo Google (automatica e "Sincronizza risposte").
+  const handleImportFormResponses = (eventId: string, rows: FormResponseRow[]): FormImportResult | null => {
+    const out: { result: FormImportResult | null } = { result: null };
+    applyAction('Iscrizioni dal Modulo Google', (prev) => {
+      out.result = importFormResponses(prev, eventId, rows);
+      return out.result.state;
+    });
+    return out.result;
   };
 
   const handleUpdateBooking = (updated: EventBooking) => {
@@ -2211,6 +2227,38 @@ export default function App() {
       ...prev,
       gadgets: [...prev.gadgets, { id, ...item }],
     }));
+  };
+
+  const handleUpdateGadgetItem = (item: GadgetItem) => {
+    applyAction('Modifica articolo gadget', (prev) => ({
+      ...prev,
+      gadgets: prev.gadgets.map((g) => (g.id === item.id ? item : g)),
+    }));
+  };
+
+  // Pacchetto D-1: eliminazione subito, con "Annulla" che rimette l'articolo nella sua posizione.
+  // Gli ordini hanno il proprio nome dell'articolo e non cambiano.
+  const handleDeleteGadgetItem = (id: string) => {
+    const index = appStateRef.current.gadgets.findIndex((g) => g.id === id);
+    const removed = appStateRef.current.gadgets[index];
+    if (!removed) return;
+    const applied = applyAction('Eliminazione articolo gadget', (prev) => ({
+      ...prev,
+      gadgets: prev.gadgets.filter((g) => g.id !== id),
+    }));
+    if (!applied) return;
+    toast.show({
+      message: t('gadgets.item.deleted', { name: removed.name }),
+      tone: 'success',
+      undo: () => {
+        applyAction('Ripristino articolo gadget', (prev) => {
+          if (prev.gadgets.some((g) => g.id === id)) return prev;
+          const next = [...prev.gadgets];
+          next.splice(Math.min(index, next.length), 0, removed);
+          return { ...prev, gadgets: next };
+        });
+      },
+    });
   };
 
   const handleAddGadgetOrder = (
@@ -2585,6 +2633,19 @@ export default function App() {
     }));
   };
 
+  // Redesign 2b-7: "Annulla" dopo l'annullamento dal registro. Tocca solo lo stato, così non perde
+  // il collegamento al PDF su Drive arrivato nel frattempo.
+  const handleRestoreReceipt = (receiptId: string) => {
+    applyAction('Ripristino ricevuta', (prev) => ({
+      ...prev,
+      receipts: (prev.receipts || []).map((r) => {
+        if (r.id !== receiptId || r.status !== 'annullata') return r;
+        const { cancelReason: _reason, cancelledAt: _at, ...rest } = r;
+        return { ...rest, status: 'emessa' };
+      }),
+    }));
+  };
+
   const handleReopenReceiptFromRegistry = (
     receipt: IssuedReceipt,
     openGmailPanel: boolean = false
@@ -2608,6 +2669,27 @@ export default function App() {
       initialOpenGmailPanel: openGmailPanel,
     });
   };
+
+  useFormAutoImport({
+    enabled: !!googleUserEmail && isDriveReady && tabRole === 'writer',
+    events: appState.events,
+    sectionId: activeSectionId,
+    fetchRows: async (formId) => (await fetchGoogleFormResponses(formId)).responses,
+    // Senza avvisi: se la scheda è in sola lettura o Drive non è pronto, semplicemente non importa.
+    apply: (eventId, rows) => {
+      // Mentre l'app applica i dati appena arrivati da Drive una modifica non verrebbe salvata: si riprova dopo.
+      if (isReadOnlyTab() || isEditingBlocked() || !googleUserEmailRef.current || isHydratingFromDriveRef.current) return 0;
+      return handleImportFormResponses(eventId, rows)?.added.length ?? 0;
+    },
+    onDone: (results) => {
+      const total = results.reduce((sum, r) => sum + r.added, 0);
+      const names = results
+        .map((r) => appStateRef.current.events.find((e) => e.id === r.eventId)?.name)
+        .filter(Boolean)
+        .join(', ');
+      toast.show({ message: tPlural('events.formImport.done', total, { events: names }), tone: 'success' });
+    },
+  });
 
   if (standaloneLegalRoute) {
     return (
@@ -3019,6 +3101,7 @@ export default function App() {
               onUpdateEvent={handleUpdateEvent}
               onDeleteEvent={handleDeleteEvent}
               onAddBooking={handleAddBooking}
+              onImportFormResponses={handleImportFormResponses}
               onUpdateBooking={handleUpdateBooking}
               onDeleteBooking={handleDeleteBooking}
               onAddMember={handleAddMember}
@@ -3039,6 +3122,8 @@ export default function App() {
               members={appState.members}
               profile={appState.profile}
               onAddGadgetItem={handleAddGadgetItem}
+              onUpdateGadgetItem={handleUpdateGadgetItem}
+              onDeleteGadgetItem={handleDeleteGadgetItem}
               onAddGadgetOrder={handleAddGadgetOrder}
               onUpdateGadgetOrder={handleUpdateGadgetOrder}
               onDeleteGadgetOrder={handleDeleteGadgetOrder}
@@ -3123,16 +3208,30 @@ export default function App() {
             />
           )}
 
-          {view === 'receipts_config' && (
-            <ReceiptConfigView
-              part={activeSection.part === 'registry' ? 'registry' : 'receipt-settings'}
+          {view === 'receipts_config' && activeSection.part === 'registry' && (
+            <ReceiptsSection
               profile={appState.profile}
               members={appState.members}
               receipts={appState.receipts || []}
+              transactions={appState.transactions}
               onUpdateProfile={handleUpdateProfile}
               onCancelReceipt={handleCancelReceipt}
-              onReopenReceiptPdf={(rec) => handleReopenReceiptFromRegistry(rec, false)}
-              onResendReceiptEmail={(rec) => handleReopenReceiptFromRegistry(rec, true)}
+              onRestoreReceipt={handleRestoreReceipt}
+              onReopenReceipt={(rec) => handleReopenReceiptFromRegistry(rec, false)}
+              onResendReceipt={(rec) => handleReopenReceiptFromRegistry(rec, true)}
+              onNewReceiptForMember={openReceiptForMember}
+              onNewReceiptForTransaction={openReceiptForTransaction}
+              onOpenTemplates={() => navigateToSection('ricevute-email')}
+              newReceiptRequest={pageRequest.armed && pageRequest.intent === 'new-receipt' ? pageRequest.seq : null}
+            />
+          )}
+
+          {view === 'receipts_config' && activeSection.part !== 'registry' && (
+            <ReceiptConfigView
+              part="receipt-settings"
+              profile={appState.profile}
+              members={appState.members}
+              onUpdateProfile={handleUpdateProfile}
               onOpenSampleReceiptModal={() =>
                 setReceiptModal({
                   isOpen: true,

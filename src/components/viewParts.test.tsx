@@ -119,31 +119,19 @@ describe('BackupView divisa in parti', () => {
   });
 });
 
-const renderReceipts = (part?: 'registry' | 'receipt-settings'): string =>
+const renderReceipts = (): string =>
   decode(
     renderToStaticMarkup(
-      <ReceiptConfigView part={part} profile={INITIAL_ASSOCIATION_PROFILE} members={[]} receipts={[]} onUpdateProfile={noop} />,
+      <ReceiptConfigView part="receipt-settings" profile={INITIAL_ASSOCIATION_PROFILE} members={[]} onUpdateProfile={noop} />,
     ),
   );
 
-describe('ReceiptConfigView divisa in parti', () => {
-  const REGISTRY = ['receipts-registry-panel', 'Registro Progressivo Ricevute Emesse'];
-  const SETTINGS = ['input-file-timbro-asd', 'Pannello di Configurazione Ricevute'];
-
-  it('senza parte mostra tutto, come oggi', () => {
+describe('ReceiptConfigView: solo modelli e impostazioni (il registro è nella pagina Ricevute, redesign 2b-7)', () => {
+  it('mostra le impostazioni e non il registro', () => {
     const html = renderReceipts();
-    for (const text of [...REGISTRY, ...SETTINGS]) assert.ok(html.includes(text), text);
-  });
-
-  it('"registry": il registro, non le impostazioni', () => {
-    const html = renderReceipts('registry');
-    for (const text of REGISTRY) assert.ok(html.includes(text), text);
-    for (const text of SETTINGS) assert.ok(!html.includes(text), text);
-  });
-
-  it('"receipt-settings": le impostazioni, non il registro', () => {
-    const html = renderReceipts('receipt-settings');
-    for (const text of SETTINGS) assert.ok(html.includes(text), text);
-    for (const text of REGISTRY) assert.ok(!html.includes(text), text);
+    for (const text of ['input-file-timbro-asd', 'Pannello di Configurazione Ricevute']) assert.ok(html.includes(text), text);
+    for (const text of ['receipts-registry-panel', 'Registro Progressivo Ricevute Emesse', 'Regole 730']) {
+      assert.ok(!html.includes(text), text);
+    }
   });
 });

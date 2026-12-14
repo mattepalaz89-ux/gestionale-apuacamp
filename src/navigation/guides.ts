@@ -46,6 +46,12 @@ export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
     { textKey: 'cards.guide.row' },
     { textKey: 'cards.guide.more' },
   ],
+  ricevute: [
+    { textKey: 'receipts.guide.newReceipt', intent: 'new-receipt' },
+    { textKey: 'receipts.guide.where' },
+    { textKey: 'receipts.guide.row' },
+    { textKey: 'receipts.guide.more' },
+  ],
   cassa: [
     { textKey: 'cash.guide.addIncome', intent: 'new-transaction' },
     { textKey: 'cash.guide.addExpense', intent: 'new-expense' },
