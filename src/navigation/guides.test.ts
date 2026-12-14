@@ -80,4 +80,15 @@ describe('azioni di ricerca di Eventi', () => {
       ['new-transaction', 'new-expense', undefined, undefined, undefined],
     );
   });
+
+  it('Tessere: la guida porta a "Da rinnovare" come "Rinnova tessera" della ricerca (tappa 2b-6a)', () => {
+    const items = PAGE_GUIDES.tessere ?? [];
+    assert.equal(items.length, 4);
+    assert.deepEqual(
+      items.map((i) => i.intent),
+      [undefined, 'cards-to-renew', undefined, undefined],
+    );
+    const tessere = SECTIONS.find((s) => s.id === 'tessere');
+    assert.equal(tessere?.actions.find((a) => a.id === 'rinnova')?.intent, 'cards-to-renew');
+  });
 });

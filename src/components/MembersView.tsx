@@ -36,7 +36,7 @@ import { confirmationSent, type MemberRowHandlers } from '../members/memberRow';
 import { MemberPanel, type MemberPanelHandlers } from '../members/MemberPanel';
 import { MemberForm } from '../members/MemberForm';
 import { RenewCardForm } from '../members/RenewCardForm';
-import { MembersRenewals } from '../members/MembersRenewals';
+import { ageGroupOptions, cardTypeOptions } from '../members/options';
 import { renewalFormFor, renewalTransaction, renewedMember, type RenewalFormValues } from '../members/renewal';
 import {
   memberFormFrom,
@@ -76,6 +76,8 @@ interface MembersViewProps {
   onAddTransaction: (tx: Omit<CashTransaction, 'id'>) => void;
   onSelectMemberForReceipt: (member: Member) => void;
   onOpenDigitalCardModal?: (member?: Member) => void;
+  /** "Rinnovi (n)": porta a Tessere e rinnovi con "Da rinnovare" (redesign 2b-6a, T7). */
+  onOpenRenewals: () => void;
   /** Comando dalla ricerca: il numero cambia a ogni richiesta (come Eventi e Cassa). */
   memberRequest?: { intent: MemberRequestIntent; seq: number } | null;
 }
@@ -92,11 +94,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onAddTransaction,
   onSelectMemberForReceipt,
   onOpenDigitalCardModal,
+  onOpenRenewals,
   memberRequest = null,
 }) => {
-  // Elenco dei soci oppure vista Rinnovi e Tessera 365 (redesign 2b-5d).
-  const [subView, setSubView] = useState<'registry' | 'renewals'>('registry');
-
   // Redesign 2b-5a: filtri, ordinamento e quanti soci mostrare (50 alla volta).
   const [filters, setFiltersState] = useState<MemberFilters>(NO_MEMBER_FILTERS);
   const [sort, setSortState] = useState<MemberSort>(DEFAULT_MEMBER_SORT);
@@ -147,35 +147,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
   // Rinnova tessera (redesign 2b-5d): il socio di cui si apre il pannello.
   const [renewalMember, setRenewalMember] = useState<Member | null>(null);
 
-  const availableCardTypes = useMemo(() => {
-    if (Array.isArray(profile.cardTypes) && profile.cardTypes.length > 0) {
-      return profile.cardTypes;
-    }
-    return [
-      { id: 'Gold', label: getInsuranceDisplayLabel('Gold', profile) },
-      { id: 'Platinum', label: getInsuranceDisplayLabel('Platinum', profile) },
-      { id: 'Summer', label: getInsuranceDisplayLabel('Summer', profile) },
-      { id: 'Base', label: getInsuranceDisplayLabel('Base', profile) },
-    ];
-  }, [profile]);
-
-  const availableAgeGroups = useMemo(() => {
-    const base =
-      Array.isArray(profile.ageGroups) && profile.ageGroups.length > 0
-        ? [...profile.ageGroups]
-        : [
-            { id: '3-6', label: '3-6 anni' },
-            { id: '6-11', label: '6-11 anni' },
-            { id: '11-14', label: '11-14 anni' },
-          ];
-    if (
-      profile.hasAdultMembers &&
-      !base.some((g) => g.id.toLowerCase() === 'adulti')
-    ) {
-      base.push({ id: 'Adulti', label: 'Adulti (18+ anni)' });
-    }
-    return base;
-  }, [profile.ageGroups, profile.hasAdultMembers]);
+  const availableCardTypes = useMemo(() => cardTypeOptions(profile), [profile]);
+  const availableAgeGroups = useMemo(() => ageGroupOptions(profile), [profile]);
 
   // Helper to convert Member[] to 2D sheet rows for Google Sheets sync
   const buildMembersSheetRows = (list: Member[]): (string | number | boolean)[][] => [
@@ -241,7 +214,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   // Soci mostrati nell'elenco: stesse regole di prima (src/members/registry.ts).
   const filteredMembers = useMemo(() => filterMembers(members, filters, sort), [members, filters, sort]);
 
-  // Soci da rinnovare o senza tessera (vista Rinnovi).
+  // Soci da rinnovare o senza tessera: il numero di "Rinnovi (n)".
   const membersNeedingRenewal = useMemo(() => findMembersNeedingRenewal(members), [members]);
 
   // Nuovo socio (redesign 2b-5c): stesse regole di prima in src/members/memberForm.ts.
@@ -491,7 +464,6 @@ export const MembersView: React.FC<MembersViewProps> = ({
     if (!memberRequest || memberRequest.seq <= lastMemberRequest) return;
     lastMemberRequest = memberRequest.seq;
     if (memberRequest.intent === 'new-member') {
-      setSubView('registry');
       setIsAddModalOpen(true);
     } else if (memberRequest.intent === 'open-members-form') {
       setIsFormPanelOpen(true);
@@ -504,12 +476,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
   return (
     <div className="space-y-6">
       <MembersHeader
-        view={subView}
         renewalCount={membersNeedingRenewal.length}
         membersCount={members.length}
         hasSheet={!!profile.membersGoogleSheetUrl}
         onNewMember={() => setIsAddModalOpen(true)}
-        onToggleRenewals={() => setSubView((v) => (v === 'registry' ? 'renewals' : 'registry'))}
+        onOpenRenewals={onOpenRenewals}
         onOpenForm={() => setIsFormPanelOpen(true)}
         onImportFile={handleUploadExcelOrCsv}
         onDownloadTemplate={() => downloadEmptyExcelTemplate('soci', profile.name, profile.activeYear)}
@@ -558,42 +529,30 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
       <MembersStatus status={importBannerMsg} onDismiss={() => setImportBannerMsg(null)} />
 
-      {subView === 'renewals' && (
-        <MembersRenewals
-          members={members}
-          isDesktop={isDesktop}
-          profile={profile}
-          handlers={rowHandlers}
-          today={new Date()}
-        />
-      )}
-
-      {subView === 'registry' && (
-        <MembersSection
-          total={members.length}
-          rows={filteredMembers}
-          isDesktop={isDesktop}
-          filters={filters}
-          sort={sort}
-          cardTypes={availableCardTypes.map((ct) => ({ id: ct.id, label: getInsuranceDisplayLabel(ct.id, profile) }))}
-          groups={availableAgeGroups}
-          limit={limit}
-          onShowMore={() => setLimit((l) => l + MEMBERS_PAGE_SIZE)}
-          onFiltersChange={setFilters}
-          onSortChange={setSort}
-          handlers={rowHandlers}
-          profile={profile}
-          onNewMember={() => setIsAddModalOpen(true)}
-          onImport={() => importInputRef.current?.click()}
-          summary={{
-            tessera365: tessera365Count(members),
-            types: cardTypeCounts(
-              members,
-              availableCardTypes.map((ct) => ({ id: ct.id, label: getInsuranceDisplayLabel(ct.id, profile) })),
-            ),
-          }}
-        />
-      )}
+      <MembersSection
+        total={members.length}
+        rows={filteredMembers}
+        isDesktop={isDesktop}
+        filters={filters}
+        sort={sort}
+        cardTypes={availableCardTypes.map((ct) => ({ id: ct.id, label: getInsuranceDisplayLabel(ct.id, profile) }))}
+        groups={availableAgeGroups}
+        limit={limit}
+        onShowMore={() => setLimit((l) => l + MEMBERS_PAGE_SIZE)}
+        onFiltersChange={setFilters}
+        onSortChange={setSort}
+        handlers={rowHandlers}
+        profile={profile}
+        onNewMember={() => setIsAddModalOpen(true)}
+        onImport={() => importInputRef.current?.click()}
+        summary={{
+          tessera365: tessera365Count(members),
+          types: cardTypeCounts(
+            members,
+            availableCardTypes.map((ct) => ({ id: ct.id, label: getInsuranceDisplayLabel(ct.id, profile) })),
+          ),
+        }}
+      />
 
       {/* Nuovo socio / Modifica socio (redesign 2b-5c): un solo modulo nel pannello laterale. */}
       <SidePanel open={isAddModalOpen} title={t('members.editor.newTitle')} onClose={() => setIsAddModalOpen(false)}>

@@ -149,6 +149,7 @@ test("stato della tessera, nell'ordine: senza tessera, scaduta, da pagare, senza
   assert.deepEqual(cardStatus({ ...anna, membershipCardNumber: '' }, ref), { kind: 'missing' });
   assert.deepEqual(cardStatus({ ...anna, membershipCardNumber: 'In attesa' }, ref), { kind: 'missing' });
   assert.deepEqual(cardStatus({ ...anna, membershipCardNumber: 'Da assegnare' }, ref), { kind: 'missing' });
+  assert.deepEqual(cardStatus({ ...anna, membershipCardNumber: 'Da mandare' }, ref), { kind: 'missing' });
   assert.deepEqual(cardStatus({ ...anna, expiryDate: '30/11/2026' }, ref), { kind: 'expired', days: -1 });
   assert.deepEqual(cardStatus({ ...anna, isPaid: false, expiryDate: '30/11/2026' }, ref), {
     kind: 'expired',

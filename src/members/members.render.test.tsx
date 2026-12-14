@@ -13,7 +13,6 @@ import { DEFAULT_MEMBER_SORT, NO_MEMBER_FILTERS } from './registry';
 import { MemberPanelBody, memberPanelActions, type MemberPanelHandlers } from './MemberPanel';
 import { MemberForm } from './MemberForm';
 import { RenewCardForm } from './RenewCardForm';
-import { MembersRenewals } from './MembersRenewals';
 import { renewalFormFor } from './renewal';
 import { memberFormFrom, newMemberForm, withIssueDate } from './memberForm';
 
@@ -88,12 +87,11 @@ const handlers: MemberRowHandlers = {
 };
 
 const headerProps = (over: Partial<MembersHeaderProps> = {}): MembersHeaderProps => ({
-  view: 'registry',
   renewalCount: 3,
   membersCount: 10,
   hasSheet: false,
   onNewMember: noop,
-  onToggleRenewals: noop,
+  onOpenRenewals: noop,
   onOpenForm: noop,
   onImportFile: noop,
   onDownloadTemplate: noop,
@@ -137,14 +135,10 @@ describe('testata', () => {
     const html = renderToStaticMarkup(<MembersHeader {...headerProps()} />);
     assert.match(html, /id="btn-members-new-member"[^>]*>[\s\S]*Nuovo socio/);
     assert.match(html, /id="btn-members-open-renewals"/);
-    assert.match(text(html), /Rinnovi e Tessera 365 \(3\)/);
+    assert.match(text(html), /Rinnovi \(3\)/);
+    assert.doesNotMatch(text(html), /Tessera 365/);
     assert.doesNotMatch(html, /members-import-drawer-panel|btn-members-toggle-import-drawer/);
     assert.match(text(html), /Altro/);
-  });
-
-  it("nella vista Rinnovi il pulsante riporta all'elenco", () => {
-    const html = renderToStaticMarkup(<MembersHeader {...headerProps({ view: 'renewals' })} />);
-    assert.match(text(html), /Torna all'elenco dei soci/);
   });
 
   it('voci del menu "Altro" nell\'ordine della scelta 2', () => {
@@ -517,40 +511,5 @@ describe('rinnovo della tessera', () => {
     );
     assert.match(text(html), /Nessuna tessera/);
     assert.match(html, /<option value="tessera_365" disabled="">/);
-  });
-});
-
-describe('vista Rinnovi', () => {
-  const ref = new Date(2026, 11, 1);
-  const expired = member('r1', 'Carlo Scaduto', { expiryDate: '30/11/2026' });
-  const active = member('r2', 'Dora Attiva', { expiryDate: '31/12/2027', cardValidityType: 'tessera_365' });
-  const view = (members: Member[], isDesktop = true) =>
-    renderToStaticMarkup(
-      <MembersRenewals members={members} isDesktop={isDesktop} profile={profile} handlers={handlers} today={ref} />,
-    );
-
-  it('computer: numeri in alto, "Da rinnovare" scelto, solo chi va rinnovato con stato e "Rinnova tessera"', () => {
-    const html = view([expired, active]);
-    const body = text(html);
-    assert.match(body, /Tessere 365 attive 1/);
-    assert.match(body, /Da rinnovare o in scadenza 1/);
-    assert.match(html, /aria-pressed="true"[^>]*>Da rinnovare \(1\)/);
-    assert.match(html, /aria-pressed="false"[^>]*>Tutti i soci \(2\)/);
-    assert.match(body, /Carlo Scaduto/);
-    assert.match(body, /Scaduta/);
-    assert.doesNotMatch(body, /Dora Attiva/);
-    assert.match(html, /id="btn-member-renew-r1"/);
-    assert.match(html, /<table/);
-  });
-
-  it('nessuno da rinnovare: stato vuoto; telefono: lista senza tabella', () => {
-    assert.match(text(view([active])), /Nessun socio da rinnovare/);
-    const phone = view([expired], false);
-    assert.doesNotMatch(phone, /<table/);
-    assert.match(phone, /id="btn-member-renew-r1"/);
-    assert.match(text(phone), /Scaduta/);
-    const isoPhone = text(view([{ ...expired, expiryDate: '2026-11-30' }], false));
-    assert.match(isoPhone, /30 novembre 2026/);
-    assert.doesNotMatch(isoPhone, /2026-11-30/);
   });
 });

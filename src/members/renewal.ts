@@ -119,10 +119,10 @@ export interface CardStatus {
   days?: number;
 }
 
-/** Numero vuoto o segnaposto "in attesa" / "da assegnare": la tessera non c'è ancora. */
+/** Numero vuoto o segnaposto "in attesa" / "da assegnare" / "da mandare": la tessera non c'è ancora. */
 const missingCard = (m: Member): boolean => {
   const n = (m.membershipCardNumber || '').trim().toLowerCase();
-  return !n || n.includes('attesa') || n.includes('assegnare');
+  return !n || n.includes('attesa') || n.includes('assegnare') || n.includes('mandare');
 };
 
 /** Stato della tessera, nell'ordine in cui conta: senza tessera, scaduta, da pagare, senza scadenza, in scadenza, attiva. */

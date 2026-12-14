@@ -2547,7 +2547,8 @@ export default function App() {
       intent === 'new-booking' ||
       intent === 'new-member' ||
       intent === 'open-members-form' ||
-      intent === 'export-members'
+      intent === 'export-members' ||
+      intent === 'cards-to-renew'
     ) {
       setPageRequest((prev) => ({ intent, seq: prev.seq + 1, armed: true }));
     } else if (intent === 'open-year-picker') {
@@ -2847,6 +2848,10 @@ export default function App() {
                   member: member || appState.members[0] || null,
                 })
               }
+              onOpenRenewals={() => {
+                navigateToSection('tessere');
+                runIntent('cards-to-renew');
+              }}
             />
           )}
 
@@ -2866,6 +2871,11 @@ export default function App() {
               }
               onSelectMemberForReceipt={openReceiptForMember}
               onNavigateToMembers={() => navigateToSection('soci')}
+              cardsRequest={
+                pageRequest.armed && pageRequest.intent === 'cards-to-renew'
+                  ? { intent: pageRequest.intent, seq: pageRequest.seq }
+                  : null
+              }
             />
           )}
 

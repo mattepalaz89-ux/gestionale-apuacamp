@@ -86,7 +86,8 @@ export type AppIntent =
   | 'new-booking'
   | 'new-member'
   | 'open-members-form'
-  | 'export-members';
+  | 'export-members'
+  | 'cards-to-renew';
 
 export interface SectionAction {
   id: string;
@@ -195,7 +196,12 @@ export const SECTIONS: readonly Section[] = [
     view: 'cards',
     badge: 'activeCards',
     actions: [
-      { id: 'rinnova', titleKey: 'nav.actions.tessere.rinnova', keywords: ['rinnovo', 'tessera 365', 'scadute'] },
+      {
+        id: 'rinnova',
+        titleKey: 'nav.actions.tessere.rinnova',
+        keywords: ['rinnovo', 'tessera 365', 'scadute'],
+        intent: 'cards-to-renew',
+      },
       { id: 'tessera-digitale', titleKey: 'nav.actions.tessere.tessera-digitale', keywords: ['wallet', 'tesserino'] },
     ],
   },

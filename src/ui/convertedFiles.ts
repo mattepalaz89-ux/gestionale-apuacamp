@@ -116,7 +116,16 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/members/memberForm.ts',
   // Redesign 2b-5d — Soci: rinnovo della tessera e vista Rinnovi.
   'src/members/RenewCardForm.tsx',
-  'src/members/MembersRenewals.tsx',
   'src/members/renewal.ts',
   'src/components/MembersView.tsx',
+  // Redesign 2b-6a — Tessere e rinnovi.
+  'src/members/options.ts',
+  'src/cards/cardsRegistry.ts',
+  'src/cards/cardEdit.ts',
+  'src/cards/CardsHeader.tsx',
+  'src/cards/CardsSummary.tsx',
+  'src/cards/CardsFilterBar.tsx',
+  'src/cards/CardsList.tsx',
+  'src/cards/CardEditForm.tsx',
+  'src/components/CardsView.tsx',
 ];

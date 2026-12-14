@@ -2,7 +2,7 @@
 // (tabella su computer, lista su telefono), stati che si cambiano con un clic, 50 soci alla volta (finto Google Drive).
 // Tappa 2b-5b — scheda del socio nel pannello laterale, "Chiama" e "Scrivi", elimina con Annulla.
 // Tappa 2b-5c — "Nuovo socio" e "Modifica" nel pannello laterale, con i controlli in chiaro.
-// Tappa 2b-5d — vista Rinnovi nel nuovo stile e "Rinnova tessera" nel pannello laterale.
+// Tappa 2b-5d — "Rinnova tessera" nel pannello laterale. Tappa 2b-6a — la vista Rinnovi è in Tessere e rinnovi (cards.spec).
 // SE UN TEST FALLISCE: un comando, un filtro o un salvataggio della pagina Soci non funziona più come prima.
 // Correggi la modifica, non il test.
 import { expect, test, type Page } from '@playwright/test';
@@ -14,7 +14,6 @@ const LONG_NAME = 'Maria Antonietta Benedetta Caterina Domitilla Elisabetta Ross
 
 const header = (p: Page) => p.getByTestId('members-header');
 const registry = (p: Page) => p.getByTestId('members-registry');
-const renewals = (p: Page) => p.getByTestId('members-renewals');
 const pageTitle = (p: Page, title: string) => p.getByRole('heading', { level: 1, name: title, exact: true });
 const nav = (p: Page) => p.getByRole('navigation', { name: 'Navigazione principale' });
 const toast = (p: Page, text: string | RegExp) => p.getByRole('status').filter({ hasText: text });
@@ -154,13 +153,14 @@ test.describe('Soci (computer)', () => {
     await expect(registry(page).getByRole('button', { name: /Mostra altri/ })).toHaveCount(0);
   });
 
-  test('"Rinnovi e Tessera 365" apre la vista dei rinnovi e si torna all\'elenco', async ({ page }) => {
+  test('"Rinnovi (n)" porta a Tessere e rinnovi con "Da rinnovare" (una sola vista dei rinnovi)', async ({ page }) => {
     await startOnMembers(page);
+    // Anna non ha pagato la quota: è l'unica da rinnovare.
+    await expect(page.locator('#btn-members-open-renewals')).toHaveText('Rinnovi (1)');
     await page.locator('#btn-members-open-renewals').click();
-    await expect(renewals(page).getByRole('heading', { name: 'Rinnovi e Tessera 365' })).toBeVisible();
-    await expect(registry(page)).toHaveCount(0);
-    await page.getByRole('button', { name: "Torna all'elenco dei soci" }).click();
-    await expect(registry(page)).toBeVisible();
+    await expect(pageTitle(page, 'Tessere e rinnovi')).toBeVisible();
+    await expect(page.locator('#select-cards-status')).toHaveValue('toRenew');
+    await expect(page.getByTestId('cards-registry').locator('tbody tr')).toHaveCount(1);
   });
 
   test('"Modulo Google soci…" apre il pannello; "Svuota l\'anagrafica" chiede conferma e Annulla non cambia niente', async ({
@@ -350,87 +350,7 @@ test.describe('Nuovo socio e modifica (computer)', () => {
   });
 });
 
-test.describe('Rinnovi (computer)', () => {
-  const withExpired = (db: any) => {
-    db.members[3] = {
-      ...db.members[3],
-      childName: 'Carlo Scaduto',
-      membershipCardNumber: '25X3',
-      expiryDate: '31/12/2025',
-    };
-  };
-
-  test('la vista mostra chi va rinnovato; "Rinnova tessera" salva tessera, storico e incasso su Drive', async ({
-    page,
-  }) => {
-    await startOnMembers(page, withExpired);
-    await page.locator('#btn-members-open-renewals').click();
-    const view = renewals(page);
-    await expect(view.getByRole('button', { name: 'Da rinnovare (2)' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(view).toContainText('Carlo Scaduto');
-    await expect(view).toContainText('Scaduta');
-    await expect(view).toContainText('Anna Rossi');
-    await expect(view).toContainText('Da pagare');
-    await expect(view.getByRole('button', { name: 'Socio 10', exact: true })).toHaveCount(0);
-    await view.getByRole('button', { name: 'Tutti i soci (250)' }).click();
-    await expect(view.getByRole('button', { name: 'Socio 10', exact: true })).toBeVisible();
-    await view.getByRole('button', { name: 'Da rinnovare (2)' }).click();
-
-    await page.locator('#btn-member-renew-m3').click();
-    const panel = memberPanel(page, 'Rinnova la tessera di Carlo Scaduto');
-    await expect(panel).toBeVisible();
-    await expect(panel).toContainText('Tessera attuale: 25X3 · scade il 31 dicembre 2025');
-    await panel.getByLabel('Nuovo numero di tessera').fill('27X3');
-    await panel.getByLabel('Quota tessera (€)').fill('25');
-    await panel.getByRole('button', { name: 'Rinnova tessera', exact: true }).click();
-    await expect(panel).toBeHidden();
-    await expect(toast(page, /Tessera di Carlo Scaduto rinnovata fino al/)).toBeVisible();
-
-    await expect
-      .poll(async () => (await driveMember(page, 'm3')).membershipCardNumber, { timeout: 15_000 })
-      .toBe('27X3');
-    const carlo = await driveMember(page, 'm3');
-    expect(carlo.cardHistory[0]).toMatchObject({ cardNumber: '25X3', expiryDate: '2025-12-31' });
-    expect(carlo.expiryDate).not.toBe('2025-12-31');
-    await expect
-      .poll(async () => (await driveTransactions(page)).find((t) => t.memberId === 'm3'), { timeout: 15_000 })
-      .toMatchObject({ category: 'Tessere', income: 25, relatedMemberName: 'Carlo Scaduto' });
-  });
-
-  test('accessibilità della vista e del pannello (axe)', async ({ page }) => {
-    await startOnMembers(page, withExpired);
-    await page.locator('#btn-members-open-renewals').click();
-    await expectNoAxeViolations(page, '[data-testid="members-renewals"]');
-    await page.locator('#btn-member-renew-m3').click();
-    await expect(memberPanel(page, 'Rinnova la tessera di Carlo Scaduto')).toBeVisible();
-    await expectNoAxeViolations(page, 'dialog[open]');
-  });
-});
-
 test.describe('Soci (telefono)', () => {
-  test('vista Rinnovi come lista e pannello del rinnovo a tutto schermo, senza scorrimento orizzontale', async ({
-    page,
-  }) => {
-    await startOnMembers(page, (db) => {
-      db.members[2].expiryDate = '31/12/2025';
-    });
-    await page.setViewportSize(PHONE);
-    await page.locator('#btn-members-open-renewals').click();
-    const view = renewals(page);
-    await expect(view.locator('table')).toHaveCount(0);
-    await expect(view.getByRole('button', { name: LONG_NAME, exact: true })).toBeVisible();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
-    await expectNoAxeViolations(page, '[data-testid="members-renewals"]');
-    await page.locator('#btn-member-renew-m2').click();
-    const panel = memberPanel(page, `Rinnova la tessera di ${LONG_NAME}`);
-    await expect(panel).toBeVisible();
-    expect((await panel.boundingBox())?.width).toBe(PHONE.width);
-    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-  });
-
   test('"Nuovo socio" a tutto schermo, senza scorrimento orizzontale; axe', async ({ page }) => {
     await startOnMembers(page);
     await page.setViewportSize(PHONE);
