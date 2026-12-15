@@ -145,4 +145,14 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/receipts/ReceiptsSection.tsx',
   'src/gadgets/gadgetItemForm.ts',
   'src/gadgets/GadgetItemPanel.tsx',
+  // Pacchetto D-2 — Scadenze (2b-8), Staff e compensi (2b-9).
+  'src/deadlines/deadlinesPage.ts',
+  'src/deadlines/DeadlinesList.tsx',
+  'src/deadlines/DeadlineForms.tsx',
+  'src/deadlines/DeadlinesSection.tsx',
+  'src/staff/staffPage.ts',
+  'src/staff/StaffForms.tsx',
+  'src/staff/StaffCards.tsx',
+  'src/staff/StaffPayments.tsx',
+  'src/staff/StaffSection.tsx',
 ];

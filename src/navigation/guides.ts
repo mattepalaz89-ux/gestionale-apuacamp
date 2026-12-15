@@ -52,6 +52,20 @@ export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
     { textKey: 'receipts.guide.row' },
     { textKey: 'receipts.guide.more' },
   ],
+  staff: [
+    { textKey: 'staff.guide.pay', intent: 'new-staff-payment' },
+    { textKey: 'staff.guide.member', intent: 'new-staff-member' },
+    { textKey: 'staff.guide.cards' },
+    { textKey: 'staff.guide.quietanza' },
+    { textKey: 'staff.guide.law', intent: 'staff-thresholds' },
+  ],
+  scadenze: [
+    { textKey: 'deadlines.guide.add', intent: 'new-deadline' },
+    { textKey: 'deadlines.guide.done' },
+    { textKey: 'deadlines.guide.edit' },
+    { textKey: 'deadlines.guide.go' },
+    { textKey: 'deadlines.guide.timeline' },
+  ],
   cassa: [
     { textKey: 'cash.guide.addIncome', intent: 'new-transaction' },
     { textKey: 'cash.guide.addExpense', intent: 'new-expense' },

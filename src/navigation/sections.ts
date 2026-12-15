@@ -88,7 +88,11 @@ export type AppIntent =
   | 'open-members-form'
   | 'export-members'
   | 'cards-to-renew'
-  | 'new-receipt';
+  | 'new-receipt'
+  | 'new-deadline'
+  | 'new-staff-payment'
+  | 'new-staff-member'
+  | 'staff-thresholds';
 
 export interface SectionAction {
   id: string;
@@ -218,13 +222,20 @@ export const SECTIONS: readonly Section[] = [
         id: 'compenso',
         titleKey: 'nav.actions.staff.compenso',
         keywords: ['compenso', 'rimborso', 'liquidazione', 'quietanza'],
+        intent: 'new-staff-payment',
       },
       {
         id: 'nuovo-collaboratore',
         titleKey: 'nav.actions.staff.nuovo-collaboratore',
         keywords: ['istruttore', 'allenatore', 'volontario'],
+        intent: 'new-staff-member',
       },
-      { id: 'soglie', titleKey: 'nav.actions.staff.soglie', keywords: ['inps', 'irpef', '5000', '15000'] },
+      {
+        id: 'soglie',
+        titleKey: 'nav.actions.staff.soglie',
+        keywords: ['inps', 'irpef', '5000', '15000'],
+        intent: 'staff-thresholds',
+      },
     ],
   },
   {
@@ -328,7 +339,12 @@ export const SECTIONS: readonly Section[] = [
     keywords: ['calendario', 'termini', 'fisco', 'affiliazione'],
     view: 'deadlines',
     actions: [
-      { id: 'nuova-scadenza', titleKey: 'nav.actions.scadenze.nuova-scadenza', keywords: ['promemoria', 'termine'] },
+      {
+        id: 'nuova-scadenza',
+        titleKey: 'nav.actions.scadenze.nuova-scadenza',
+        keywords: ['promemoria', 'termine'],
+        intent: 'new-deadline',
+      },
     ],
   },
   {

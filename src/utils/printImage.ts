@@ -23,39 +23,50 @@ export function printDocumentHtml(dataUrl: string, title: string): string {
 
 /** Apre la stampa del browser con la sola immagine del documento. Rifiuta se il browser non lo permette. */
 export function printDocumentImage(dataUrl: string, title: string): Promise<void> {
+  return printHtmlDocument(printDocumentHtml(dataUrl, title), title);
+}
+
+/**
+ * Apre la stampa del browser con una pagina HTML già pronta (es. la quietanza dello staff, redesign 2b-9).
+ * Aspetta le immagini della pagina prima di stampare. Rifiuta se il browser non lo permette.
+ */
+export function printHtmlDocument(html: string, title: string): Promise<void> {
   return new Promise((resolve, reject) => {
     let frame = document.getElementById(FRAME_ID) as HTMLIFrameElement | null;
     if (!frame) {
       frame = document.createElement('iframe');
       frame.id = FRAME_ID;
-      frame.title = title;
       frame.setAttribute('aria-hidden', 'true');
       frame.tabIndex = -1;
       // Fuori dallo schermo ma non nascosto: alcuni browser non stampano i riquadri nascosti.
       frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
       document.body.appendChild(frame);
     }
+    frame.title = title;
     const target = frame;
     target.onload = () => {
       const win = target.contentWindow;
-      const img = win?.document.querySelector('img');
+      if (!win) return reject(new Error('PRINT_UNAVAILABLE'));
       const go = () => {
         try {
-          win!.focus();
-          win!.print();
+          win.focus();
+          win.print();
           resolve();
         } catch (err) {
           reject(err);
         }
       };
-      if (!win) return reject(new Error('PRINT_UNAVAILABLE'));
-      if (img && !img.complete) {
-        img.onload = go;
+      const pending = Array.from(win.document.images).filter((img) => !img.complete);
+      if (pending.length === 0) return go();
+      let left = pending.length;
+      for (const img of pending) {
+        img.onload = () => {
+          left -= 1;
+          if (left === 0) go();
+        };
         img.onerror = () => reject(new Error('PRINT_IMAGE_FAILED'));
-      } else {
-        go();
       }
     };
-    target.srcdoc = printDocumentHtml(dataUrl, title);
+    target.srcdoc = html;
   });
 }

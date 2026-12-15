@@ -23,8 +23,8 @@ import { LegalPagesView, LegalPageType } from './components/LegalPagesModal';
 const DashboardView = lazy(() =>
   import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
 );
-const CriticalDeadlinesWidget = lazy(() =>
-  import('./components/CriticalDeadlinesWidget').then((m) => ({ default: m.CriticalDeadlinesWidget }))
+const DeadlinesSection = lazy(() =>
+  import('./deadlines/DeadlinesSection').then((m) => ({ default: m.DeadlinesSection }))
 );
 const CashFlowView = lazy(() =>
   import('./components/CashFlowView').then((m) => ({ default: m.CashFlowView }))
@@ -41,8 +41,8 @@ const EventsView = lazy(() =>
 const GadgetsView = lazy(() =>
   import('./components/GadgetsView').then((m) => ({ default: m.GadgetsView }))
 );
-const StaffView = lazy(() =>
-  import('./components/StaffView').then((m) => ({ default: m.StaffView }))
+const StaffSection = lazy(() =>
+  import('./staff/StaffSection').then((m) => ({ default: m.StaffSection }))
 );
 const GovernanceView = lazy(() =>
   import('./components/GovernanceView').then((m) => ({ default: m.GovernanceView }))
@@ -175,6 +175,7 @@ import {
 } from './services/googleWorkspace';
 import { importFormResponses, keepFormResponseIds, type FormImportResult, type FormResponseRow } from './events/formImport';
 import { useFormAutoImport } from './events/useFormAutoImport';
+import { restoreStaffMember } from './staff/staffPage';
 
 function detectLegalRouteFromLocation(): LegalPageType | null {
   if (typeof window === 'undefined') return null;
@@ -2378,6 +2379,11 @@ export default function App() {
     );
   };
 
+  // Redesign 2b-9: «Annulla» dopo l'eliminazione di un collaboratore.
+  const handleRestoreStaffMember = (member: StaffMember, index: number, txIds: string[]) => {
+    applyAction('Ripristino collaboratore staff', (prev) => restoreStaffMember(prev, member, index, txIds));
+  };
+
   const handleLinkLegacyStaffPayments = (
     links: {
       transactionId: string;
@@ -2409,6 +2415,11 @@ export default function App() {
       appStateRef.current = next;
       return next;
     });
+  };
+
+  // Redesign 2b-8: modifica del profilo a partire da quello più recente (serve all'«Annulla» delle Scadenze).
+  const handleChangeProfile = (label: string, update: (profile: AssociationProfile) => AssociationProfile) => {
+    applyAction(label, (prev) => ({ ...prev, profile: update(prev.profile) }));
   };
 
   const handleArchiveFiscalYear = async (
@@ -2968,17 +2979,19 @@ export default function App() {
               />
             )}
 
-            {/* Scadenze: lo stesso riquadro del Cruscotto, come pagina a sé (scelta 6). */}
+            {/* Scadenze (redesign 2b-8): pagina convertita. */}
             {view === 'deadlines' && (
-              <CriticalDeadlinesWidget
+              <DeadlinesSection
                 profile={appState.profile}
                 assemblies={appState.assemblies}
                 grants={appState.grants}
                 roles={appState.roles}
-                onUpdateProfile={handleUpdateProfile}
+                onChangeProfile={handleChangeProfile}
                 onUpdateAssembly={handleUpdateAssembly}
                 onAddGrant={handleAddGrant}
-                setActiveTab={navigateLegacyTab}
+                onOpenTab={navigateLegacyTab}
+                onOpenAlerts={() => navigateToSection('oggi')}
+                newDeadlineRequest={pageRequest.armed && pageRequest.intent === 'new-deadline' ? pageRequest.seq : null}
               />
             )}
 
@@ -3133,7 +3146,7 @@ export default function App() {
           )}
 
           {view === 'staff' && (
-            <StaffView
+            <StaffSection
               staff={appState.staff}
               transactions={appState.transactions}
               profile={appState.profile}
@@ -3141,8 +3154,14 @@ export default function App() {
               onAddStaffMember={handleAddStaffMember}
               onUpdateStaffMember={handleUpdateStaffMember}
               onDeleteStaffMember={handleDeleteStaffMember}
+              onRestoreStaffMember={handleRestoreStaffMember}
               onLinkLegacyStaffPayments={handleLinkLegacyStaffPayments}
-              onUpdateProfile={handleUpdateProfile}
+              onUpdateThresholds={(thresholds) =>
+                handleChangeProfile('Soglie compensi staff', (p) => ({ ...p, staffThresholds: thresholds }))
+              }
+              payRequest={pageRequest.armed && pageRequest.intent === 'new-staff-payment' ? pageRequest.seq : null}
+              newMemberRequest={pageRequest.armed && pageRequest.intent === 'new-staff-member' ? pageRequest.seq : null}
+              thresholdsRequest={pageRequest.armed && pageRequest.intent === 'staff-thresholds' ? pageRequest.seq : null}
             />
           )}
 
