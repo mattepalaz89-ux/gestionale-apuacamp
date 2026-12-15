@@ -155,4 +155,12 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/staff/StaffCards.tsx',
   'src/staff/StaffPayments.tsx',
   'src/staff/StaffSection.tsx',
+  'src/governance/governancePage.ts',
+  'src/governance/GovernanceForms.tsx',
+  'src/governance/GovernanceLists.tsx',
+  'src/governance/GovernanceSection.tsx',
+  'src/grants/grantsPage.ts',
+  'src/grants/GrantsList.tsx',
+  'src/grants/GrantForms.tsx',
+  'src/grants/GrantsSection.tsx',
 ];

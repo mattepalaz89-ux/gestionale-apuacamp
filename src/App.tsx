@@ -44,11 +44,11 @@ const GadgetsView = lazy(() =>
 const StaffSection = lazy(() =>
   import('./staff/StaffSection').then((m) => ({ default: m.StaffSection }))
 );
-const GovernanceView = lazy(() =>
-  import('./components/GovernanceView').then((m) => ({ default: m.GovernanceView }))
+const GovernanceSection = lazy(() =>
+  import('./governance/GovernanceSection').then((m) => ({ default: m.GovernanceSection }))
 );
-const GrantsView = lazy(() =>
-  import('./components/GrantsView').then((m) => ({ default: m.GrantsView }))
+const GrantsSection = lazy(() =>
+  import('./grants/GrantsSection').then((m) => ({ default: m.GrantsSection }))
 );
 const NotificationsView = lazy(() =>
   import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
@@ -176,6 +176,8 @@ import {
 import { importFormResponses, keepFormResponseIds, type FormImportResult, type FormResponseRow } from './events/formImport';
 import { useFormAutoImport } from './events/useFormAutoImport';
 import { restoreStaffMember } from './staff/staffPage';
+import { restoreRole } from './governance/governancePage';
+import { restoreGrant } from './grants/grantsPage';
 
 function detectLegalRouteFromLocation(): LegalPageType | null {
   if (typeof window === 'undefined') return null;
@@ -2221,6 +2223,10 @@ export default function App() {
     }));
   };
 
+  const handleRestoreGrant = (grant: GrantItem, index: number) => {
+    applyAction('Ripristino bando', (prev) => restoreGrant(prev, grant, index));
+  };
+
   // --- Handlers for Gadgets & Gadget Orders ---
   const handleAddGadgetItem = (item: Omit<GadgetItem, 'id'>) => {
     const id = newId('gd');
@@ -2338,6 +2344,11 @@ export default function App() {
       ...prev,
       roles: prev.roles.filter((r) => r.id !== id),
     }));
+  };
+
+  // Redesign 2b-10: «Annulla» dopo l'eliminazione di una carica.
+  const handleRestoreRole = (role: AssociationRole, index: number) => {
+    applyAction('Ripristino carica sociale', (prev) => restoreRole(prev, role, index));
   };
 
   const handleAddAssembly = (asm: Omit<AssemblyMeeting, 'id'>) => {
@@ -3166,28 +3177,32 @@ export default function App() {
           )}
 
           {view === 'grants' && (
-            <GrantsView
+            <GrantsSection
               grants={appState.grants}
               googleUserEmail={googleUserEmail}
               onAddGrant={handleAddGrant}
               onUpdateGrant={handleUpdateGrant}
               onDeleteGrant={handleDeleteGrant}
+              onRestoreGrant={handleRestoreGrant}
+              newGrantRequest={pageRequest.armed && pageRequest.intent === 'new-grant' ? pageRequest.seq : null}
             />
           )}
 
           {view === 'governance' && (
-            <GovernanceView
+            <GovernanceSection
               roles={appState.roles}
               assemblies={appState.assemblies}
               profile={appState.profile}
               googleUserEmail={googleUserEmail}
               onGoogleSignIn={handleGoogleSignIn}
-              onGoogleLogout={handleGoogleLogout}
               onAddRole={handleAddRole}
               onUpdateRole={handleUpdateRole}
               onDeleteRole={handleDeleteRole}
+              onRestoreRole={handleRestoreRole}
               onAddAssembly={handleAddAssembly}
               onUpdateAssembly={handleUpdateAssembly}
+              assemblyRequest={pageRequest.armed && pageRequest.intent === 'new-assembly' ? pageRequest.seq : null}
+              roleRequest={pageRequest.armed && pageRequest.intent === 'new-role' ? pageRequest.seq : null}
             />
           )}
 

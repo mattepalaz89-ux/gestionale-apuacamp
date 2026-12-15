@@ -59,6 +59,20 @@ export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
     { textKey: 'staff.guide.quietanza' },
     { textKey: 'staff.guide.law', intent: 'staff-thresholds' },
   ],
+  assemblee: [
+    { textKey: 'governance.guide.assembly', intent: 'new-assembly' },
+    { textKey: 'governance.guide.role', intent: 'new-role' },
+    { textKey: 'governance.guide.minutes' },
+    { textKey: 'governance.guide.status' },
+    { textKey: 'governance.guide.docs' },
+  ],
+  bandi: [
+    { textKey: 'grants.guide.new', intent: 'new-grant' },
+    { textKey: 'grants.guide.open' },
+    { textKey: 'grants.guide.docs' },
+    { textKey: 'grants.guide.drive' },
+    { textKey: 'grants.guide.undo' },
+  ],
   scadenze: [
     { textKey: 'deadlines.guide.add', intent: 'new-deadline' },
     { textKey: 'deadlines.guide.done' },

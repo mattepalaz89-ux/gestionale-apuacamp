@@ -92,7 +92,10 @@ export type AppIntent =
   | 'new-deadline'
   | 'new-staff-payment'
   | 'new-staff-member'
-  | 'staff-thresholds';
+  | 'staff-thresholds'
+  | 'new-assembly'
+  | 'new-role'
+  | 'new-grant';
 
 export interface SectionAction {
   id: string;
@@ -359,8 +362,14 @@ export const SECTIONS: readonly Section[] = [
         id: 'assemblea',
         titleKey: 'nav.actions.assemblee.assemblea',
         keywords: ['verbale', 'convocazione', 'rendiconto'],
+        intent: 'new-assembly',
       },
-      { id: 'carica', titleKey: 'nav.actions.assemblee.carica', keywords: ['direttivo', 'presidente', 'consigliere'] },
+      {
+        id: 'carica',
+        titleKey: 'nav.actions.assemblee.carica',
+        keywords: ['direttivo', 'presidente', 'consigliere'],
+        intent: 'new-role',
+      },
     ],
   },
   {
@@ -376,6 +385,7 @@ export const SECTIONS: readonly Section[] = [
         id: 'nuovo-bando',
         titleKey: 'nav.actions.bandi.nuovo-bando',
         keywords: ['contributo', 'finanziamento', 'progetto'],
+        intent: 'new-grant',
       },
     ],
   },

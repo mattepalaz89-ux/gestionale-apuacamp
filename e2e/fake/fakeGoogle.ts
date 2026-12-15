@@ -6,6 +6,7 @@
 // Parametri URL: ?delay=ms (durata caricamento), failLoad=1 (primo caricamento fallisce),
 // authFailSave=1 (primo salvataggio con sessione scaduta), noDb=1 (nessun database su Drive).
 export * from '../../src/services/googleWorkspace';
+import { DRIVE_CATEGORY_FOLDERS, DRIVE_ROOT_FOLDER_NAME } from '../../src/services/googleWorkspace';
 import { createDefaultAppState, serializeAppStateCompact } from '../../src/utils/storage';
 
 export const SEED_MEMBERS = 250;
@@ -97,13 +98,61 @@ export async function saveLiveDatabaseToDrive(json: string, fileId?: string, opt
 
 // Caricamento di file su Drive (PDF delle ricevute ecc.). ?uploadDelay=ms simula una rete lenta.
 // Con existingFileId aggiorna il file esistente invece di crearne uno nuovo, come Drive.
-export async function uploadFileToDrive(params: { name: string; existingFileId?: string }): Promise<any> {
+// Il file finisce nella cartella indicata (folderId, o quella della categoria) e compare in listDriveFiles.
+export async function uploadFileToDrive(params: {
+  name: string;
+  existingFileId?: string;
+  mimeType?: string;
+  folderId?: string;
+  category?: keyof typeof DRIVE_CATEGORY_FOLDERS;
+}): Promise<any> {
   drive.uploads = drive.uploads || [];
   await sleep(Number(params && (new URLSearchParams(window.location.search).get('uploadDelay') || '100')));
   const id = params.existingFileId || 'file' + (drive.uploads.length + 1);
+  const parent = params.folderId || (params.category ? 'folder-' + params.category : 'root');
   drive.log.push({ t: Date.now(), op: params.existingFileId ? 'UPLOAD-UPDATE' : 'UPLOAD-NEW', name: params.name });
-  drive.uploads.push({ id, name: params.name, existing: !!params.existingFileId });
+  drive.uploads.push({ id, name: params.name, existing: !!params.existingFileId, parent, mimeType: params.mimeType });
   return { id, name: params.name, webViewLink: 'https://drive.example/' + id };
+}
+
+// Cartelle di Drive: «Gestionale ASD» e le sottocartelle per categoria, con link finti.
+export async function getOrCreateDriveCategoryFolder(category: keyof typeof DRIVE_CATEGORY_FOLDERS): Promise<any> {
+  await sleep(50);
+  drive.log.push({ t: Date.now(), op: 'FOLDER:' + category });
+  const folder = (id: string, name: string) => ({
+    id,
+    name,
+    mimeType: 'application/vnd.google-apps.folder',
+    webViewLink: 'https://drive.example/' + id,
+  });
+  return {
+    rootFolder: folder('root', DRIVE_ROOT_FOLDER_NAME),
+    categoryFolder: folder('folder-' + category, DRIVE_CATEGORY_FOLDERS[category].folderName),
+  };
+}
+
+// Elenco dei file: capisce solo «'<cartella>' in parents»; ogni altra ricerca risponde vuota.
+export async function listDriveFiles(query?: string): Promise<any[]> {
+  await sleep(50);
+  const parent = /'([^']+)' in parents/.exec(query || '')?.[1];
+  if (!parent) return [];
+  return (drive.uploads || [])
+    .filter((f: any) => f.parent === parent && !f.deleted)
+    .map((f: any) => ({
+      id: f.id,
+      name: f.name,
+      mimeType: f.mimeType || 'application/octet-stream',
+      webViewLink: 'https://drive.example/' + f.id,
+      createdTime: nowIso(),
+      modifiedTime: nowIso(),
+    }));
+}
+
+export async function deleteDriveFile(fileId: string): Promise<void> {
+  await sleep(50);
+  drive.log.push({ t: Date.now(), op: 'DELETE:' + fileId });
+  const f = (drive.uploads || []).find((x: any) => x.id === fileId);
+  if (f) f.deleted = true;
 }
 
 // Finto Gmail: registra l'email invece di spedirla. ?gmailFail=1 fa fallire il primo invio.
