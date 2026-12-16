@@ -100,6 +100,19 @@ export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
     { textKey: 'settings.yearGuide.light' },
     { textKey: 'settings.yearGuide.privacy' },
   ],
+  'importa-esporta': [
+    { textKey: 'settings.importExportGuide.export' },
+    { textKey: 'settings.importExportGuide.templates' },
+    { textKey: 'settings.importExportGuide.restore' },
+    { textKey: 'settings.importExportGuide.sheets' },
+  ],
+  'ricevute-email': [
+    { textKey: 'settings.receiptsGuide.layout' },
+    { textKey: 'settings.receiptsGuide.texts', intent: 'open-receipt-texts' },
+    { textKey: 'settings.receiptsGuide.stamp', intent: 'open-receipt-stamp' },
+    { textKey: 'settings.receiptsGuide.email', intent: 'open-receipt-email' },
+    { textKey: 'settings.receiptsGuide.discounts', intent: 'open-receipt-discounts' },
+  ],
   scadenze: [
     { textKey: 'deadlines.guide.add', intent: 'new-deadline' },
     { textKey: 'deadlines.guide.done' },

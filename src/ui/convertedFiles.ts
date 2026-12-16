@@ -160,6 +160,18 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/settings/yearArchivePage.ts',
   'src/settings/YearArchiveSection.tsx',
   'src/settings/CloseYearPanel.tsx',
+  // Pacchetto D-6 — Impostazioni › Importa ed esporta e Ricevute ed email.
+  'src/settings/importExportPage.ts',
+  'src/settings/ImportExportSection.tsx',
+  'src/settings/receiptSettingsPage.ts',
+  'src/settings/ReceiptSettingsSection.tsx',
+  'src/settings/ReceiptTextsTab.tsx',
+  'src/settings/ReceiptFieldsTab.tsx',
+  'src/settings/ReceiptStampTab.tsx',
+  'src/settings/ReceiptEmailTab.tsx',
+  'src/settings/DiscountLabelsTab.tsx',
+  'src/settings/SignaturePadPanel.tsx',
+  // ReceiptPreview.tsx resta fuori di proposito: imita il PDF stampato (colori e misure del documento, non dell'app).
   // Pacchetto D-2 — Scadenze (2b-8), Staff e compensi (2b-9).
   'src/deadlines/deadlinesPage.ts',
   'src/deadlines/DeadlinesList.tsx',

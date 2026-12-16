@@ -98,7 +98,11 @@ export type AppIntent =
   | 'new-grant'
   | 'new-gadget-order'
   | 'open-setup-wizard'
-  | 'close-year';
+  | 'close-year'
+  | 'open-receipt-texts'
+  | 'open-receipt-stamp'
+  | 'open-receipt-email'
+  | 'open-receipt-discounts';
 
 export interface SectionAction {
   id: string;
@@ -428,9 +432,26 @@ export const SECTIONS: readonly Section[] = [
         id: 'timbro-firma',
         titleKey: 'nav.actions.ricevute-email.timbro-firma',
         keywords: ['timbro', 'firma presidente'],
+        intent: 'open-receipt-stamp',
       },
-      { id: 'email', titleKey: 'nav.actions.ricevute-email.email', keywords: ['gmail', 'messaggio'] },
-      { id: 'testi', titleKey: 'nav.actions.ricevute-email.testi', keywords: ['clausola', 'dicitura', 'intestazione'] },
+      {
+        id: 'email',
+        titleKey: 'nav.actions.ricevute-email.email',
+        keywords: ['gmail', 'messaggio'],
+        intent: 'open-receipt-email',
+      },
+      {
+        id: 'testi',
+        titleKey: 'nav.actions.ricevute-email.testi',
+        keywords: ['clausola', 'dicitura', 'intestazione'],
+        intent: 'open-receipt-texts',
+      },
+      {
+        id: 'sconti',
+        titleKey: 'nav.actions.ricevute-email.sconti',
+        keywords: ['sconto', 'dicitura sconto', 'riduzione'],
+        intent: 'open-receipt-discounts',
+      },
     ],
   },
   {

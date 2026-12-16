@@ -60,11 +60,11 @@ const GrantsSection = lazy(() =>
 const NotificationsView = lazy(() =>
   import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
 );
-const BackupView = lazy(() =>
-  import('./components/BackupView').then((m) => ({ default: m.BackupView }))
+const ImportExportSection = lazy(() =>
+  import('./settings/ImportExportSection').then((m) => ({ default: m.ImportExportSection })),
 );
-const ReceiptConfigView = lazy(() =>
-  import('./components/ReceiptConfigView').then((m) => ({ default: m.ReceiptConfigView }))
+const ReceiptSettingsSection = lazy(() =>
+  import('./settings/ReceiptSettingsSection').then((m) => ({ default: m.ReceiptSettingsSection })),
 );
 const ReceiptsSection = lazy(() =>
   import('./receipts/ReceiptsSection').then((m) => ({ default: m.ReceiptsSection }))
@@ -186,6 +186,7 @@ import { restoreStaffMember } from './staff/staffPage';
 import { restoreRole } from './governance/governancePage';
 import { restoreGrant } from './grants/grantsPage';
 import { linkedToOrder, restoreGadgetOrder } from './gadgets/gadgetsPage';
+import { receiptTabForIntent } from './settings/receiptSettingsPage';
 
 function detectLegalRouteFromLocation(): LegalPageType | null {
   if (typeof window === 'undefined') return null;
@@ -2562,9 +2563,52 @@ export default function App() {
     }));
   };
 
-  const handleRestoreState = (restored: AppState) => {
+  // Pacchetto D-6: ripristino da un file .json, subito (dopo la copia pre-overwrite) e con «Annulla».
+  const handleRestoreFromFile = (restored: AppState, fileName: string) => {
     void runWithGuaranteedPreActionBackup('pre-overwrite', 'Ripristino backup', () => {
-      applyAction('Ripristino backup', () => restored);
+      const before = appStateRef.current;
+      if (!applyAction('Ripristino backup', () => restored)) return;
+      toast.show({
+        message: t('settings.importExport.restore.done', { name: fileName }),
+        tone: 'success',
+        undo: () => {
+          applyAction('Annullato ripristino backup', () => before);
+        },
+      });
+    });
+  };
+
+  // Pacchetto D-6: importazione da un foglio Google; «Annulla» toglie solo le righe importate.
+  const handleImportFromSheet = (
+    target: 'soci' | 'cassa',
+    items: Member[] | CashTransaction[],
+    source: { title: string; tab: string; url: string },
+  ) => {
+    const ids = new Set(items.map((i) => i.id));
+    if (target === 'soci') handleImportMembers(items as Member[], 'append');
+    else handleImportTransactions(items as CashTransaction[], 'append');
+    const message =
+      target === 'soci'
+        ? t('settings.importExport.sheet.importedMembers', { title: source.title, tab: source.tab, count: items.length })
+        : t('settings.importExport.sheet.importedTransactions', {
+            title: source.title,
+            tab: source.tab,
+            count: items.length,
+          });
+    toast.show({
+      message,
+      tone: 'success',
+      undo: () => {
+        applyAction('Annullata importazione dal foglio Google', (prev) =>
+          target === 'soci'
+            ? { ...prev, members: prev.members.filter((m) => !ids.has(m.id)) }
+            : { ...prev, transactions: prev.transactions.filter((tx) => !ids.has(tx.id)) },
+        );
+      },
+      action: {
+        label: t('settings.importExport.sheet.openSource'),
+        onSelect: () => window.open(source.url, '_blank', 'noopener,noreferrer'),
+      },
     });
   };
 
@@ -3315,11 +3359,11 @@ export default function App() {
           )}
 
           {view === 'receipts_config' && activeSection.part !== 'registry' && (
-            <ReceiptConfigView
-              part="receipt-settings"
+            <ReceiptSettingsSection
               profile={appState.profile}
               members={appState.members}
-              onUpdateProfile={handleUpdateProfile}
+              onChangeProfile={handleChangeProfile}
+              tabRequest={pageRequest.armed ? receiptTabForIntent(pageRequest.intent, pageRequest.seq) : null}
               onOpenSampleReceiptModal={() =>
                 setReceiptModal({
                   isOpen: true,
@@ -3380,13 +3424,13 @@ export default function App() {
           )}
 
           {view === 'backup' && activeSection.part === 'import-export' && (
-            <BackupView
-              appState={appState}
+            <ImportExportSection
+              state={appState}
               googleUserEmail={googleUserEmail}
-              onRestoreState={handleRestoreState}
-              onUpdateProfile={handleUpdateProfile}
-              onImportMembers={handleImportMembers}
-              onImportTransactions={handleImportTransactions}
+              onGoogleSignIn={() => void handleGoogleSignIn()}
+              onChangeProfile={handleChangeProfile}
+              onRestoreFromFile={handleRestoreFromFile}
+              onImportFromSheet={handleImportFromSheet}
             />
           )}
           </Suspense>

@@ -2167,3 +2167,6 @@ export async function exportMemberSummaryConsentToPdf(params: {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+
+/** Colore dell'inchiostro della firma disegnata a mano (pacchetto D-6, come prima). */
+export const SIGNATURE_INK_COLOR = '#1e3a8a';

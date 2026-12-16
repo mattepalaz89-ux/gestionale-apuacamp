@@ -179,6 +179,16 @@ export async function getOrCreateDriveCategoryFolder(category: keyof typeof DRIV
 // Elenco dei file: capisce solo «'<cartella>' in parents»; ogni altra ricerca risponde vuota.
 export async function listDriveFiles(query?: string): Promise<any[]> {
   await sleep(50);
+  if ((query || '').includes('google-apps.spreadsheet')) {
+    return allSheets().map((sh: any) => ({
+      id: sh.id,
+      name: sh.title,
+      mimeType: 'application/vnd.google-apps.spreadsheet',
+      webViewLink: sh.url,
+      createdTime: nowIso(),
+      modifiedTime: nowIso(),
+    }));
+  }
   const parent = /'([^']+)' in parents/.exec(query || '')?.[1];
   if (!parent) return [];
   return (drive.uploads || [])
@@ -236,4 +246,62 @@ export async function fetchGoogleFormResponses(formId: string): Promise<any> {
   drive.log.push({ t: Date.now(), op: 'FORM:' + formId });
   if (!responses) throw new Error('Modulo Google non trovato');
   return { formTitle: 'Modulo', questionsMap: {}, responses: responses.map((r: any) => ({ ...r })) };
+}
+
+// Finti Fogli Google (pacchetto D-6). I fogli creati dall'app stanno in window.__drive.sheets; i test possono
+// prepararne altri in window.__sheets = { <id>: { title, tabs: { <scheda>: string[][] } } } (addInitScript).
+function allSheets(): any[] {
+  const extra = Object.entries(w.__sheets || {}).map(([id, sh]: [string, any]) => ({
+    id,
+    title: sh.title,
+    url: 'https://sheets.example/' + id,
+    tabs: sh.tabs,
+  }));
+  return [...(drive.sheets || []), ...extra];
+}
+
+export async function createAndPopulateSpreadsheet(
+  title: string,
+  tabs: { sheetTitle: string; rows: (string | number | boolean)[][] }[],
+  category?: string,
+): Promise<any> {
+  await sleep(100);
+  drive.sheets = drive.sheets || [];
+  const id = 'sheet' + (drive.sheets.length + 1);
+  const url = 'https://sheets.example/' + id;
+  const byTab: Record<string, any[][]> = {};
+  for (const tab of tabs) byTab[tab.sheetTitle] = tab.rows;
+  drive.sheets.push({ id, title, url, tabs: byTab, category });
+  drive.log.push({ t: Date.now(), op: 'SHEET:' + title });
+  return { spreadsheetId: id, spreadsheetUrl: url };
+}
+
+export async function getSpreadsheetMetadata(spreadsheetId: string): Promise<any> {
+  await sleep(50);
+  const sh = allSheets().find((x) => x.id === spreadsheetId);
+  if (!sh) throw new Error('Foglio Google non trovato');
+  return { spreadsheetId, title: sh.title, spreadsheetUrl: sh.url, sheets: Object.keys(sh.tabs || {}) };
+}
+
+export async function readSpreadsheetSheet(spreadsheetId: string, sheetName: string): Promise<string[][]> {
+  await sleep(50);
+  const sh = allSheets().find((x) => x.id === spreadsheetId);
+  if (!sh) throw new Error('Foglio Google non trovato');
+  drive.log.push({ t: Date.now(), op: 'READ:' + spreadsheetId + ':' + sheetName });
+  return ((sh.tabs || {})[sheetName] || []).map((r: any[]) => r.map((c) => String(c ?? '')));
+}
+
+// Finto «crea Modulo Google»: registra il titolo e risponde con link finti.
+export async function createGoogleFormForActivity(p: { title: string; formType: string; customFields?: any[] }): Promise<any> {
+  await sleep(100);
+  drive.createdForms = drive.createdForms || [];
+  const formId = 'gform' + (drive.createdForms.length + 1);
+  drive.createdForms.push({ formId, title: p.title, formType: p.formType, fields: (p.customFields || []).length });
+  drive.log.push({ t: Date.now(), op: 'GFORM:' + p.title });
+  return {
+    formId,
+    responderUri: 'https://forms.example/' + formId,
+    editUri: 'https://forms.example/' + formId + '/edit',
+    title: p.title,
+  };
 }

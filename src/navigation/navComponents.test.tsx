@@ -131,7 +131,7 @@ describe('GuidePanel', () => {
     const html = renderToStaticMarkup(
       <GuidePanel
         open
-        sectionId="importa-esporta"
+        sectionId="azzera"
         view="backup"
         onClose={noop}
         onOpenFullManual={noop}
