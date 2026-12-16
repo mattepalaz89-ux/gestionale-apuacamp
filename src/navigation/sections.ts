@@ -95,7 +95,9 @@ export type AppIntent =
   | 'staff-thresholds'
   | 'new-assembly'
   | 'new-role'
-  | 'new-grant';
+  | 'new-grant'
+  | 'new-gadget-order'
+  | 'open-setup-wizard';
 
 export interface SectionAction {
   id: string;
@@ -281,6 +283,7 @@ export const SECTIONS: readonly Section[] = [
         id: 'nuovo-ordine',
         titleKey: 'nav.actions.gadget.nuovo-ordine',
         keywords: ['maglietta', 'felpa', 'prenotazione'],
+        intent: 'new-gadget-order',
       },
     ],
   },
@@ -402,6 +405,7 @@ export const SECTIONS: readonly Section[] = [
         id: 'procedura-guidata',
         titleKey: 'nav.actions.dati-associazione.procedura-guidata',
         keywords: ['configura', 'wizard', 'impostazioni iniziali'],
+        intent: 'open-setup-wizard',
       },
       {
         id: 'dati',

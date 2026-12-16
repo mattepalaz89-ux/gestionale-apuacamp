@@ -159,6 +159,32 @@ test.describe('Computer (1280 px)', () => {
     await expect(page.getByRole('dialog', { name: 'Aggiungi iscritto' })).toContainText('Uscita di prova');
   });
 
+  // Le azioni aggiunte dopo Eventi (Ricevute, Scadenze, Collaboratori, Assemblee, Bandi) cambiavano
+  // solo pagina: il pannello non si apriva. Ogni azione qui sotto deve aprire il suo pannello.
+  test('le azioni della ricerca che aprono un pannello lo aprono davvero', async ({ page }) => {
+    const PANEL_INTENTS = [
+      'new-receipt',
+      'new-deadline',
+      'new-staff-payment',
+      'new-staff-member',
+      'staff-thresholds',
+      'new-assembly',
+      'new-role',
+      'new-grant',
+      'new-gadget-order',
+    ];
+    await start(page);
+    for (const intent of PANEL_INTENTS) {
+      const action = SECTIONS.flatMap((s) => s.actions).find((a) => a.intent === intent);
+      expect(action, intent).toBeTruthy();
+      await searchBox(page).fill(t(action!.titleKey));
+      await searchBox(page).press('Enter');
+      await expect(page.locator('dialog[open]'), intent).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog[open]'), intent).toHaveCount(0);
+    }
+  });
+
   test('la ricerca "nuovo evento" apre il modulo del nuovo evento', async ({ page }) => {
     await start(page);
     await searchBox(page).fill('nuovo evento');

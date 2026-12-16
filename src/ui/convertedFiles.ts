@@ -145,6 +145,15 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/receipts/ReceiptsSection.tsx',
   'src/gadgets/gadgetItemForm.ts',
   'src/gadgets/GadgetItemPanel.tsx',
+  'src/gadgets/gadgetsPage.ts',
+  'src/gadgets/GadgetsSection.tsx',
+  'src/gadgets/GadgetCatalog.tsx',
+  'src/gadgets/GadgetOrdersList.tsx',
+  'src/gadgets/GadgetOrderForm.tsx',
+  // Pacchetto D-4 — Dati associazione e Azzera gestionale (2b-13a).
+  'src/settings/associationPage.ts',
+  'src/settings/AssociationSection.tsx',
+  'src/settings/ResetSection.tsx',
   // Pacchetto D-2 — Scadenze (2b-8), Staff e compensi (2b-9).
   'src/deadlines/deadlinesPage.ts',
   'src/deadlines/DeadlinesList.tsx',

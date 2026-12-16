@@ -6,7 +6,6 @@ import {
   RotateCcw,
   FileSpreadsheet,
   Save,
-  CheckCircle2,
   HardDrive,
   ExternalLink,
   RefreshCw,
@@ -16,10 +15,6 @@ import {
   Archive,
   ArrowRight,
   FolderOpen,
-  Stamp,
-  PenTool,
-  Sliders,
-  CreditCard,
   Users,
   Calendar,
 } from 'lucide-react';
@@ -70,14 +65,13 @@ import {
   parseMembersFromRows,
   parseTransactionsFromRows,
 } from '../utils/csvExcelImporter';
-import { compressImageFileToDataUrl } from '../utils/formAndReceiptTemplates';
 import { extractGoogleSpreadsheetId } from '../utils/sanitize';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
 import type { ViewPart } from '../navigation/sections';
 
 /** Parti della pagina Archivio (una per voce di Impostazioni). Senza parte si vede tutto. */
-export type BackupViewPart = Extract<ViewPart, 'association' | 'drive' | 'year' | 'import-export' | 'reset'>;
+export type BackupViewPart = Extract<ViewPart, 'drive' | 'year' | 'import-export'>;
 
 interface BackupViewProps {
   part?: BackupViewPart;
@@ -86,7 +80,6 @@ interface BackupViewProps {
   onGoogleSignIn: () => Promise<void>;
   onGoogleLogout: () => Promise<void>;
   onRestoreState: (state: AppState) => void;
-  onResetToDefaults: () => void;
   onArchiveFiscalYear: (
     targetNewYear: number
   ) => ArchivedFiscalYear | null | Promise<ArchivedFiscalYear | null>;
@@ -95,9 +88,6 @@ interface BackupViewProps {
   onUpdateProfile: (profile: AssociationProfile) => void;
   onImportMembers: (members: Member[], mode: 'append' | 'replace') => void;
   onImportTransactions: (txs: CashTransaction[], mode: 'append' | 'replace') => void;
-  onOpenReceiptCustomizer?: () => void;
-  onOpenDigitalCardDesigner?: () => void;
-  onOpenOnboardingWizard?: () => void;
   localFileName?: string | null;
   lastLocalSavedAt?: string | null;
   onConnectLocalFile?: () => void;
@@ -111,29 +101,22 @@ export const BackupView: React.FC<BackupViewProps> = ({
   onGoogleSignIn,
   onGoogleLogout,
   onRestoreState,
-  onResetToDefaults,
   onArchiveFiscalYear,
   onUpdateArchivedYear,
   onAnonymizeArchivedHealthData,
   onUpdateProfile,
   onImportMembers,
   onImportTransactions,
-  onOpenReceiptCustomizer,
-  onOpenDigitalCardDesigner,
-  onOpenOnboardingWizard,
   localFileName,
   lastLocalSavedAt,
   onConnectLocalFile,
   onSaveLocalFile,
 }) => {
   const showPart = (p: BackupViewPart): boolean => !part || part === p;
-  const [profileForm, setProfileForm] = useState<AssociationProfile>(appState.profile);
-  const [profileSaved, setProfileSaved] = useState(false);
   const [targetNewYear, setTargetNewYear] = useState<number>(appState.profile.activeYear + 1);
   const [isFormBuilderOpen, setIsFormBuilderOpen] = useState(false);
 
   useEffect(() => {
-    setProfileForm(appState.profile);
     setTargetNewYear(appState.profile.activeYear + 1);
   }, [appState.profile]);
 
@@ -808,13 +791,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
     reader.readAsText(file);
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    onUpdateProfile(profileForm);
-    setProfileSaved(true);
-    setTimeout(() => setProfileSaved(false), 3000);
-  };
-
   const categoryDescriptions: { key: DriveCategoryKey; folder: string; desc: string }[] = [
     {
       key: 'anagrafica_soci',
@@ -1268,7 +1244,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
                 type="button"
                 onClick={() => {
                   const updated = { ...appState.profile, activeYear: yr };
-                  setProfileForm(updated);
                   onUpdateProfile(updated);
                   setWorkspaceStatus({
                     type: 'ok',
@@ -1377,7 +1352,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
                     ...appState.profile,
                     archiveHealthDataRetentionYears: val > 0 ? val : undefined,
                   };
-                  setProfileForm(updated);
                   onUpdateProfile(updated);
                 }}
                 className="px-2 py-1 rounded border border-slate-300 bg-white font-semibold text-slate-800 text-xs"
@@ -1792,399 +1766,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
       )}
 
       {/* SECTION 5: ASSOCIATION PROFILE SETTINGS (MULTI-ASD READY) */}
-      {showPart('association') && (
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="font-bold text-slate-900 text-base">
-              Dati Istituzionali della tua ASD (Anno Sportivo {profileForm.activeYear}) — Multi-ASD
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Qualsiasi ASD che accede con il proprio account Google può personalizzare qui i propri
-              dati (Denominazione, CF, Ente di Affiliazione, IBAN, Tessere, Categorie e Soci Adulti):
-              il gestionale, le ricevute PDF e il salvataggio in diretta sul proprio Google Drive si
-              adattano automaticamente.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {onOpenOnboardingWizard && (
-              <button
-                type="button"
-                onClick={onOpenOnboardingWizard}
-                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors shadow-2xs"
-              >
-                <Sliders className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Configurazione Guidata (Tessere, Categorie, Ente, Soci Adulti)</span>
-              </button>
-            )}
-            {profileSaved && (
-              <span className="flex items-center gap-1 text-xs text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Salvato!
-              </span>
-            )}
-          </div>
-        </div>
-
-        <form onSubmit={handleSaveProfile} className="space-y-4 text-xs pt-2">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">Denominazione ASD *</label>
-              <input
-                type="text"
-                required
-                value={profileForm.name}
-                onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">Codice Fiscale ASD *</label>
-              <input
-                type="text"
-                required
-                value={profileForm.fiscalCode}
-                onChange={(e) => setProfileForm({ ...profileForm, fiscalCode: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">Anno Sportivo Attivo</label>
-              <input
-                type="number"
-                value={profileForm.activeYear}
-                onChange={(e) =>
-                  setProfileForm({ ...profileForm, activeYear: Number(e.target.value) })
-                }
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">
-                Ente di Affiliazione (EPS / FSN)
-              </label>
-              <input
-                type="text"
-                placeholder="Es. Affiliata US ACLI, UISP, CSI, AICS..."
-                value={profileForm.affiliation}
-                onChange={(e) => setProfileForm({ ...profileForm, affiliation: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">
-                Sede Legale / Indirizzo
-              </label>
-              <input
-                type="text"
-                value={profileForm.address}
-                onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">
-                Presidente / Rappresentante Legale
-              </label>
-              <input
-                type="text"
-                value={profileForm.president}
-                onChange={(e) => setProfileForm({ ...profileForm, president: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">
-                IBAN per Bonifici Quota
-              </label>
-              <input
-                type="text"
-                value={profileForm.iban}
-                onChange={(e) =>
-                  setProfileForm({ ...profileForm, iban: e.target.value.toUpperCase() })
-                }
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono uppercase"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">Email Istituzionale</label>
-              <input
-                type="email"
-                value={profileForm.email}
-                onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">Telefono Segreteria</label>
-              <input
-                type="text"
-                value={profileForm.phone}
-                onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(profileForm.hasAdultMembers)}
-                onChange={(e) =>
-                  setProfileForm({ ...profileForm, hasAdultMembers: e.target.checked })
-                }
-                className="mt-0.5 rounded border-slate-300 text-emerald-600"
-              />
-              <div>
-                <div className="font-bold text-slate-900">
-                  Gestione Soci Adulti (oltre ai minori)
-                </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Attiva l&apos;opzione &ldquo;Socio Adulto (Maggiorenne)&rdquo; nell&apos;Anagrafica
-                  Soci (campi genitore facoltativi ed etichetta &ldquo;Socio / Partecipante&rdquo;).
-                </p>
-              </div>
-            </label>
-
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(profileForm.showApuacampAttributionInDocs)}
-                onChange={(e) =>
-                  setProfileForm({
-                    ...profileForm,
-                    showApuacampAttributionInDocs: e.target.checked,
-                  })
-                }
-                className="mt-0.5 rounded border-slate-300 text-emerald-600"
-              />
-              <div>
-                <div className="font-bold text-slate-900">
-                  Includi dicitura &ldquo;Piattaforma Gestionale ideata da ASD Apuacamp&rdquo; nei
-                  PDF/Tessere
-                </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Se disattivato, le ricevute e le tessere generate riportano esclusivamente la
-                  denominazione della tua associazione.
-                </p>
-              </div>
-            </label>
-          </div>
-
-          {/* Stamp & Signature Upload + Custom Form & Receipt Templates */}
-          <div className="pt-4 border-t border-slate-100 space-y-4">
-            <div>
-              <h4 className="font-bold text-slate-900 text-sm">
-                Timbro Ufficiale ASD, Firma Presidente & Personalizzazione Moduli Google / Ricevute
-              </h4>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Carica il timbro dell'associazione e la firma del legale rappresentante per
-                applicarli automaticamente sulle ricevute e quietanze generate dal gestionale.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {/* Timbro ASD */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                    <Stamp className="w-4 h-4 text-emerald-700" />
-                    <span>Timbro dell'ASD (PNG / JPG)</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Viene applicato in automatico sulle ricevute PDF e sulle quietanze compensi.
-                  </p>
-                  <div className="flex items-center gap-2 pt-1">
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-semibold cursor-pointer">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>
-                        {profileForm.stampImageDataUrl ? 'Sostituisci Timbro' : 'Carica Timbro ASD'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const dataUrl = await compressImageFileToDataUrl(file, 360, 220);
-                          const updated = { ...profileForm, stampImageDataUrl: dataUrl };
-                          setProfileForm(updated);
-                          onUpdateProfile(updated);
-                          e.target.value = '';
-                        }}
-                        className="hidden"
-                      />
-                    </label>
-                    {profileForm.stampImageDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const updated = { ...profileForm, stampImageDataUrl: undefined };
-                          setProfileForm(updated);
-                          onUpdateProfile(updated);
-                        }}
-                        className="text-rose-600 hover:underline text-[11px] font-medium"
-                      >
-                        Rimuovi
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {profileForm.stampImageDataUrl && (
-                  <img
-                    src={profileForm.stampImageDataUrl}
-                    alt="Timbro ASD"
-                    className="h-16 w-auto object-contain bg-white border border-slate-200 rounded-lg p-1"
-                  />
-                )}
-              </div>
-
-              {/* Firma Presidente */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                    <PenTool className="w-4 h-4 text-blue-700" />
-                    <span>Firma del Presidente / Legale Rappr.</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Firma autografa scansionata per sottoscrivere automaticamente le ricevute.
-                  </p>
-                  <div className="flex items-center gap-2 pt-1">
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg font-semibold cursor-pointer">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>
-                        {profileForm.signatureImageDataUrl
-                          ? 'Sostituisci Firma'
-                          : 'Carica Firma Presidente'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const dataUrl = await compressImageFileToDataUrl(file, 360, 180);
-                          const updated = { ...profileForm, signatureImageDataUrl: dataUrl };
-                          setProfileForm(updated);
-                          onUpdateProfile(updated);
-                          e.target.value = '';
-                        }}
-                        className="hidden"
-                      />
-                    </label>
-                    {profileForm.signatureImageDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const updated = { ...profileForm, signatureImageDataUrl: undefined };
-                          setProfileForm(updated);
-                          onUpdateProfile(updated);
-                        }}
-                        className="text-rose-600 hover:underline text-[11px] font-medium"
-                      >
-                        Rimuovi
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {profileForm.signatureImageDataUrl && (
-                  <img
-                    src={profileForm.signatureImageDataUrl}
-                    alt="Firma Presidente ASD"
-                    className="h-14 w-auto object-contain bg-white border border-slate-200 rounded-lg p-1"
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* Quick Triggers for Custom Google Form Fields & Custom Receipt Template */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-purple-50/50 border border-purple-200">
-              <div className="space-y-0.5">
-                <div className="font-bold text-slate-900">
-                  Personalizzazione Campi Standard Moduli Google & Modello Ricevute
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  Configura le domande standard per bisogni speciali approfonditi nei Google Form e
-                  scegli i campi e i testi fiscali predefiniti per le ricevute PDF.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {onOpenDigitalCardDesigner && (
-                  <button
-                    type="button"
-                    onClick={onOpenDigitalCardDesigner}
-                    className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors shadow-2xs"
-                  >
-                    <CreditCard className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Personalizza Tessera Digitale & Nomi Assicurazioni</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setIsFormBuilderOpen(true)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-purple-900 bg-white hover:bg-purple-100 border border-purple-300 rounded-lg transition-colors shadow-2xs"
-                >
-                  <FileText className="w-3.5 h-3.5 text-purple-700" />
-                  <span>Configura Campi Standard Moduli Google</span>
-                </button>
-                {onOpenReceiptCustomizer && (
-                  <button
-                    type="button"
-                    onClick={onOpenReceiptCustomizer}
-                    className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors shadow-2xs"
-                  >
-                    <Sliders className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Personalizza Campi e Testi Ricevute</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="pt-2 flex justify-end">
-            <button
-              type="submit"
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors shadow-xs"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>Salva Dati della Tua ASD</span>
-            </button>
-          </div>
-        </form>
-      </div>
-      )}
-
-      {/* SECTION 6: RESET TO EMPTY */}
-      {showPart('reset') && (
-      <div className="bg-rose-50/50 p-6 rounded-xl border border-rose-200 shadow-2xs space-y-3">
-        <div>
-          <h4 className="font-bold text-rose-950 text-sm">
-            Reset Gestionale Vuoto per l'Anno Sportivo {appState.profile.activeYear}
-          </h4>
-          <p className="text-xs text-rose-700 mt-0.5">
-            Azzera i flussi di cassa, le prenotazioni e l'anagrafica soci per ripartire con il
-            gestionale pulito.
-          </p>
-        </div>
-        <button
-          onClick={() => {
-            if (
-              confirm(
-                'Confermi il reset del gestionale allo stato vuoto (flussi di cassa e soci azzerati)?'
-              )
-            ) {
-              onResetToDefaults();
-            }
-          }}
-          className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-rose-700 bg-white hover:bg-rose-100 border border-rose-300 rounded-lg transition-colors"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>Azzera e Ripristina Gestionale Vuoto</span>
-        </button>
-      </div>
-      )}
-
       {/* Custom Google Form Field Builder Modal */}
       <GoogleFormBuilderModal
         isOpen={isFormBuilderOpen}
@@ -2196,7 +1777,6 @@ export const BackupView: React.FC<BackupViewProps> = ({
         googleUserEmail={googleUserEmail}
         onSaveStandardFieldsToProfile={(updatedFields) => {
           const updated = { ...appState.profile, formStandardFields: updatedFields };
-          setProfileForm(updated);
           onUpdateProfile(updated);
         }}
         onConfirmGenerateForm={async (params) => {

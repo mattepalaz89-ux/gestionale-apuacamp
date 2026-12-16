@@ -73,6 +73,19 @@ export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
     { textKey: 'grants.guide.drive' },
     { textKey: 'grants.guide.undo' },
   ],
+  gadget: [
+    { textKey: 'gadgets.guide.order', intent: 'new-gadget-order' },
+    { textKey: 'gadgets.guide.rows' },
+    { textKey: 'gadgets.guide.receipt' },
+    { textKey: 'gadgets.guide.catalog' },
+    { textKey: 'gadgets.guide.undo' },
+  ],
+  'dati-associazione': [
+    { textKey: 'settings.guide.wizard', intent: 'open-setup-wizard' },
+    { textKey: 'settings.guide.save' },
+    { textKey: 'settings.guide.year', intent: 'open-year-picker' },
+    { textKey: 'settings.guide.links' },
+  ],
   scadenze: [
     { textKey: 'deadlines.guide.add', intent: 'new-deadline' },
     { textKey: 'deadlines.guide.done' },

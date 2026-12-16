@@ -38,8 +38,12 @@ const CardsView = lazy(() =>
 const EventsView = lazy(() =>
   import('./components/EventsView').then((m) => ({ default: m.EventsView }))
 );
-const GadgetsView = lazy(() =>
-  import('./components/GadgetsView').then((m) => ({ default: m.GadgetsView }))
+const AssociationSection = lazy(() =>
+  import('./settings/AssociationSection').then((m) => ({ default: m.AssociationSection }))
+);
+const ResetSection = lazy(() => import('./settings/ResetSection').then((m) => ({ default: m.ResetSection })));
+const GadgetsSection = lazy(() =>
+  import('./gadgets/GadgetsSection').then((m) => ({ default: m.GadgetsSection }))
 );
 const StaffSection = lazy(() =>
   import('./staff/StaffSection').then((m) => ({ default: m.StaffSection }))
@@ -178,6 +182,7 @@ import { useFormAutoImport } from './events/useFormAutoImport';
 import { restoreStaffMember } from './staff/staffPage';
 import { restoreRole } from './governance/governancePage';
 import { restoreGrant } from './grants/grantsPage';
+import { linkedToOrder, restoreGadgetOrder } from './gadgets/gadgetsPage';
 
 function detectLegalRouteFromLocation(): LegalPageType | null {
   if (typeof window === 'undefined') return null;
@@ -334,6 +339,9 @@ export default function App() {
   const isEditingBlocked = () => !!googleUserEmailRef.current && !driveReadyRef.current;
   // FIX anti-wipe: number of records last seen on Drive (to refuse uploading an empty/shrunk state)
   const lastKnownRemoteCountRef = useRef<number>(0);
+  // Pacchetto D-4: «Azzera gestionale» confermato (dopo la copia di sicurezza) può salvare su Drive un database vuoto
+  // una volta sola; senza questo il blocco anti-cancellazione lasciava su Drive tutti i dati di prima.
+  const allowEmptyOverwriteRef = useRef(false);
   const isHydratingFromDriveRef = useRef<boolean>(false);
   const lastSavedJsonRef = useRef<string>('');
   const initialDefaultJsonRef = useRef<string>('');
@@ -470,7 +478,11 @@ export default function App() {
       throw new Error('DRIVE_NOT_READY');
     }
     // FIX anti-wipe (2): never overwrite a populated remote DB with an empty state
-    if (countAppStateRecords(stateToPush) === 0 && lastKnownRemoteCountRef.current > 0) {
+    if (
+      countAppStateRecords(stateToPush) === 0 &&
+      lastKnownRemoteCountRef.current > 0 &&
+      !allowEmptyOverwriteRef.current
+    ) {
       setDriveSyncState('error');
       throw new Error('EMPTY_OVERWRITE_BLOCKED');
     }
@@ -495,6 +507,7 @@ export default function App() {
       }
       lastSavedJsonRef.current = jsonStr;
       lastKnownRemoteCountRef.current = countAppStateRecords(stateToPush);
+      allowEmptyOverwriteRef.current = false;
       syncBaseRef.current = stateToPush;
       await saveLocalSnapshot(email, stateToPush, stateToPush.version || 1);
       await updateLastSyncedVersion(email, stateToPush.version || 1);
@@ -2310,10 +2323,30 @@ export default function App() {
     }));
   };
 
+  /** Pacchetto D-4: le spunte si applicano allo stato più recente, non a una copia vecchia dell'ordine. */
+  const handleChangeGadgetOrder = (id: string, update: (order: GadgetOrder) => GadgetOrder) => {
+    applyAction('Modifica ordine gadget', (prev) => ({
+      ...prev,
+      gadgetOrders: prev.gadgetOrders.map((o) => (o.id === id ? update(o) : o)),
+    }));
+  };
+
+  // Pacchetto D-4: eliminazione subito, con "Annulla" che rimette l'ordine al suo posto
+  // e ricollega i movimenti di Cassa e le ricevute che erano suoi.
   const handleDeleteGadgetOrder = (id: string) => {
-    applyAction('Eliminazione ordine gadget', (prev) =>
-      deleteGadgetOrderFromState(prev, id)
-    );
+    const index = appStateRef.current.gadgetOrders.findIndex((o) => o.id === id);
+    const removed = appStateRef.current.gadgetOrders[index];
+    if (!removed) return;
+    const links = linkedToOrder(appStateRef.current, id);
+    const applied = applyAction('Eliminazione ordine gadget', (prev) => deleteGadgetOrderFromState(prev, id));
+    if (!applied) return;
+    toast.show({
+      message: t('gadgets.toast.deleted', { child: removed.childName }),
+      tone: 'success',
+      undo: () => {
+        applyAction('Ripristino ordine gadget', (prev) => restoreGadgetOrder(prev, removed, index, links));
+      },
+    });
   };
 
   const handleImportGadgetOrders = (orders: GadgetOrder[]) => {
@@ -2527,7 +2560,7 @@ export default function App() {
   const handleResetToDefaults = () => {
     void runWithGuaranteedPreActionBackup('pre-overwrite', 'Reset gestionale', () => {
       const empty2027 = resetToEmpty2027(googleUserEmail);
-      applyAction('Reset gestionale', () => empty2027);
+      allowEmptyOverwriteRef.current = applyAction('Reset gestionale', () => empty2027);
     });
   };
 
@@ -2754,27 +2787,21 @@ export default function App() {
   const navigateLegacyTab = (tab: NavTab) => navigateToSection(sectionForLegacyTab(tab));
 
   /** Comandi delle azioni della ricerca e di "+ Incasso" (dopo navigateToSection). */
+  // Pacchetto D-4: prima c'era un elenco fisso di comandi e quelli aggiunti dopo Eventi
+  // (Ricevute, Scadenze, Collaboratori, Assemblee, Bandi) cambiavano solo pagina.
+  // Ora ogni comando arriva alla pagina, tranne il menu dell'anno che sta nella testata.
   const runIntent = (intent: AppIntent) => {
-    if (
-      intent === 'new-transaction' ||
-      intent === 'new-expense' ||
-      intent === 'open-funds' ||
-      intent === 'new-recurring' ||
-      intent === 'export-accounting' ||
-      intent === 'open-resolved-alerts' ||
-      intent === 'new-event' ||
-      intent === 'new-booking' ||
-      intent === 'new-member' ||
-      intent === 'open-members-form' ||
-      intent === 'export-members' ||
-      intent === 'cards-to-renew'
-    ) {
-      setPageRequest((prev) => ({ intent, seq: prev.seq + 1, armed: true }));
-    } else if (intent === 'open-year-picker') {
+    if (intent === 'open-year-picker') {
       setIsYearPickerOpen(true);
       // Sul telefono il menu dell'anno sta in cima al menu.
       if (!isDesktop) setIsNavMenuOpen(true);
+      return;
     }
+    if (intent === 'open-setup-wizard') {
+      setIsOnboardingWizardOpen(true);
+      return;
+    }
+    setPageRequest((prev) => ({ intent, seq: prev.seq + 1, armed: true }));
   };
 
   return (
@@ -3140,7 +3167,7 @@ export default function App() {
           )}
 
           {view === 'gadgets' && (
-            <GadgetsView
+            <GadgetsSection
               gadgets={appState.gadgets}
               gadgetOrders={appState.gadgetOrders}
               members={appState.members}
@@ -3149,10 +3176,11 @@ export default function App() {
               onUpdateGadgetItem={handleUpdateGadgetItem}
               onDeleteGadgetItem={handleDeleteGadgetItem}
               onAddGadgetOrder={handleAddGadgetOrder}
-              onUpdateGadgetOrder={handleUpdateGadgetOrder}
+              onChangeGadgetOrder={handleChangeGadgetOrder}
               onDeleteGadgetOrder={handleDeleteGadgetOrder}
               onImportGadgetOrders={handleImportGadgetOrders}
               onOpenReceiptModalForGadget={openReceiptForGadget}
+              newOrderRequest={pageRequest.armed && pageRequest.intent === 'new-gadget-order' ? pageRequest.seq : null}
             />
           )}
 
@@ -3275,7 +3303,26 @@ export default function App() {
             />
           )}
 
-          {view === 'backup' && (
+          {view === 'backup' && activeSection.part === 'association' && (
+            <AssociationSection
+              profile={appState.profile}
+              onChangeProfile={handleChangeProfile}
+              onOpenWizard={() => setIsOnboardingWizardOpen(true)}
+              onOpenYearPicker={() => runIntent('open-year-picker')}
+              onOpenDigitalCard={() =>
+                setDigitalCardModal({
+                  isOpen: true,
+                  member: appState.members[0] || null,
+                })
+              }
+              onOpenReceipts={() => navigateToSection('ricevute-email')}
+              onOpenGoogleForms={() => navigateToSection('importa-esporta')}
+            />
+          )}
+
+          {view === 'backup' && activeSection.part === 'reset' && <ResetSection onReset={handleResetToDefaults} />}
+
+          {view === 'backup' && activeSection.part !== 'association' && activeSection.part !== 'reset' && (
             <BackupView
               part={activeSection.part as BackupViewPart}
               appState={appState}
@@ -3283,21 +3330,12 @@ export default function App() {
               onGoogleSignIn={handleGoogleSignIn}
               onGoogleLogout={handleGoogleLogout}
               onRestoreState={handleRestoreState}
-              onResetToDefaults={handleResetToDefaults}
               onArchiveFiscalYear={handleArchiveFiscalYear}
               onUpdateArchivedYear={handleUpdateArchivedYear}
               onAnonymizeArchivedHealthData={handleAnonymizeArchivedHealthData}
               onUpdateProfile={handleUpdateProfile}
               onImportMembers={handleImportMembers}
               onImportTransactions={handleImportTransactions}
-              onOpenReceiptCustomizer={() => navigateToSection('ricevute-email')}
-              onOpenDigitalCardDesigner={() =>
-                setDigitalCardModal({
-                  isOpen: true,
-                  member: appState.members[0] || null,
-                })
-              }
-              onOpenOnboardingWizard={() => setIsOnboardingWizardOpen(true)}
               localFileName={localFileName}
               lastLocalSavedAt={lastLocalSavedAt}
               onConnectLocalFile={handleConnectLocalFile}

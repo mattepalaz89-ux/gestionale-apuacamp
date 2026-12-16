@@ -129,9 +129,16 @@ describe('GuidePanel', () => {
 
   it('una pagina non ancora convertita mostra la guida di oggi', () => {
     const html = renderToStaticMarkup(
-      <GuidePanel open sectionId="gadget" view="gadgets" onClose={noop} onOpenFullManual={noop} onRunIntent={noop} />,
+      <GuidePanel
+        open
+        sectionId="importa-esporta"
+        view="backup"
+        onClose={noop}
+        onOpenFullManual={noop}
+        onRunIntent={noop}
+      />,
     );
     assert.doesNotMatch(html, /Cosa puoi fare qui/);
-    assert.ok(decoded(html).includes(getPageGuide('gadgets').title));
+    assert.ok(decoded(html).includes(getPageGuide('backup').title));
   });
 });

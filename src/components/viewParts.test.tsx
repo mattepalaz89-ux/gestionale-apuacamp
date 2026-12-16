@@ -55,7 +55,8 @@ const decode = (html: string): string =>
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&');
 
-type BackupPart = 'drive' | 'year' | 'import-export' | 'association' | 'reset';
+// Dati associazione e Azzera gestionale hanno ora pagine loro (pacchetto D-4, src/settings).
+type BackupPart = 'drive' | 'year' | 'import-export';
 
 /** Un testo caratteristico per ogni blocco di BackupView, raggruppati per parte. */
 const BACKUP_BLOCKS: Record<BackupPart, string[]> = {
@@ -67,8 +68,6 @@ const BACKUP_BLOCKS: Record<BackupPart, string[]> = {
     'Ripristina da File Backup',
     'Esporta Contabilità',
   ],
-  association: ['Dati Istituzionali della tua ASD', 'Timbro Ufficiale ASD, Firma Presidente'],
-  reset: ['Reset Gestionale Vuoto'],
 };
 const PARTS = Object.keys(BACKUP_BLOCKS) as BackupPart[];
 
@@ -82,7 +81,6 @@ const renderBackup = (part?: BackupPart): string =>
         onGoogleSignIn={asyncNoop}
         onGoogleLogout={asyncNoop}
         onRestoreState={noop}
-        onResetToDefaults={noop}
         onArchiveFiscalYear={() => null}
         onUpdateProfile={noop}
         onImportMembers={noop}

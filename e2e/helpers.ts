@@ -79,7 +79,7 @@ export async function waitDriveLoaded(p: Page) {
 /** Cambia il nome dell'associazione dalla procedura guidata di "Dati associazione" (una modifica reale ai dati). */
 export async function editAssociationName(p: Page, name: string) {
   await p.getByRole('button', { name: /^Dati associazione$/ }).first().click({ timeout: 3000 });
-  await p.getByRole('button', { name: /Configurazione Guidata/ }).first().click({ timeout: 3000 });
+  await p.getByRole('button', { name: /configurazione guidata/i }).first().click({ timeout: 3000 });
   await fillWizardName(p, name);
 }
 

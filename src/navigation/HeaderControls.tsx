@@ -1,4 +1,4 @@
-import { useId, useRef, type JSX, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, type JSX, type KeyboardEvent } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -63,6 +63,16 @@ function driveStatus(state: DriveLiveSyncState, savedAt: string | null): { icon:
 export function HeaderControls(p: HeaderControlsProps): JSX.Element {
   const menuId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  // Aperto da fuori (ricerca, «Cambia l'anno» in Dati associazione): il fuoco va sull'anno attivo,
+  // così Esc chiude il menu e la tastiera parte da lì.
+  useEffect(() => {
+    if (!p.yearPickerOpen) return;
+    const wrapper = wrapperRef.current;
+    if (!wrapper || wrapper.contains(document.activeElement)) return;
+    wrapper.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+  }, [p.yearPickerOpen]);
 
   const closeYearMenu = (returnFocus: boolean) => {
     p.onYearPickerOpenChange(false);
@@ -85,7 +95,7 @@ export function HeaderControls(p: HeaderControlsProps): JSX.Element {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="relative" onKeyDown={onYearMenuKeyDown}>
+      <div ref={wrapperRef} className="relative" onKeyDown={onYearMenuKeyDown}>
         <button
           ref={triggerRef}
           id="btn-header-year-picker"
