@@ -86,6 +86,20 @@ export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
     { textKey: 'settings.guide.year', intent: 'open-year-picker' },
     { textKey: 'settings.guide.links' },
   ],
+  'drive-backup': [
+    { textKey: 'settings.driveGuide.drive' },
+    { textKey: 'settings.driveGuide.points' },
+    { textKey: 'settings.driveGuide.restore' },
+    { textKey: 'settings.driveGuide.computer' },
+    { textKey: 'settings.driveGuide.folders' },
+  ],
+  'anno-archivio': [
+    { textKey: 'settings.yearGuide.close', intent: 'close-year' },
+    { textKey: 'settings.yearGuide.change', intent: 'open-year-picker' },
+    { textKey: 'settings.yearGuide.archives' },
+    { textKey: 'settings.yearGuide.light' },
+    { textKey: 'settings.yearGuide.privacy' },
+  ],
   scadenze: [
     { textKey: 'deadlines.guide.add', intent: 'new-deadline' },
     { textKey: 'deadlines.guide.done' },

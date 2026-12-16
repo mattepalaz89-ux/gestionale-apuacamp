@@ -13,7 +13,6 @@ import {
   type SectionId,
 } from './navigation/sections';
 import { DESKTOP_QUERY, useMediaQuery } from './navigation/useMediaQuery';
-import type { BackupViewPart } from './components/BackupView';
 import { PageGuideBanner } from './components/PageGuideBanner';
 import { DuplicatesPanel } from './cash/DuplicatesPanel';
 import { SyncConflictModal } from './components/SyncConflictModal';
@@ -42,6 +41,10 @@ const AssociationSection = lazy(() =>
   import('./settings/AssociationSection').then((m) => ({ default: m.AssociationSection }))
 );
 const ResetSection = lazy(() => import('./settings/ResetSection').then((m) => ({ default: m.ResetSection })));
+const DriveSection = lazy(() => import('./settings/DriveSection').then((m) => ({ default: m.DriveSection })));
+const YearArchiveSection = lazy(() =>
+  import('./settings/YearArchiveSection').then((m) => ({ default: m.YearArchiveSection })),
+);
 const GadgetsSection = lazy(() =>
   import('./gadgets/GadgetsSection').then((m) => ({ default: m.GadgetsSection }))
 );
@@ -2523,9 +2526,11 @@ export default function App() {
     return archived;
   };
 
-  const handleAnonymizeArchivedHealthData = (minAgeYears: number = 0): number => {
+  // Pacchetto D-5: restituisce anche come tornare indietro («Annulla» nel messaggio).
+  const handleAnonymizeArchivedHealthData = (minAgeYears: number = 0): { count: number; undo?: () => void } => {
     let totalAnonymized = 0;
-    applyAction('Anonimizzazione dati sanitari negli archivi storici', (prev) => {
+    const before = appStateRef.current.archivedYears;
+    const applied = applyAction('Anonimizzazione dati sanitari negli archivi storici', (prev) => {
       const { updatedArchives: nextArchives, anonymizedMembersCount } =
         anonymizeArchivedHealthData(
           prev.archivedYears,
@@ -2539,7 +2544,13 @@ export default function App() {
         archivedYears: nextArchives,
       };
     });
-    return totalAnonymized;
+    if (!applied || totalAnonymized === 0) return { count: 0 };
+    return {
+      count: totalAnonymized,
+      undo: () => {
+        applyAction('Annullata anonimizzazione dati sanitari', (prev) => ({ ...prev, archivedYears: before }));
+      },
+    };
   };
 
   const handleUpdateArchivedYear = (updatedArch: ArchivedFiscalYear) => {
@@ -2554,6 +2565,21 @@ export default function App() {
   const handleRestoreState = (restored: AppState) => {
     void runWithGuaranteedPreActionBackup('pre-overwrite', 'Ripristino backup', () => {
       applyAction('Ripristino backup', () => restored);
+    });
+  };
+
+  // Pacchetto D-5: ripristino di un punto di Drive, subito (dopo la copia pre-overwrite) e con «Annulla».
+  const handleRestoreDrivePoint = (restored: AppState, when: string) => {
+    void runWithGuaranteedPreActionBackup('pre-overwrite', 'Ripristino backup', () => {
+      const before = appStateRef.current;
+      if (!applyAction('Ripristino backup', () => restored)) return;
+      toast.show({
+        message: t('settings.drive.restored', { when }),
+        tone: 'success',
+        undo: () => {
+          applyAction('Annullato ripristino backup', () => before);
+        },
+      });
     });
   };
 
@@ -2829,7 +2855,7 @@ export default function App() {
           <HeaderControls
             activeYear={appState.profile.activeYear}
             yearOptions={buildYearOptions(appState.profile.activeYear)}
-            onChangeActiveYear={(yr) => handleUpdateProfile({ ...appState.profile, activeYear: yr })}
+            onChangeActiveYear={(yr) => handleChangeProfile(`Anno attivo ${yr}`, (p) => ({ ...p, activeYear: yr }))}
             onOpenYearArchive={() => navigateToSection('anno-archivio')}
             yearPickerOpen={isYearPickerOpen}
             onYearPickerOpenChange={setIsYearPickerOpen}
@@ -3322,24 +3348,45 @@ export default function App() {
 
           {view === 'backup' && activeSection.part === 'reset' && <ResetSection onReset={handleResetToDefaults} />}
 
-          {view === 'backup' && activeSection.part !== 'association' && activeSection.part !== 'reset' && (
-            <BackupView
-              part={activeSection.part as BackupViewPart}
-              appState={appState}
+          {view === 'backup' && activeSection.part === 'drive' && (
+            <DriveSection
+              state={appState}
               googleUserEmail={googleUserEmail}
-              onGoogleSignIn={handleGoogleSignIn}
-              onGoogleLogout={handleGoogleLogout}
-              onRestoreState={handleRestoreState}
+              onGoogleSignIn={() => void handleGoogleSignIn()}
+              onGoogleLogout={() => void handleGoogleLogout()}
+              onReloadFromDrive={() => {
+                if (googleUserEmail) void pullStateFromGoogleDrive(googleUserEmail);
+              }}
+              onChangeProfile={handleChangeProfile}
+              onRestore={handleRestoreDrivePoint}
+              localFileName={localFileName}
+              lastLocalSavedAt={lastLocalSavedAt}
+              onConnectLocalFile={() => void handleConnectLocalFile()}
+              onSaveLocalFile={() => void handleSaveLocalFile()}
+            />
+          )}
+
+          {view === 'backup' && activeSection.part === 'year' && (
+            <YearArchiveSection
+              state={appState}
+              googleUserEmail={googleUserEmail}
               onArchiveFiscalYear={handleArchiveFiscalYear}
               onUpdateArchivedYear={handleUpdateArchivedYear}
-              onAnonymizeArchivedHealthData={handleAnonymizeArchivedHealthData}
+              onAnonymize={handleAnonymizeArchivedHealthData}
+              onChangeProfile={handleChangeProfile}
+              onOpenYearPicker={() => runIntent('open-year-picker')}
+              closeYearRequest={pageRequest.armed && pageRequest.intent === 'close-year' ? pageRequest.seq : null}
+            />
+          )}
+
+          {view === 'backup' && activeSection.part === 'import-export' && (
+            <BackupView
+              appState={appState}
+              googleUserEmail={googleUserEmail}
+              onRestoreState={handleRestoreState}
               onUpdateProfile={handleUpdateProfile}
               onImportMembers={handleImportMembers}
               onImportTransactions={handleImportTransactions}
-              localFileName={localFileName}
-              lastLocalSavedAt={lastLocalSavedAt}
-              onConnectLocalFile={handleConnectLocalFile}
-              onSaveLocalFile={handleSaveLocalFile}
             />
           )}
           </Suspense>

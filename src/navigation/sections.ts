@@ -97,7 +97,8 @@ export type AppIntent =
   | 'new-role'
   | 'new-grant'
   | 'new-gadget-order'
-  | 'open-setup-wizard';
+  | 'open-setup-wizard'
+  | 'close-year';
 
 export interface SectionAction {
   id: string;
@@ -479,6 +480,7 @@ export const SECTIONS: readonly Section[] = [
         id: 'chiudi-anno',
         titleKey: 'nav.actions.anno-archivio.chiudi-anno',
         keywords: ['chiusura', 'archivia', 'nuovo anno'],
+        intent: 'close-year',
       },
       { id: 'anonimizza', titleKey: 'nav.actions.anno-archivio.anonimizza', keywords: ['privacy', 'dati sanitari'] },
     ],

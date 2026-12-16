@@ -23,7 +23,6 @@ import {
 // Redesign tappa 2a — Le pagine contenitore (Archivio, Ricevute) mostrano una parte alla volta.
 
 const noop = () => {};
-const asyncNoop = async () => {};
 
 const appState: AppState = {
   schemaVersion: 1,
@@ -55,33 +54,30 @@ const decode = (html: string): string =>
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&');
 
-// Dati associazione e Azzera gestionale hanno ora pagine loro (pacchetto D-4, src/settings).
-type BackupPart = 'drive' | 'year' | 'import-export';
+// Dati associazione, Azzera (D-4), Drive e backup, Anno e archivio (D-5) hanno pagine loro in src/settings:
+// BackupView è rimasta solo Importa ed esporta.
+const IMPORT_EXPORT_BLOCKS = [
+  'Strumenti Google Sheets',
+  'Modelli Excel Vuoti Scaricabili',
+  'Ripristina da File Backup',
+  'Esporta Contabilità',
+];
+const MOVED_BLOCKS = [
+  'Salvataggio su File Locale PC',
+  'Archivio Cloud Google Drive',
+  'Scarica Backup Sul Computer',
+  'Gestione Multi-Anno',
+  'Annualità Archiviate nello Storico',
+  'btn-quick-year-',
+];
 
-/** Un testo caratteristico per ogni blocco di BackupView, raggruppati per parte. */
-const BACKUP_BLOCKS: Record<BackupPart, string[]> = {
-  drive: ['Salvataggio su File Locale PC', 'Archivio Cloud Google Drive', 'Scarica Backup Sul Computer'],
-  year: ['Gestione Multi-Anno', 'Annualità Archiviate nello Storico'],
-  'import-export': [
-    'Strumenti Google Sheets',
-    'Modelli Excel Vuoti Scaricabili',
-    'Ripristina da File Backup',
-    'Esporta Contabilità',
-  ],
-};
-const PARTS = Object.keys(BACKUP_BLOCKS) as BackupPart[];
-
-const renderBackup = (part?: BackupPart): string =>
+const renderBackup = (): string =>
   decode(
     renderToStaticMarkup(
       <BackupView
-        part={part}
         appState={appState}
         googleUserEmail="segreteria@example.org"
-        onGoogleSignIn={asyncNoop}
-        onGoogleLogout={asyncNoop}
         onRestoreState={noop}
-        onArchiveFiscalYear={() => null}
         onUpdateProfile={noop}
         onImportMembers={noop}
         onImportTransactions={noop}
@@ -89,31 +85,15 @@ const renderBackup = (part?: BackupPart): string =>
     ),
   );
 
-describe('BackupView divisa in parti', () => {
-  it('senza parte mostra tutti i blocchi, come oggi', () => {
+describe('BackupView: solo Importa ed esporta', () => {
+  it('mostra i blocchi di Importa ed esporta', () => {
     const html = renderBackup();
-    for (const text of Object.values(BACKUP_BLOCKS).flat()) assert.ok(html.includes(text), text);
+    for (const text of IMPORT_EXPORT_BLOCKS) assert.ok(html.includes(text), text);
   });
 
-  for (const part of PARTS) {
-    it(`parte "${part}": solo i suoi blocchi`, () => {
-      const html = renderBackup(part);
-      for (const text of BACKUP_BLOCKS[part]) assert.ok(html.includes(text), `manca ${text}`);
-      for (const other of PARTS.filter((p) => p !== part)) {
-        for (const text of BACKUP_BLOCKS[other]) assert.ok(!html.includes(text), `non deve esserci ${text}`);
-      }
-    });
-  }
-
-  it('ogni blocco compare in esattamente una parte', () => {
-    const rendered = PARTS.map(renderBackup);
-    for (const text of Object.values(BACKUP_BLOCKS).flat()) {
-      assert.equal(rendered.filter((html) => html.includes(text)).length, 1, text);
-    }
-  });
-
-  it('la parte "year" non ha il selettore rapido dell\'anno', () => {
-    assert.ok(!renderBackup('year').includes('btn-quick-year-'));
+  it('non mostra più Drive e backup né Anno e archivio (ora in src/settings)', () => {
+    const html = renderBackup();
+    for (const text of MOVED_BLOCKS) assert.ok(!html.includes(text), text);
   });
 });
 

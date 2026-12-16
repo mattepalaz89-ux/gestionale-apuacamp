@@ -7,7 +7,7 @@
 // authFailSave=1 (primo salvataggio con sessione scaduta), noDb=1 (nessun database su Drive).
 export * from '../../src/services/googleWorkspace';
 import { DRIVE_CATEGORY_FOLDERS, DRIVE_ROOT_FOLDER_NAME } from '../../src/services/googleWorkspace';
-import { createDefaultAppState, serializeAppStateCompact } from '../../src/utils/storage';
+import { createDefaultAppState, hydrateAppState, serializeAppStateCompact } from '../../src/utils/storage';
 
 export const SEED_MEMBERS = 250;
 export const SEED_VERSION = 400;
@@ -47,11 +47,56 @@ export const initAuth = (_ok?: any, fail?: () => void) => {
 };
 export const googleSignIn = async () => ({ user: { email: 'segreteria@example.org' } as any, accessToken: 'fake' });
 export const logout = async () => {};
-export async function ensureGestionaleDriveStructure(): Promise<any> { return {}; }
+// «Gestionale ASD» con le 7 sottocartelle, con link finti (pagina Drive e backup).
+export async function ensureGestionaleDriveStructure(): Promise<any> {
+  await sleep(50);
+  drive.log.push({ t: Date.now(), op: 'FOLDERS' });
+  const link = (id: string) => ({ id, name: id, mimeType: 'application/vnd.google-apps.folder', webViewLink: 'https://drive.example/' + id });
+  const subfolders: any = {};
+  for (const key of Object.keys(DRIVE_CATEGORY_FOLDERS)) subfolders[key] = link('folder-' + key);
+  return { rootFolder: link('root'), subfolders };
+}
 export async function pruneOldDailyBackups(): Promise<any> { return 0; }
+// Punti di ripristino: ogni copia resta in memoria (window.__drive.backups) e si può elencare, scaricare, ripristinare.
 export async function createDriveBackupSnapshot(state: any, reason: string): Promise<any> {
   drive.log.push({ t: Date.now(), op: 'BACKUP:' + reason, members: (state?.members || []).length });
-  return { id: 'b' + Date.now(), name: 'backup_' + reason };
+  drive.backups = drive.backups || [];
+  const id = 'b' + (drive.backups.length + 1);
+  const entry = {
+    id,
+    name: 'backup_' + reason + '_' + id + '.json',
+    reason,
+    version: state?.version || 1,
+    modifiedTime: nowIso(),
+    webViewLink: 'https://drive.example/' + id,
+  };
+  drive.backups.push({ ...entry, content: JSON.stringify(state) });
+  return entry;
+}
+export async function listDriveBackups(): Promise<any[]> {
+  await sleep(50);
+  return [...(drive.backups || [])].reverse().map(({ content: _c, ...entry }: any) => entry);
+}
+export async function loadDriveBackupById(id: string): Promise<any> {
+  await sleep(50);
+  const b = (drive.backups || []).find((x: any) => x.id === id);
+  if (!b) throw new Error('NOT_FOUND');
+  return hydrateAppState(JSON.parse(b.content));
+}
+// Archivi degli anni chiusi su Drive (un file per anno).
+export async function saveArchivedYearFileToDrive(archivedYear: any): Promise<any> {
+  await sleep(50);
+  drive.archives = drive.archives || {};
+  const fileId = 'archivio_' + archivedYear.year;
+  drive.archives[fileId] = JSON.stringify(archivedYear);
+  drive.log.push({ t: Date.now(), op: 'ARCHIVE:' + archivedYear.year });
+  return { fileId, webViewLink: 'https://drive.example/' + fileId };
+}
+export async function loadArchivedYearFileFromDrive(fileId: string): Promise<any> {
+  await sleep(50);
+  const text = (drive.archives || {})[fileId];
+  if (!text) throw new Error('NOT_FOUND');
+  return JSON.parse(text);
 }
 export async function checkDriveFileVersion(id: string): Promise<any> {
   return { id, version: String(drive.version), modifiedTime: nowIso(), trashed: false };

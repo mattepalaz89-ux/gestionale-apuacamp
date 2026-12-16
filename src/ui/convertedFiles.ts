@@ -154,6 +154,12 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/settings/associationPage.ts',
   'src/settings/AssociationSection.tsx',
   'src/settings/ResetSection.tsx',
+  // Pacchetto D-5 — Drive e backup (2b-13b), Anno e archivio (2b-13c).
+  'src/settings/drivePage.ts',
+  'src/settings/DriveSection.tsx',
+  'src/settings/yearArchivePage.ts',
+  'src/settings/YearArchiveSection.tsx',
+  'src/settings/CloseYearPanel.tsx',
   // Pacchetto D-2 — Scadenze (2b-8), Staff e compensi (2b-9).
   'src/deadlines/deadlinesPage.ts',
   'src/deadlines/DeadlinesList.tsx',
