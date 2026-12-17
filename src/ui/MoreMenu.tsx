@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { MoreHorizontal, type LucideIcon } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { Icon } from './Icon';
@@ -34,6 +35,10 @@ export function MoreMenu({ label, items, iconOnly = false, size = 'md' }: MoreMe
   const [open, setOpen] = useState(false);
   // Il menu è "fixed": nessun contenitore che scorre (es. una tabella) può tagliarlo.
   const [position, setPosition] = useState<CSSProperties>({});
+  // Pacchetto D-7: il menu si apre in un portale (nella finestra aperta, se c'è, altrimenti nella pagina).
+  // Dentro una cella "sticky" restava sotto la riga successiva e le ultime voci non si potevano premere.
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -72,7 +77,8 @@ export function MoreMenu({ label, items, iconOnly = false, size = 'md' }: MoreMe
     focusItem(enabled[0]);
     // Un clic fuori dal menu lo chiude senza spostare il focus.
     const handlePointerDown = (e: PointerEvent) => {
-      if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!wrapperRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
     };
     // Scorrendo la pagina o la tabella il menu segue il pulsante.
     const handleScroll = () => setPosition(menuPosition());
@@ -119,7 +125,10 @@ export function MoreMenu({ label, items, iconOnly = false, size = 'md' }: MoreMe
   };
 
   const toggle = () => {
-    if (!open) setPosition(menuPosition());
+    if (!open) {
+      setPosition(menuPosition());
+      setHost(triggerRef.current?.closest('dialog') ?? document.body);
+    }
     setOpen((o) => !o);
   };
 
@@ -156,40 +165,44 @@ export function MoreMenu({ label, items, iconOnly = false, size = 'md' }: MoreMe
           {label ?? t('common.actions.more')}
         </Button>
       )}
-      {open && (
-        <div
-          id={menuId}
-          role="menu"
-          onKeyDown={handleKeyDown}
-          style={position}
-          className="fixed z-50 min-w-48 rounded-control border border-border bg-surface py-1 shadow-sm"
-        >
-          {items.map((item, i) => (
-            <button
-              key={item.id}
-              id={item.domId}
-              ref={(el) => {
-                itemRefs.current[i] = el;
-              }}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              aria-disabled={item.disabled || undefined}
-              onClick={() => select(item)}
-              className={`${ITEM_BASE} ${
-                item.disabled
-                  ? 'cursor-not-allowed text-muted-foreground'
-                  : item.tone === 'danger'
-                    ? 'text-danger hover:bg-danger-soft'
-                    : 'text-foreground hover:bg-surface-muted'
-              }`}
-            >
-              {item.icon && <Icon icon={item.icon} />}
-              {item.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {open &&
+        host &&
+        createPortal(
+          <div
+            ref={menuRef}
+            id={menuId}
+            role="menu"
+            onKeyDown={handleKeyDown}
+            style={position}
+            className="fixed z-50 min-w-48 rounded-control border border-border bg-surface py-1 shadow-sm"
+          >
+            {items.map((item, i) => (
+              <button
+                key={item.id}
+                id={item.domId}
+                ref={(el) => {
+                  itemRefs.current[i] = el;
+                }}
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                aria-disabled={item.disabled || undefined}
+                onClick={() => select(item)}
+                className={`${ITEM_BASE} ${
+                  item.disabled
+                    ? 'cursor-not-allowed text-muted-foreground'
+                    : item.tone === 'danger'
+                      ? 'text-danger hover:bg-danger-soft'
+                      : 'text-foreground hover:bg-surface-muted'
+                }`}
+              >
+                {item.icon && <Icon icon={item.icon} />}
+                {item.label}
+              </button>
+            ))}
+          </div>,
+          host,
+        )}
     </div>
   );
 }

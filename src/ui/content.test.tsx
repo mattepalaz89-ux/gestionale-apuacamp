@@ -127,3 +127,22 @@ describe('Skeleton', () => {
     assert.equal(renderToStaticMarkup(<Skeleton />).match(/animate-pulse/g)?.length, 3);
   });
 });
+
+describe('SidePanel', () => {
+  it('pannello normale stretto; "wide" per le finestre con il documento accanto (pacchetto D-7)', async () => {
+    const { SidePanel } = await import('./SidePanel');
+    const normal = renderToStaticMarkup(
+      <SidePanel open title="Prova" onClose={() => {}}>
+        x
+      </SidePanel>,
+    );
+    const wide = renderToStaticMarkup(
+      <SidePanel open title="Prova" size="wide" onClose={() => {}}>
+        x
+      </SidePanel>,
+    );
+    assert.match(normal, /sm:max-w-md/);
+    assert.doesNotMatch(wide, /sm:max-w-md/);
+    assert.match(wide, /lg:max-w-6xl/);
+  });
+});

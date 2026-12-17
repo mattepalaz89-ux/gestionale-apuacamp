@@ -119,4 +119,28 @@
     background: white !important;
     color: black !important;
   }
+  /* Pacchetto D-7: con la finestra di emissione aperta si stampa solo il documento, non la pagina dietro. */
+  body:has(#printable-receipt) * {
+    visibility: hidden;
+  }
+  body:has(#printable-receipt) #printable-receipt,
+  body:has(#printable-receipt) #printable-receipt * {
+    visibility: visible;
+  }
+  body:has(#printable-receipt) #root > :not(:has(#printable-receipt)),
+  body:has(#printable-receipt) dialog[open] > div > :not(:has(#printable-receipt)) {
+    display: none !important;
+  }
+  body:has(#printable-receipt) dialog[open],
+  body:has(#printable-receipt) dialog[open] * {
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  body:has(#printable-receipt) dialog[open] {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+  }
 }

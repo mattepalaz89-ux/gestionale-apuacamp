@@ -486,7 +486,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
         onDownloadTemplate={() => downloadEmptyExcelTemplate('soci', profile.name, profile.activeYear)}
         onExportCsv={() => exportMembersToCSV(filteredMembers, profile.name)}
         onOpenSheet={() => window.open(profile.membersGoogleSheetUrl, '_blank', 'noopener')}
-        onOpenDigitalCardDesigner={onOpenDigitalCardModal ? () => onOpenDigitalCardModal(members[0]) : undefined}
+        onOpenDigitalCardDesigner={onOpenDigitalCardModal ? () => onOpenDigitalCardModal() : undefined}
         onClearRegistry={() => setIsClearConfirmOpen(true)}
       />
 

@@ -164,4 +164,4 @@ export async function openFirstMemberReceipt(p: Page) {
   await expect(receiptDownloadButton(p)).toBeVisible();
 }
 
-export const receiptDownloadButton = (p: Page) => p.getByRole('button', { name: /Scarica PDF con Overlay/ });
+export const receiptDownloadButton = (p: Page) => p.locator('#btn-receipt-download');

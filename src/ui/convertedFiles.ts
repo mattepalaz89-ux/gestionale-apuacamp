@@ -190,4 +190,15 @@ export const CONVERTED_FILES: readonly string[] = [
   'src/grants/GrantsList.tsx',
   'src/grants/GrantForms.tsx',
   'src/grants/GrantsSection.tsx',
+  // Pacchetto D-7 — finestra di emissione delle ricevute e tessera digitale.
+  // ReceiptDocument.tsx e DigitalCardPreview.tsx restano fuori di proposito: imitano il PDF e la tessera stampati.
+  'src/receipts/receiptIssue.ts',
+  'src/receipts/ReceiptIssuePanel.tsx',
+  'src/receipts/ReceiptLinesEditor.tsx',
+  'src/receipts/ReceiptCustomizeSection.tsx',
+  'src/receipts/ReceiptEmailSection.tsx',
+  'src/cards/digitalCardPanel.ts',
+  'src/cards/digitalCardDesign.ts',
+  'src/cards/DigitalCardPanel.tsx',
+  'src/cards/DigitalCardDesigner.tsx',
 ];

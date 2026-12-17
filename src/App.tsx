@@ -69,12 +69,12 @@ const ReceiptSettingsSection = lazy(() =>
 const ReceiptsSection = lazy(() =>
   import('./receipts/ReceiptsSection').then((m) => ({ default: m.ReceiptsSection }))
 );
-const ReceiptModal = lazy(() =>
-  import('./components/ReceiptModal').then((m) => ({ default: m.ReceiptModal }))
+const ReceiptIssuePanel = lazy(() =>
+  import('./receipts/ReceiptIssuePanel').then((m) => ({ default: m.ReceiptIssuePanel })),
 );
-const DigitalMemberCardModal = lazy(() =>
-  import('./components/DigitalMemberCardModal').then((m) => ({
-    default: m.DigitalMemberCardModal,
+const DigitalCardPanel = lazy(() =>
+  import('./cards/DigitalCardPanel').then((m) => ({
+    default: m.DigitalCardPanel,
   }))
 );
 
@@ -367,13 +367,19 @@ export default function App() {
   });
 
   // Digital Membership Card Modal State
+  // Pacchetto D-7: «card» se si apre da un socio, altrimenti «design» (modello della tessera).
   const [digitalCardModal, setDigitalCardModal] = useState<{
     isOpen: boolean;
-    member?: Member | null;
+    mode: 'card' | 'design';
+    memberId?: string;
   }>({
     isOpen: false,
-    member: null,
+    mode: 'design',
   });
+  const openDigitalCard = (member?: Member) =>
+    setDigitalCardModal(
+      member ? { isOpen: true, mode: 'card', memberId: member.id } : { isOpen: true, mode: 'design' },
+    );
 
   // Sync Conflict & Multiple DB Candidates Modal State (Phase 1.2 & 1.1)
   const [syncConflictModal, setSyncConflictModal] = useState<{
@@ -2089,6 +2095,14 @@ export default function App() {
     }));
   };
 
+  // Pacchetto D-7: modifica di un socio a partire dalla versione più recente (serve agli «Annulla» mirati).
+  const handleChangeMember = (label: string, id: string, update: (member: Member) => Member) => {
+    applyAction(label, (prev) => ({
+      ...prev,
+      members: prev.members.map((m) => (m.id === id ? update(m) : m)),
+    }));
+  };
+
   const handleDeleteMember = (id: string) => {
     // Redesign 2b-5b: eliminazione subito, con "Annulla" per 5 secondi che rimette il socio e
     // i collegamenti di movimenti, iscrizioni, ordini e ricevute (non l'Annulla globale).
@@ -2320,13 +2334,6 @@ export default function App() {
     });
   };
 
-  const handleUpdateGadgetOrder = (updated: GadgetOrder) => {
-    applyAction('Modifica ordine gadget', (prev) => ({
-      ...prev,
-      gadgetOrders: prev.gadgetOrders.map((o) => (o.id === updated.id ? updated : o)),
-    }));
-  };
-
   /** Pacchetto D-4: le spunte si applicano allo stato più recente, non a una copia vecchia dell'ordine. */
   const handleChangeGadgetOrder = (id: string, update: (order: GadgetOrder) => GadgetOrder) => {
     applyAction('Modifica ordine gadget', (prev) => ({
@@ -2466,8 +2473,13 @@ export default function App() {
   };
 
   // Redesign 2b-8: modifica del profilo a partire da quello più recente (serve all'«Annulla» delle Scadenze).
-  const handleChangeProfile = (label: string, update: (profile: AssociationProfile) => AssociationProfile) => {
-    applyAction(label, (prev) => ({ ...prev, profile: update(prev.profile) }));
+  // Pacchetto D-7: `recordUndo: false` per le modifiche continue (cursori, testo) del modello della tessera.
+  const handleChangeProfile = (
+    label: string,
+    update: (profile: AssociationProfile) => AssociationProfile,
+    options?: { recordUndo?: boolean },
+  ) => {
+    applyAction(label, (prev) => ({ ...prev, profile: update(prev.profile) }), options);
   };
 
   const handleArchiveFiscalYear = async (
@@ -2718,6 +2730,23 @@ export default function App() {
         transactions: nextTransactions,
       };
     });
+  };
+
+  // Pacchetto D-7: dopo l'invio della ricevuta con Gmail, solo il segno «email inviata» sull'iscrizione o
+  // sull'ordine più recenti (prima si riscriveva tutta la copia aperta nella finestra).
+  const handleMarkReceiptEmailSent = (target: { bookingId?: string; gadgetOrderId?: string }) => {
+    const sentAt = new Date().toISOString();
+    applyAction('Email della ricevuta inviata', (prev) => ({
+      ...prev,
+      bookings: target.bookingId
+        ? prev.bookings.map((b) => (b.id === target.bookingId ? { ...b, confirmationEmailSent: true } : b))
+        : prev.bookings,
+      gadgetOrders: target.gadgetOrderId
+        ? prev.gadgetOrders.map((o) =>
+            o.id === target.gadgetOrderId ? { ...o, confirmationEmailSent: true, confirmationEmailSentAt: sentAt } : o
+          )
+        : prev.gadgetOrders,
+    }));
   };
 
   // Aggiornamento automatico in background (fine caricamento PDF su Drive): tocca solo il
@@ -3164,12 +3193,7 @@ export default function App() {
                   ? { intent: pageRequest.intent, seq: pageRequest.seq }
                   : null
               }
-              onOpenDigitalCardModal={(member) =>
-                setDigitalCardModal({
-                  isOpen: true,
-                  member: member || appState.members[0] || null,
-                })
-              }
+              onOpenDigitalCardModal={openDigitalCard}
               onOpenRenewals={() => {
                 navigateToSection('tessere');
                 runIntent('cards-to-renew');
@@ -3188,12 +3212,7 @@ export default function App() {
               onAddMember={handleAddMember}
               onUpdateMember={handleUpdateMember}
               onAddTransaction={handleAddTransaction}
-              onOpenDigitalCardModal={(member) =>
-                setDigitalCardModal({
-                  isOpen: true,
-                  member: member || appState.members[0] || null,
-                })
-              }
+              onOpenDigitalCardModal={openDigitalCard}
               onSelectMemberForReceipt={openReceiptForMember}
               onNavigateToMembers={() => navigateToSection('soci')}
               cardsRequest={
@@ -3379,12 +3398,7 @@ export default function App() {
               onChangeProfile={handleChangeProfile}
               onOpenWizard={() => setIsOnboardingWizardOpen(true)}
               onOpenYearPicker={() => runIntent('open-year-picker')}
-              onOpenDigitalCard={() =>
-                setDigitalCardModal({
-                  isOpen: true,
-                  member: appState.members[0] || null,
-                })
-              }
+              onOpenDigitalCard={() => openDigitalCard()}
               onOpenReceipts={() => navigateToSection('ricevute-email')}
               onOpenGoogleForms={() => navigateToSection('importa-esporta')}
             />
@@ -3737,10 +3751,12 @@ export default function App() {
       {/* Global Receipt & Estimate Modal (Lazy-loaded on open) */}
       {receiptModal.isOpen && (
         <Suspense fallback={null}>
-          <ReceiptModal
-            isOpen={receiptModal.isOpen}
+          <ReceiptIssuePanel
             onClose={() => setReceiptModal({ isOpen: false })}
-            member={receiptModal.member}
+            member={
+              (receiptModal.member && appState.members.find((m) => m.id === receiptModal.member?.id)) ||
+              receiptModal.member
+            }
             booking={receiptModal.booking}
             transaction={receiptModal.transaction}
             gadgetOrder={receiptModal.gadgetOrder}
@@ -3751,13 +3767,24 @@ export default function App() {
             gadgets={appState.gadgets}
             googleUserEmail={googleUserEmail}
             profile={appState.profile}
-            onUpdateProfile={handleUpdateProfile}
-            onUpdateMember={handleUpdateMember}
-            onUpdateBooking={handleUpdateBooking}
-            onUpdateGadgetOrder={handleUpdateGadgetOrder}
+            onChangeProfile={handleChangeProfile}
+            onChangeMember={handleChangeMember}
             onIssueReceipt={handleIssueReceipt}
             onUpdateReceiptDriveLink={handleUpdateReceiptDriveLink}
-            onOpenFullConfigPanel={() => navigateToSection('ricevute-email')}
+            onMarkEmailSent={handleMarkReceiptEmailSent}
+            onOpenRegistry={() => {
+              setReceiptModal({ isOpen: false });
+              navigateToSection('ricevute');
+            }}
+            onOpenSettings={() => {
+              setReceiptModal({ isOpen: false });
+              navigateToSection('ricevute-email');
+            }}
+            onOpenStampSettings={() => {
+              setReceiptModal({ isOpen: false });
+              navigateToSection('ricevute-email');
+              runIntent('open-receipt-stamp');
+            }}
           />
         </Suspense>
       )}
@@ -3765,14 +3792,14 @@ export default function App() {
       {/* Global Digital Membership Card Generator & Template Designer Modal (Lazy-loaded on open) */}
       {digitalCardModal.isOpen && (
         <Suspense fallback={null}>
-          <DigitalMemberCardModal
-            isOpen={digitalCardModal.isOpen}
-            onClose={() => setDigitalCardModal({ isOpen: false, member: null })}
-            member={digitalCardModal.member}
+          <DigitalCardPanel
+            onClose={() => setDigitalCardModal({ isOpen: false, mode: 'design' })}
+            mode={digitalCardModal.mode}
+            memberId={digitalCardModal.memberId}
             members={appState.members}
             profile={appState.profile}
-            onUpdateProfile={handleUpdateProfile}
-            onUpdateMember={handleUpdateMember}
+            onChangeProfile={handleChangeProfile}
+            onChangeMember={handleChangeMember}
           />
         </Suspense>
       )}
