@@ -87,7 +87,7 @@ test.describe('Intestazione e guida della pagina', () => {
     await help.click();
     const dialog = page.getByRole('dialog', { name: 'Guida della pagina' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(/Flusso di Cassa/).first()).toBeVisible();
+    await expect(dialog.getByText(/Registra un incasso/).first()).toBeVisible();
     await dialog.getByRole('button', { name: 'Guida completa' }).click();
     await expect(dialog).toBeHidden();
     await expect(section).toContainText('manuale: 1');

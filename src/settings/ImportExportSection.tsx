@@ -25,7 +25,7 @@ import {
   uploadFileToDrive,
 } from '../services/googleWorkspace';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
-import { GoogleFormBuilderModal } from '../components/GoogleFormBuilderModal';
+import { FormFieldsPanel } from '../forms/FormFieldsPanel';
 import { Button, IconButton } from '../ui/Button';
 import { CONTROL_CLASS, Field } from '../ui/Field';
 import { useToast } from '../ui/Toast';
@@ -514,19 +514,17 @@ export function ImportExportSection(props: ImportExportSectionProps): JSX.Elemen
         )}
       </section>
 
-      <GoogleFormBuilderModal
-        isOpen={formBuilderOpen}
+      <FormFieldsPanel
+        open={formBuilderOpen}
         onClose={() => setFormBuilderOpen(false)}
-        initialFormType="tesseramento"
-        initialTitle={formTitle}
-        initialDescription={formDescription}
+        formType="tesseramento"
+        title={formTitle}
+        description={formDescription}
         profile={profile}
         googleUserEmail={googleUserEmail}
-        onSaveStandardFieldsToProfile={(fields) =>
-          props.onChangeProfile('Campi del modulo Google', (p) => ({ ...p, formStandardFields: fields }))
-        }
-        onConfirmGenerateForm={createForm}
-        isGenerating={busy === 'form'}
+        onChangeProfile={props.onChangeProfile}
+        onGenerate={createForm}
+        generating={busy === 'form'}
       />
     </div>
   );

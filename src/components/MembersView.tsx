@@ -18,7 +18,7 @@ import {
   createAndPopulateSpreadsheet,
   updateMembersGoogleSheet,
 } from '../services/googleWorkspace';
-import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
+import { FormFieldsPanel } from '../forms/FormFieldsPanel';
 import { ConsentPanel } from '../members/ConsentPanel';
 import { getInsuranceDisplayLabel } from '../utils/digitalCard';
 import { isMemberFormEmailSent } from '../utils/finance';
@@ -73,6 +73,8 @@ interface MembersViewProps {
   onUpdateMember: (member: Member) => void;
   onDeleteMember: (id: string) => void;
   onUpdateProfile: (profile: AssociationProfile) => void;
+  /** Applica la modifica al profilo più recente (due persone sullo stesso account). */
+  onChangeProfile: (label: string, update: (profile: AssociationProfile) => AssociationProfile) => void;
   onAddTransaction: (tx: Omit<CashTransaction, 'id'>) => void;
   onSelectMemberForReceipt: (member: Member) => void;
   onOpenDigitalCardModal?: (member?: Member) => void;
@@ -91,6 +93,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onUpdateMember,
   onDeleteMember,
   onUpdateProfile,
+  onChangeProfile,
   onAddTransaction,
   onSelectMemberForReceipt,
   onOpenDigitalCardModal,
@@ -634,22 +637,18 @@ export const MembersView: React.FC<MembersViewProps> = ({
         onUpdateProfile={onUpdateProfile}
       />
 
-      {/* Custom Google Form Field Builder Modal */}
-      <GoogleFormBuilderModal
-        isOpen={isFormBuilderOpen}
+      {/* Domande del Modulo Google dei soci (redesign D-8) */}
+      <FormFieldsPanel
+        open={isFormBuilderOpen}
         onClose={() => setIsFormBuilderOpen(false)}
-        initialFormType="tesseramento"
-        initialTitle={`Modulo Iscrizione & Anagrafica Soci ${profile.activeYear} - ${profile.name}`}
-        initialDescription="Compila i dati anagrafici del partecipante e del genitore, indica in modo approfondito eventuali allergie o bisogni speciali e scegli la copertura assicurativa."
+        formType="tesseramento"
+        title={`Modulo Iscrizione & Anagrafica Soci ${profile.activeYear} - ${profile.name}`}
+        description="Compila i dati anagrafici del partecipante e del genitore, indica in modo approfondito eventuali allergie o bisogni speciali e scegli la copertura assicurativa."
         profile={profile}
         googleUserEmail={googleUserEmail}
-        onSaveStandardFieldsToProfile={(updatedFields) =>
-          onUpdateProfile({ ...profile, formStandardFields: updatedFields })
-        }
-        onConfirmGenerateForm={async (params) => {
-          await handleCreateAndLinkGoogleFormSoci(params);
-        }}
-        isGenerating={isSyncingGoogle}
+        onChangeProfile={onChangeProfile}
+        onGenerate={handleCreateAndLinkGoogleFormSoci}
+        generating={isSyncingGoogle}
       />
     </div>
   );

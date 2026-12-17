@@ -50,7 +50,6 @@ import {
   resolveEmailTemplates,
   resolveDynamicTextPlaceholders,
 } from './formAndReceiptTemplates';
-import { getPageGuide, getAllPageGuides } from './pageGuides';
 import {
   detectDuplicateTransactions,
   detectDuplicatesForNewTransactions,
@@ -540,15 +539,6 @@ describe('Excel / CSV & Google Form Importer + Custom Form/Receipt Templates', (
     assert.ok(resolvedText.includes('RSSMRC16D12F205K'));
     assert.ok(resolvedText.includes('2027'));
 
-    const allGuides = getAllPageGuides();
-    assert.equal(allGuides.length, 12);
-    assert.equal(getPageGuide('cards').tabId, 'cards');
-    for (const g of allGuides) {
-      assert.ok(g.title.length > 5);
-      assert.ok(g.features.length >= 2);
-      assert.ok(g.proTips.length >= 1);
-      assert.equal(getPageGuide(g.tabId).tabId, g.tabId);
-    }
   });
 });
 

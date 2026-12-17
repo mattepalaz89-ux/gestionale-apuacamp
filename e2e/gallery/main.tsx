@@ -60,7 +60,8 @@ function HeaderDemo() {
       </PageHeader>
       <GuidePanel
         open={guideOpen}
-        view="cashflow"
+        sectionId="cassa"
+        onRunIntent={() => {}}
         onClose={() => setGuideOpen(false)}
         onOpenFullManual={() => setManual((n) => n + 1)}
       />

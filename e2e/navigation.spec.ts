@@ -144,7 +144,7 @@ test.describe('Computer (1280 px)', () => {
     await expect(panel).toBeVisible();
     await panel.getByRole('button', { name: 'Guida completa' }).click();
     await expect(panel).toBeHidden();
-    await expect(page.getByRole('heading', { name: /Manuale Operativo Completo/ })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Guida completa' })).toBeVisible();
   });
 
   test('la vecchia casella "Cerca socio, tessera…" non c\'è più', async ({ page }) => {

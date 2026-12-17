@@ -5,7 +5,6 @@ import { SectionNav } from './SectionNav';
 import { BottomBar } from './BottomBar';
 import { PageHeader } from './PageHeader';
 import { GuidePanel } from './GuidePanel';
-import { getPageGuide } from '../utils/pageGuides';
 import { t } from '../i18n';
 
 // Redesign tappa 2a — Menu delle sezioni e barra in basso.
@@ -118,27 +117,19 @@ const decoded = (html: string): string =>
 describe('GuidePanel', () => {
   it('Eventi: "Cosa puoi fare qui", 5 righe, due con un pulsante', () => {
     const html = renderToStaticMarkup(
-      <GuidePanel open sectionId="eventi" view="events" onClose={noop} onOpenFullManual={noop} onRunIntent={noop} />,
+      <GuidePanel open sectionId="eventi" onClose={noop} onOpenFullManual={noop} onRunIntent={noop} />,
     );
     assert.match(html, />Cosa puoi fare qui</);
     assert.equal((html.match(/<li/g) ?? []).length, 5);
     const rowButtons = buttons(html).filter((b) => /Crea un nuovo evento|Aggiungi un iscritto/.test(text(b)));
     assert.equal(rowButtons.length, 2);
-    assert.ok(!decoded(html).includes(getPageGuide('events').overview.slice(0, 40)));
   });
 
-  it('una pagina non ancora convertita mostra la guida di oggi', () => {
+  it('Azzera: anche questa pagina ha la sua guida nuova', () => {
     const html = renderToStaticMarkup(
-      <GuidePanel
-        open
-        sectionId="azzera"
-        view="backup"
-        onClose={noop}
-        onOpenFullManual={noop}
-        onRunIntent={noop}
-      />,
+      <GuidePanel open sectionId="azzera" onClose={noop} onOpenFullManual={noop} onRunIntent={noop} />,
     );
-    assert.doesNotMatch(html, /Cosa puoi fare qui/);
-    assert.ok(decoded(html).includes(getPageGuide('backup').title));
+    assert.match(html, />Cosa puoi fare qui</);
+    assert.ok(decoded(html).includes('Azzera il gestionale'));
   });
 });

@@ -83,20 +83,12 @@ export async function editAssociationName(p: Page, name: string) {
   await fillWizardName(p, name);
 }
 
-/** Compila il primo campo della procedura guidata e la porta fino al salvataggio. */
+/** Configurazione guidata: scrive il nome dell'associazione e salva. */
 export async function fillWizardName(p: Page, name: string) {
-  const dialog = p.locator('div.fixed.inset-0');
-  await p.locator('.fixed input[type=text], .fixed input:not([type])').first().fill(name);
-  for (let i = 0; i < 8; i++) {
-    const done = dialog.getByRole('button', { name: /Salva|Completa|Fine|Conferma/i }).last();
-    if (await done.isVisible().catch(() => false)) {
-      await done.click();
-      return;
-    }
-    await dialog.getByRole('button', { name: /Avanti/ }).last().click();
-    await p.waitForTimeout(200);
-  }
-  throw new Error('Procedura guidata: pulsante di salvataggio non trovato');
+  const panel = p.getByRole('dialog', { name: 'Configurazione guidata' });
+  await panel.getByRole('textbox', { name: "Nome dell'associazione", exact: true }).fill(name);
+  await panel.getByRole('button', { name: 'Salva la configurazione' }).click();
+  await expect(panel).toBeHidden();
 }
 
 /**
@@ -146,7 +138,7 @@ export async function seedLocalCopy(
   }
 }
 
-export const conflictUseDriveButton = (p: Page) => p.getByRole('button', { name: 'Usa Versione Google Drive' });
+export const conflictUseDriveButton = (p: Page) => p.getByRole('button', { name: 'Usa i dati di Google Drive' });
 
 // --- Ricevute ----------------------------------------------------------------
 

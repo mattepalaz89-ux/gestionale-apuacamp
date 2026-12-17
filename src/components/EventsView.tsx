@@ -30,7 +30,7 @@ import {
   DRIVE_ROOT_FOLDER_NAME,
   DRIVE_CATEGORY_FOLDERS,
 } from '../services/googleWorkspace';
-import { GoogleFormBuilderModal } from './GoogleFormBuilderModal';
+import { FormFieldsPanel } from '../forms/FormFieldsPanel';
 import type { FormImportResult, FormResponseRow } from '../events/formImport';
 import { EventHeader } from '../events/EventHeader';
 import { ParticipantsSection } from '../events/ParticipantsSection';
@@ -88,6 +88,8 @@ interface EventsViewProps {
   /** Scollega o elimina un costo / compenso dell'evento con il messaggio Annulla (App). */
   onRemoveEventTransaction?: (id: string, mode: 'unlink' | 'delete') => void;
   onUpdateProfile?: (profile: AssociationProfile) => void;
+  /** Applica la modifica al profilo più recente (due persone sullo stesso account). */
+  onChangeProfile?: (label: string, update: (profile: AssociationProfile) => AssociationProfile) => void;
   onOpenReceiptModalForBooking: (booking: EventBooking, member?: Member) => void;
   /** Comando chiesto dalla ricerca o dalla guida: cambia `seq` a ogni richiesta. */
   openRequest?: { intent: 'new-event' | 'new-booking'; seq: number } | null;
@@ -115,6 +117,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onDeleteTransaction,
   onRemoveEventTransaction,
   onUpdateProfile,
+  onChangeProfile,
   onOpenReceiptModalForBooking,
   openRequest = null,
 }) => {
@@ -1010,29 +1013,23 @@ export const EventsView: React.FC<EventsViewProps> = ({
         )}
       </SidePanel>
 
-      {/* Custom Google Form Field Builder Modal for Event */}
-      {currentEvent && (
-        <GoogleFormBuilderModal
-          isOpen={isFormBuilderOpen}
+      {/* Domande del Modulo Google dell'evento (redesign D-8) */}
+      {currentEvent && onChangeProfile && (
+        <FormFieldsPanel
+          open={isFormBuilderOpen}
           onClose={() => setIsFormBuilderOpen(false)}
-          initialFormType="evento"
-          initialTitle={`Iscrizione ${currentEvent.name} - ${profile.name}`}
-          initialDescription={`Modulo di prenotazione per ${currentEvent.name} (${formatIsoToDisplay(currentEvent.date)}, ${
+          formType="evento"
+          title={`Iscrizione ${currentEvent.name} - ${profile.name}`}
+          description={`Modulo di prenotazione per ${currentEvent.name} (${formatIsoToDisplay(currentEvent.date)}, ${
             currentEvent.location
           }). Fasce d'età: ${currentEvent.ageGroups || 'Tutte'}. Condizioni: ${
             currentEvent.conditions || '-'
           }. Quota soci: € ${currentEvent.memberPrice} / Non soci: € ${currentEvent.nonMemberPrice}.`}
           profile={profile}
           googleUserEmail={googleUserEmail}
-          onSaveStandardFieldsToProfile={(updatedFields) => {
-            if (onUpdateProfile) {
-              onUpdateProfile({ ...profile, formStandardFields: updatedFields });
-            }
-          }}
-          onConfirmGenerateForm={async (params) => {
-            await handleGenerateGoogleForm(params);
-          }}
-          isGenerating={isSyncingForm}
+          onChangeProfile={onChangeProfile}
+          onGenerate={handleGenerateGoogleForm}
+          generating={isSyncingForm}
         />
       )}
 

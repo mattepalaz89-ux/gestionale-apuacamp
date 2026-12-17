@@ -7,11 +7,8 @@ export interface GuideItem {
   intent?: AppIntent;
 }
 
-/**
- * Guide nel formato nuovo, al massimo 5 righe per pagina. Le pagine non ancora convertite
- * non sono qui e mostrano la guida di oggi (`getPageGuide`).
- */
-export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
+/** Guida di ogni pagina, al massimo 5 righe (spec §12); la usano il pannello «?» e la guida completa. */
+export const PAGE_GUIDES: Record<SectionId, readonly GuideItem[]> = {
   oggi: [
     { textKey: 'today.guide.overview' },
     { textKey: 'today.guide.resolve' },
@@ -119,6 +116,11 @@ export const PAGE_GUIDES: Partial<Record<SectionId, readonly GuideItem[]>> = {
     { textKey: 'deadlines.guide.edit' },
     { textKey: 'deadlines.guide.go' },
     { textKey: 'deadlines.guide.timeline' },
+  ],
+  azzera: [
+    { textKey: 'settings.resetGuide.what' },
+    { textKey: 'settings.resetGuide.backup' },
+    { textKey: 'settings.resetGuide.restore' },
   ],
   cassa: [
     { textKey: 'cash.guide.addIncome', intent: 'new-transaction' },

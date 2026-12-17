@@ -39,7 +39,7 @@ test.describe('Accesso e caricamento da Google Drive', () => {
     await login(page);
     const overlay = page.locator('#drive-loading-overlay');
     await expect(overlay).toBeVisible();
-    await expect(overlay).toContainText('Caricamento del database da Google Drive');
+    await expect(overlay).toContainText('Sto caricando i dati da Google Drive');
     // La voce "Soci" esiste (con o senza numero) ma l'overlay ne impedisce il clic.
     const membersItem = page.getByRole('navigation', { name: 'Navigazione principale' }).getByRole('button', { name: /^Soci( \d+)?$/ });
     await expect(membersItem).toHaveCount(1);
@@ -52,10 +52,10 @@ test.describe('Accesso e caricamento da Google Drive', () => {
     await openApp(page, 'failLoad=1');
     await login(page);
     const overlay = page.locator('#drive-loading-overlay');
-    await expect(overlay).toContainText('Database su Google Drive NON caricato');
+    await expect(overlay).toContainText('Non riesco a caricare i dati da Google Drive');
     await page.waitForTimeout(3000);
     expect(await saves(page)).toEqual([]);
-    await overlay.getByRole('button', { name: 'Riprova a caricare' }).click();
+    await overlay.getByRole('button', { name: 'Riprova', exact: true }).click();
     await waitDriveLoaded(page);
     await expectDriveIntact(page);
   });
@@ -64,7 +64,7 @@ test.describe('Accesso e caricamento da Google Drive', () => {
     await openApp(page, 'failLoad=1');
     await login(page);
     const overlay = page.locator('#drive-loading-overlay');
-    await expect(overlay).toContainText('Database su Google Drive NON caricato');
+    await expect(overlay).toContainText('Non riesco a caricare i dati da Google Drive');
     await overlay.getByRole('button', { name: 'Disconnetti', exact: true }).click();
     await expect(overlay).toBeHidden();
     await expect(loginButton(page)).toBeVisible();
@@ -89,8 +89,8 @@ test.describe('Salvataggio delle modifiche', () => {
     await login(page);
     await waitDriveLoaded(page);
     await editAssociationName(page, 'ASD Dopo Riconnessione');
-    await expect(page.getByText('Sessione Google Drive scaduta')).toBeVisible({ timeout: 15_000 });
-    await page.getByRole('button', { name: 'Riconnetti Google Drive Ora' }).click();
+    await expect(page.getByText("Google ha chiuso l'accesso")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Accedi di nuovo', exact: true }).click();
     await expect.poll(() => driveProfileName(page), { timeout: 15_000 }).toBe('ASD Dopo Riconnessione');
     await expectDriveIntact(page);
   });
@@ -139,14 +139,14 @@ test.describe('Secondo dispositivo con una copia locale vecchia', () => {
     await editAssociationName(page, 'Modifica fatta prima del login');
     await login(page);
     await waitDriveLoaded(page);
-    await expect(page.getByText(/NON sono stati uniti/)).toBeVisible();
+    await expect(page.getByText(/non sono stati uniti/)).toBeVisible();
     await expect.poll(() => driveOps(page)).toContain('BACKUP:pre-login-local:5');
     await page.waitForTimeout(3000);
     await expect(conflictUseDriveButton(page)).toBeHidden();
     await expectDriveIntact(page);
   });
 
-  test('conflitto rischioso: "Mantieni locale" bloccato finché non si scrive SOVRASCRIVI', async ({ page }) => {
+  test('conflitto rischioso: "Tieni i dati di questo computer" bloccato finché non si scrive SOVRASCRIVI', async ({ page }) => {
     await openApp(page);
     await seedLocalCopy(page, 'snapshot:' + USER_EMAIL, {
       members: 3,
@@ -157,7 +157,7 @@ test.describe('Secondo dispositivo con una copia locale vecchia', () => {
     });
     await login(page);
     await expect(conflictUseDriveButton(page)).toBeVisible({ timeout: 15_000 });
-    const keepLocal = page.getByRole('button', { name: /Mantieni Versione Locale/ });
+    const keepLocal = page.getByRole('button', { name: 'Tieni i dati di questo computer' });
     await expect(page.locator('#conflict-overwrite-warning')).toBeVisible();
     await expect(keepLocal).toBeDisabled();
     await page.getByLabel('Conferma sovrascrittura').fill('sovrascrivi');
@@ -173,7 +173,7 @@ test.describe('Nuova associazione (nessun database su Drive)', () => {
   test('primo accesso: si apre la configurazione e il database viene creato', async ({ page }) => {
     await openApp(page, 'noDb=1');
     await login(page);
-    await expect(page.getByText('Personalizza il Gestionale')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('dialog', { name: 'Configurazione guidata' })).toBeVisible({ timeout: 15_000 });
     await fillWizardName(page, 'ASD Nuova');
     await expect.poll(() => driveProfileName(page), { timeout: 15_000 }).toBe('ASD Nuova');
     expect(await driveMembers(page)).toBe(0);

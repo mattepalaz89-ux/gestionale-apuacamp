@@ -116,7 +116,7 @@ test.describe('Importa ed esporta', () => {
     await expect(toast(page, /Copia «Backup_.+\.json» salvata su Drive/)).toBeVisible();
 
     await page.locator('#btn-google-prepare-form').click();
-    await page.getByRole('button', { name: /Genera Modulo Google/ }).click();
+    await page.getByRole('button', { name: /^Crea il Modulo Google/ }).click();
     await expect(toast(page, 'Modulo Google per il tesseramento 2027 creato')).toBeVisible();
     expect((await driveLog(page)).some((op: string) => op.startsWith('GFORM:Modulo Tesseramento'))).toBe(true);
   });

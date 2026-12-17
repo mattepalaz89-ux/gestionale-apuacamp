@@ -237,7 +237,7 @@ test.describe('Dati associazione e Azzera gestionale', () => {
     await expect(page.locator(`#btn-header-select-year-${before.activeYear}`)).toBeHidden();
 
     await page.locator('#btn-association-wizard').click();
-    await expect(page.locator('div.fixed.inset-0').first()).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Configurazione guidata' })).toBeVisible();
   });
 
   test('pagina Dati associazione a 390 px senza errori di accessibilità', async ({ page }) => {

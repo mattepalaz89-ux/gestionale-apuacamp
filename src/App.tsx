@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import { AppShell } from './navigation/AppShell';
 import { HeaderControls, type DriveLiveSyncState } from './navigation/HeaderControls';
 import { AccountBox } from './navigation/AccountBox';
@@ -13,11 +12,15 @@ import {
   type SectionId,
 } from './navigation/sections';
 import { DESKTOP_QUERY, useMediaQuery } from './navigation/useMediaQuery';
-import { PageGuideBanner } from './components/PageGuideBanner';
+import { FullGuidePanel } from './navigation/FullGuidePanel';
 import { DuplicatesPanel } from './cash/DuplicatesPanel';
-import { SyncConflictModal } from './components/SyncConflictModal';
-import { OnboardingWizardModal } from './components/OnboardingWizardModal';
-import { LegalPagesView, LegalPageType } from './components/LegalPagesModal';
+import { SyncConflictDialog } from './system/SyncConflictDialog';
+import { SystemNotices } from './system/SystemNotices';
+import { DriveLoadingOverlay, OtherTabOverlay } from './system/BlockingOverlays';
+import { BackupFailureDialog, LocalFileOpenDialog, LogoutDialog } from './system/SystemDialogs';
+import { backupFileName } from './system/backupFileName';
+import { SetupWizard } from './settings/SetupWizard';
+import { LegalPagesView, LegalPanel, type LegalPageType } from './legal/LegalPages';
 
 const DashboardView = lazy(() =>
   import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
@@ -802,9 +805,7 @@ export default function App() {
             } catch (backupErr) {
               console.warn('Backup dati pre-login non riuscito (restano in questo browser):', backupErr);
             }
-            setRemoteUpdatedNotice(
-              'I dati inseriti prima dell\'accesso NON sono stati uniti al database su Drive: restano salvati in questo browser e in Backup_Automatici.'
-            );
+            setRemoteUpdatedNotice(t('system.notices.preLoginNotMerged'));
           } else if (countAppStateRecords(localCandidate) === 0) {
             // Drive is empty: first-time bootstrap from the data typed before login
             localCandidate = preLoginState;
@@ -923,7 +924,7 @@ export default function App() {
     [applyRemoteStateLocally, getBusinessPayloadSignature, pushStateToGoogleDriveNow]
   );
 
-  // Handlers for SyncConflictModal (Phase 1.2)
+  // Scelte della finestra di conflitto (SyncConflictDialog)
   const handleResolveConflictUseRemote = useCallback(async () => {
     const email = googleUserEmailRef.current;
     const remoteState = syncConflictModal.remoteState;
@@ -1227,11 +1228,10 @@ export default function App() {
               loaded.modifiedTime || meta.modifiedTime,
               loaded.driveVersion || meta.version
             );
-            setRemoteUpdatedNotice('Dati aggiornati da un altro dispositivo');
+            const updatedText = t('system.notices.remoteUpdated');
+            setRemoteUpdatedNotice(updatedText);
             setTimeout(() => {
-              setRemoteUpdatedNotice((prev) =>
-                prev === 'Dati aggiornati da un altro dispositivo' ? null : prev
-              );
+              setRemoteUpdatedNotice((prev) => (prev === updatedText ? null : prev));
             }, 6000);
           }
         }
@@ -1700,13 +1700,11 @@ export default function App() {
   // FIX 2: refuses edits while the Drive database is not loaded; records genuine pre-login edits
   const guardEdit = (): boolean => {
     if (isReadOnlyTab()) {
-      setRemoteUpdatedNotice('Modifica NON salvata: il gestionale è aperto in un\'altra scheda.');
+      setRemoteUpdatedNotice(t('system.notices.readOnlyTab'));
       return false;
     }
     if (isEditingBlocked()) {
-      setRemoteUpdatedNotice(
-        'Modifica NON salvata: il database non è ancora stato caricato da Google Drive.'
-      );
+      setRemoteUpdatedNotice(t('system.notices.notLoaded'));
       return false;
     }
     if (!googleUserEmailRef.current) {
@@ -2849,7 +2847,6 @@ export default function App() {
     return (
       <LegalPagesView
         page={standaloneLegalRoute}
-        isStandalonePage={true}
         onSwitchPage={(nextPage) => {
           try {
             window.history.pushState({}, '', `/${nextPage}`);
@@ -2972,126 +2969,40 @@ export default function App() {
         menuOpen={isNavMenuOpen}
         onMenuOpenChange={setIsNavMenuOpen}
       >
-          {/* Il manuale completo resta qui; la guida della pagina è nel pannello "?" (GuidePanel). */}
-          <PageGuideBanner
-            activeTab={activeSection.view === 'deadlines' ? 'dashboard' : activeSection.view}
-            onNavigateTab={navigateLegacyTab}
-            isExpanded={false}
-            onToggleExpanded={() => setIsGuidePanelOpen(true)}
-            isFullManualOpen={isFullManualOpen}
-            onOpenFullManual={() => setIsFullManualOpen(true)}
-            onCloseFullManual={() => setIsFullManualOpen(false)}
+          {/* Guida completa di tutte le pagine (redesign D-8, GUI-02); la guida della pagina è nel pannello "?". */}
+          <FullGuidePanel
+            open={isFullManualOpen}
+            onClose={() => setIsFullManualOpen(false)}
+            onOpenSection={navigateToSection}
+            onRunIntent={runIntent}
           />
           <GuidePanel
             open={isGuidePanelOpen}
             sectionId={activeSectionId}
-            view={activeSection.view}
             onClose={() => setIsGuidePanelOpen(false)}
             onOpenFullManual={() => setIsFullManualOpen(true)}
             onRunIntent={runIntent}
           />
 
-          {/* FIX 6: il browser non riesce a salvare i dati sul dispositivo */}
-          {localDbWriteFailed && (
-            <div
-              id="local-db-error-banner"
-              role="alert"
-              className="no-print mb-4 bg-rose-50 border border-rose-300 rounded-xl px-4 py-3 text-sm text-rose-950"
-            >
-              <strong>Il browser non riesce a salvare i dati su questo dispositivo.</strong>{' '}
-              {googleUserEmail
-                ? 'Le modifiche vengono salvate solo su Google Drive.'
-                : 'Collega Google Drive o scarica un backup prima di chiudere la pagina.'}
-            </div>
-          )}
-
-          {/* Banner if remote database was updated from another device and auto-pulled (Blocco 1.1) */}
-          {remoteUpdatedNotice && (
-            <div
-              role="status"
-              data-testid="remote-updated-notice"
-              className="no-print mb-4 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-950 shadow-2xs"
-            >
-              <div className="font-semibold">{remoteUpdatedNotice}</div>
-              <button
-                type="button"
-                onClick={() => setRemoteUpdatedNotice(null)}
-                className="text-emerald-700 hover:text-emerald-950 font-bold"
-              >
-                Chiudi
-              </button>
-            </div>
-          )}
-
-          {/* Banner if Google OAuth token expired while editing so user can reconnect in 1 click without losing anything */}
-          {driveAuthExpiredNotice && (
-            <div className="no-print mb-4 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-rose-950 shadow-2xs">
-              <div>
-                <strong>Sessione Google Drive scaduta:</strong> i tuoi dati sono salvati al sicuro
-                nella memoria locale del browser, ma per aggiornare il file nella cartella{' '}
-                <span className="font-mono font-semibold">Gestionale ASD</span> su Google Drive è
-                necessario riconnettere l&apos;account.
-              </div>
-              <button
-                type="button"
-                onClick={() => handleGoogleSignIn(false)}
-                className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded-lg transition-colors shrink-0"
-              >
-                Riconnetti Google Drive Ora
-              </button>
-            </div>
-          )}
-
-          {/* Global Clickable Alert Banner when potential duplicate movements exist (on tabs other than cashflow which has its own detailed banner) */}
-          {duplicateGroups.length > 0 && view !== 'cashflow' && (
-            <div
-              id="global-duplicate-alert-banner"
-              onClick={() => setIsDuplicatesModalOpen(true)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') setIsDuplicatesModalOpen(true);
-              }}
-              className="no-print mb-5 bg-amber-50 hover:bg-amber-100/80 border-2 border-amber-300 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950 cursor-pointer transition-all shadow-xs"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-4 h-4" />
-                </div>
-                <div>
-                  <span className="font-extrabold">
-                    Alert Duplicati nel File Cassa ({duplicateGroups.length}{' '}
-                    {duplicateGroups.length === 1 ? 'gruppo' : 'gruppi'} ·{' '}
-                    {totalExtraDuplicatesCount}{' '}
-                    {totalExtraDuplicatesCount === 1 ? 'movimento doppio' : 'movimenti doppi'}):
-                  </span>{' '}
-                  Rilevati movimenti simili per la stessa persona e stesso importo entro {DUPLICATE_WINDOW_DAYS} giorni (
-                  {duplicateGroups
-                    .slice(0, 3)
-                    .map((g) => `${g.personName} ${formatEuro(g.amount)}`)
-                    .join(', ')}
-                  ). Clicca per aprire il popup e cancellarli.
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsDuplicatesModalOpen(true);
-                }}
-                className="px-3.5 py-1.5 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 self-end sm:self-auto"
-              >
-                Verifica & Cancella Duplicati
-              </button>
-            </div>
-          )}
-
-          <Suspense
-            fallback={
-              <div className="p-8 text-center text-xs text-slate-500 font-medium">
-                Caricamento sezione...
-              </div>
+          <SystemNotices
+            localDbWriteFailed={localDbWriteFailed}
+            googleConnected={Boolean(googleUserEmail)}
+            remoteNotice={remoteUpdatedNotice}
+            onCloseRemoteNotice={() => setRemoteUpdatedNotice(null)}
+            authExpired={driveAuthExpiredNotice}
+            onReconnect={() => handleGoogleSignIn(false)}
+            duplicates={
+              duplicateGroups.length > 0 && view !== 'cashflow'
+                ? {
+                    extra: totalExtraDuplicatesCount,
+                    examples: duplicateGroups.slice(0, 3).map((g) => `${g.personName} ${formatEuro(g.amount)}`),
+                  }
+                : null
             }
+            onOpenDuplicates={() => setIsDuplicatesModalOpen(true)}
+          />
+          <Suspense
+            fallback={<p className="p-8 text-center text-sm text-muted-foreground">{t('system.loadingSection')}</p>}
           >
             {view === 'dashboard' && (
               <DashboardView
@@ -3183,6 +3094,7 @@ export default function App() {
               onUpdateMember={handleUpdateMember}
               onDeleteMember={handleDeleteMember}
               onUpdateProfile={handleUpdateProfile}
+              onChangeProfile={handleChangeProfile}
               onAddTransaction={handleAddTransaction}
               onSelectMemberForReceipt={openReceiptForMember}
               memberRequest={
@@ -3251,6 +3163,7 @@ export default function App() {
               onDeleteTransaction={handleDeleteTransaction}
               onRemoveEventTransaction={handleRemoveEventTransaction}
               onUpdateProfile={handleUpdateProfile}
+              onChangeProfile={handleChangeProfile}
               onOpenReceiptModalForBooking={openReceiptForBooking}
             />
           )}
@@ -3450,250 +3363,73 @@ export default function App() {
           </Suspense>
       </AppShell>
 
-      {/* Phase 5.2 & Blocco 1.5: Logout Confirmation Modal with Unsaved Changes Protection */}
-      {isLogoutModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
-            {logoutUnsavedWarning ? (
-              <>
-                <div className="space-y-2">
-                  <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900 font-bold text-xs">
-                    <AlertTriangle className="w-4 h-4 text-rose-700" />
-                    <span>Ci sono modifiche non salvate su Google Drive</span>
-                  </div>
-                  <p className="text-xs text-slate-700 leading-relaxed">
-                    L&apos;ultimo salvataggio su Google Drive non è andato a buon fine (sessione
-                    scaduta o connessione assente). Se cancelli ora i dati locali da questo
-                    computer, le ultime modifiche andrebbero perse.
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-2 pt-2">
-                  <button
-                    type="button"
-                    autoFocus
-                    onClick={async () => {
-                      await handleGoogleSignIn(false);
-                      if (googleUserEmailRef.current) {
-                        try {
-                          await pushStateToGoogleDriveNow(
-                            appStateRef.current,
-                            googleUserEmailRef.current
-                          );
-                          setLogoutUnsavedWarning(false);
-                        } catch {
-                          // keep warning visible if save still fails
-                        }
-                      }
-                    }}
-                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition-colors shadow-xs"
-                  >
-                    Riconnetti e salva
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const safeSlug =
-                        (appStateRef.current.profile.name || 'ASD')
-                          .trim()
-                          .replace(/[^a-zA-Z0-9_-]+/g, '_')
-                          .replace(/^_+|_+$/g, '') || 'ASD';
-                      downloadLocalDatabaseFile(
-                        `Backup_${safeSlug}_${appStateRef.current.profile.activeYear}_${todayIso()}.json`,
-                        exportBackupJSON(appStateRef.current)
-                      );
-                    }}
-                    className="w-full py-2 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold text-xs border border-blue-200 transition-colors"
-                  >
-                    Scarica backup sul PC
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => confirmGoogleLogout(false)}
-                    className="w-full py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs border border-slate-200 transition-colors"
-                  >
-                    Esci senza cancellare i dati
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLogoutUnsavedWarning(false);
-                      setIsLogoutModalOpen(false);
-                    }}
-                    className="w-full py-1.5 px-4 rounded-xl text-slate-500 hover:text-slate-800 font-medium text-xs transition-colors"
-                  >
-                    Annulla
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="space-y-1.5">
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    Disconnessione Account Google
-                  </h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Vuoi cancellare i dati dell&apos;associazione da questo computer?{' '}
-                    <strong className="text-slate-800">(consigliato sui PC condivisi)</strong>
-                  </p>
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    I dati salvati su Google Drive o nel tuo file <code className="font-mono">.json</code> non
-                    verranno toccati e saranno ricaricati automaticamente al prossimo accesso.
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-2 pt-2">
-                  <button
-                    type="button"
-                    autoFocus
-                    onClick={() => confirmGoogleLogout(true)}
-                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition-colors shadow-xs"
-                  >
-                    Sì, esci e cancella i dati da questo computer (Consigliato)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => confirmGoogleLogout(false)}
-                    className="w-full py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs border border-slate-200 transition-colors"
-                  >
-                    No, esci mantenendo la copia locale su questo PC
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsLogoutModalOpen(false)}
-                    className="w-full py-1.5 px-4 rounded-xl text-slate-500 hover:text-slate-800 font-medium text-xs transition-colors"
-                  >
-                    Annulla
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Blocco 1.7: Local .JSON File Open Confirmation Modal */}
-      {pendingLocalFileOpenModal?.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
-            <div className="space-y-1.5">
-              <h3 className="text-base font-extrabold text-slate-900">
-                Conferma Apertura File Locale (.json)
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Stai per caricare il file{' '}
-                <strong className="font-mono text-slate-900">
-                  {pendingLocalFileOpenModal.fileName}
-                </strong>
-                . I dati attualmente aperti verranno sostituiti (previo salvataggio automatico di
-                un backup di sicurezza).
-              </p>
-            </div>
-
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Nome Associazione:</span>
-                <strong className="text-slate-900">
-                  {pendingLocalFileOpenModal.parsedState.profile?.name || 'N/D'}
-                </strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Anno Sportivo Attivo:</span>
-                <strong className="font-mono text-slate-900">
-                  {pendingLocalFileOpenModal.parsedState.profile?.activeYear || 'N/D'}
-                </strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Numero Soci in Anagrafica:</span>
-                <strong className="font-mono text-emerald-700">
-                  {pendingLocalFileOpenModal.parsedState.members?.length || 0}
-                </strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Numero Movimenti di Cassa:</span>
-                <strong className="font-mono text-blue-700">
-                  {pendingLocalFileOpenModal.parsedState.transactions?.length || 0}
-                </strong>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPendingLocalFileOpenModal(null)}
-                className="py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-colors"
-              >
-                Annulla
-              </button>
-              <button
-                type="button"
-                autoFocus
-                onClick={() => void confirmPendingLocalFileOpen()}
-                className="py-2 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition-colors shadow-xs"
-              >
-                Conferma e Apri File
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Blocco 1.7: Pre-Action Backup Failure Confirmation Prompt */}
-      {backupFailurePrompt?.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-rose-200 shadow-2xl max-w-md w-full p-6 space-y-4">
-            <div className="space-y-1.5">
-              <h3 className="text-base font-extrabold text-rose-900">
-                Backup non riuscito: vuoi procedere comunque?
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Non è stato possibile completare il backup automatico su Google Drive prima
-                dell&apos;operazione <strong>{backupFailurePrompt.actionLabel}</strong>. Puoi
-                scaricare una copia di sicurezza sul PC oppure scegliere se procedere comunque.
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const safeSlug =
-                    (appStateRef.current.profile.name || 'ASD')
-                      .trim()
-                      .replace(/[^a-zA-Z0-9_-]+/g, '_')
-                      .replace(/^_+|_+$/g, '') || 'ASD';
-                  downloadLocalDatabaseFile(
-                    `Backup_Emergenza_${safeSlug}_${appStateRef.current.profile.activeYear}_${todayIso()}.json`,
-                    exportBackupJSON(appStateRef.current)
-                  );
-                }}
-                className="w-full py-2 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold text-xs border border-blue-200 transition-colors"
-              >
-                Scarica prima backup .JSON sul PC
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const proceed = backupFailurePrompt.onProceedAnyway;
-                  setBackupFailurePrompt(null);
-                  proceed();
-                }}
-                className="w-full py-2 px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs transition-colors"
-              >
-                Procedi comunque
-              </button>
-              <button
-                type="button"
-                onClick={() => setBackupFailurePrompt(null)}
-                className="w-full py-1.5 px-4 rounded-xl text-slate-500 hover:text-slate-800 font-medium text-xs transition-colors"
-              >
-                Annulla operazione
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
+      {/* Uscita da Google, apertura di un file locale, copia non riuscita (redesign D-8, SIS-09..12). */}
+      <LogoutDialog
+        open={isLogoutModalOpen}
+        unsaved={logoutUnsavedWarning}
+        onReconnectAndSave={async () => {
+          await handleGoogleSignIn(false);
+          if (googleUserEmailRef.current) {
+            try {
+              await pushStateToGoogleDriveNow(appStateRef.current, googleUserEmailRef.current);
+              setLogoutUnsavedWarning(false);
+            } catch {
+              // keep warning visible if save still fails
+            }
+          }
+        }}
+        onDownloadBackup={() =>
+          downloadLocalDatabaseFile(
+            backupFileName(
+              appStateRef.current.profile.name || '',
+              appStateRef.current.profile.activeYear,
+              'backup',
+              todayIso(),
+            ),
+            exportBackupJSON(appStateRef.current),
+          )
+        }
+        onLogout={(wipe) => void confirmGoogleLogout(wipe)}
+        onCancel={() => {
+          setLogoutUnsavedWarning(false);
+          setIsLogoutModalOpen(false);
+        }}
+      />
+      <LocalFileOpenDialog
+        file={
+          pendingLocalFileOpenModal?.isOpen
+            ? {
+                fileName: pendingLocalFileOpenModal.fileName,
+                name: pendingLocalFileOpenModal.parsedState.profile?.name,
+                year: pendingLocalFileOpenModal.parsedState.profile?.activeYear,
+                members: pendingLocalFileOpenModal.parsedState.members?.length || 0,
+                transactions: pendingLocalFileOpenModal.parsedState.transactions?.length || 0,
+              }
+            : null
+        }
+        onConfirm={() => void confirmPendingLocalFileOpen()}
+        onCancel={() => setPendingLocalFileOpenModal(null)}
+      />
+      <BackupFailureDialog
+        actionLabel={backupFailurePrompt?.isOpen ? backupFailurePrompt.actionLabel : null}
+        onDownload={() =>
+          downloadLocalDatabaseFile(
+            backupFileName(
+              appStateRef.current.profile.name || '',
+              appStateRef.current.profile.activeYear,
+              'emergency',
+              todayIso(),
+            ),
+            exportBackupJSON(appStateRef.current),
+          )
+        }
+        onProceed={() => {
+          const proceed = backupFailurePrompt?.onProceedAnyway;
+          setBackupFailurePrompt(null);
+          proceed?.();
+        }}
+        onCancel={() => setBackupFailurePrompt(null)}
+      />
       {/* Finestra dei possibili doppi, per tutta l'app (redesign 2b-2d: pannello laterale). */}
       <DuplicatesPanel
         open={isDuplicatesModalOpen}
@@ -3804,8 +3540,8 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Global Google Drive Sync Conflict & Multi-Candidate Resolution Modal (Phase 1) */}
-      <SyncConflictModal
+      {/* Conflitto tra la copia di questo computer e quella su Drive (redesign D-8) */}
+      <SyncConflictDialog
         isOpen={syncConflictModal.isOpen}
         localState={appState}
         remoteState={syncConflictModal.remoteState}
@@ -3817,104 +3553,30 @@ export default function App() {
         onSelectCandidate={handleSelectDriveCandidate}
       />
 
-      {/* FIX 2: read-only overlay while the Drive database is loading or failed to load.
-          Sits above everything (z-60), including the sidebar (z-50): while it is shown no modal can be opened. */}
-      {/* FIX 6: scheda in sola lettura perché il gestionale è aperto in un'altra scheda */}
-      {tabRole === 'reader' && (
-        <div
-          id="other-tab-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="other-tab-overlay-title"
-          className="no-print fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4 text-sm text-slate-800">
-            <h2 id="other-tab-overlay-title" className="font-bold text-slate-900 text-base">
-              Il gestionale è aperto in un&apos;altra scheda
-            </h2>
-            <p>Si lavora in una scheda alla volta, così i dati non si sovrascrivono.</p>
-            <button
-              type="button"
-              onClick={() => void handleUseThisTab()}
-              className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg"
-            >
-              Usa questa scheda
-            </button>
-          </div>
-        </div>
-      )}
-
+      {/* Finestre che bloccano l'app: altra scheda aperta, caricamento da Drive (redesign D-8, SIS-01, 02, 13). */}
+      {tabRole === 'reader' && <OtherTabOverlay onUseThisTab={() => void handleUseThisTab()} />}
       {tabRole !== 'reader' && googleUserEmail && !isDriveReady && (
-        <div
-          id="drive-loading-overlay"
-          className="no-print fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4 text-sm text-slate-800">
-            {drivePullFailed ? (
-              <>
-                <div className="font-bold text-rose-800 text-base">
-                  Database su Google Drive NON caricato
-                </div>
-                <p>
-                  Per proteggere i dati l&apos;app è in <strong>sola lettura</strong>: nessuna
-                  modifica viene accettata finché il database non viene caricato.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => googleUserEmail && void pullStateFromGoogleDrive(googleUserEmail)}
-                    className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded-lg"
-                  >
-                    Riprova a caricare
-                  </button>
-                  {driveAuthExpiredNotice && (
-                    <button
-                      type="button"
-                      onClick={() => handleGoogleSignIn(false)}
-                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg"
-                    >
-                      Riconnetti Google
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => void confirmGoogleLogout(false)}
-                    className="px-4 py-2 border border-slate-300 hover:bg-slate-100 font-semibold rounded-lg"
-                  >
-                    Disconnetti
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="font-bold text-slate-900 text-base">
-                  Caricamento del database da Google Drive…
-                </div>
-                <p className="text-slate-600">
-                  Attendi qualche secondo: le modifiche sono bloccate finché i dati non sono
-                  caricati.
-                </p>
-              </>
-            )}
-          </div>
-        </div>
+        <DriveLoadingOverlay
+          failed={drivePullFailed}
+          authExpired={driveAuthExpiredNotice}
+          onRetry={() => googleUserEmail && void pullStateFromGoogleDrive(googleUserEmail)}
+          onReconnect={() => handleGoogleSignIn(false)}
+          onDisconnect={() => void confirmGoogleLogout(false)}
+        />
       )}
 
-      {/* Phase 7: Guided First-Start & Multi-Association Onboarding Wizard Modal */}
-      <OnboardingWizardModal
-        isOpen={isOnboardingWizardOpen}
+      {/* Configurazione guidata (redesign D-8, WIZ-01): salva solo i campi cambiati. */}
+      <SetupWizard
+        open={isOnboardingWizardOpen}
         profile={appState.profile}
         onClose={() => setIsOnboardingWizardOpen(false)}
-        onSaveProfile={(updatedProfile) => {
-          handleUpdateProfile(updatedProfile);
-        }}
+        onChangeProfile={handleChangeProfile}
       />
 
-      {/* Phase 7: Privacy (/privacy) and Terms (/termini) Modal View */}
+      {/* Privacy e Termini dal menu (redesign D-8, MEN-10) */}
       {modalLegalPage && (
-        <LegalPagesView
+        <LegalPanel
           page={modalLegalPage}
-          isStandalonePage={false}
           onSwitchPage={(nextPage) => setModalLegalPage(nextPage)}
           onClose={() => setModalLegalPage(null)}
         />
