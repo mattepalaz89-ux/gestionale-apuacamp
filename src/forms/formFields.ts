@@ -28,6 +28,30 @@ export function moveField(
 export const removeField = (fields: GoogleFormFieldConfig[], id: string): GoogleFormFieldConfig[] =>
   fields.filter((f) => f.id !== id);
 
+/**
+ * «Annulla» di «Togli»: rimette la domanda `id` (presa da `before`) nell'elenco più recente,
+ * subito dopo la domanda che la precedeva e che c'è ancora (altrimenti in cima).
+ * Le altre domande, anche se cambiate nel frattempo, restano come sono.
+ */
+export function restoreField(
+  latest: GoogleFormFieldConfig[],
+  before: GoogleFormFieldConfig[],
+  id: string,
+): GoogleFormFieldConfig[] {
+  if (latest.some((f) => f.id === id)) return latest;
+  const index = before.findIndex((f) => f.id === id);
+  if (index < 0) return latest;
+  let at = 0;
+  for (let i = index - 1; i >= 0; i--) {
+    const pos = latest.findIndex((f) => f.id === before[i].id);
+    if (pos >= 0) {
+      at = pos + 1;
+      break;
+    }
+  }
+  return [...latest.slice(0, at), before[index], ...latest.slice(at)];
+}
+
 export const patchField = (
   fields: GoogleFormFieldConfig[],
   id: string,

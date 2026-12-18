@@ -21,71 +21,42 @@
 
 ## 2. Mappa Completa e Reale del Codebase (`src/`)
 
+Aggiornata al pacchetto D-9 (fine del redesign). Ogni pagina ha una cartella con i suoi componenti (`*.tsx`) e le sue regole pure (`*.ts`, con i test `*.test.ts` accanto). I file di `src/components/` sono le "pagine contenitore" rimaste: tengono lo stato della pagina e compongono i pezzi delle cartelle.
+
 ```text
 src/
-├── main.tsx                                # Entry point React con <StrictMode>
-├── App.tsx                                 # Orchestratore stato, sincronizzazione Drive, conflitti, Undo/Redo, routing /privacy e /termini
-├── firebase.ts                             # Inizializzazione Firebase Auth (GoogleAuthProvider) per il flusso OAuth client-side
-├── types/
-│   └── index.ts                            # Contratto tipi TypeScript (Member, CashTransaction, IssuedReceipt, AssociationProfile, ecc.)
-├── data/
-│   └── initialData.ts                      # Profilo iniziale neutro (senza dati personali hardcoded) e factory stato vuoto
-├── services/
-│   └── googleWorkspace.ts                  # Client Google API (googleFetch con timeout/retry, Drive v3, Sheets v4, Forms v1, Gmail v1)
-├── utils/
-│   ├── storage.ts                          # Definizione AppState, idratazione, archiviazione annuale, serializzazione compatta/indentata
-│   ├── migrations.ts                       # Versionamento schema (CURRENT_SCHEMA_VERSION = 2), migrateState idempotente e tassonomie default
-│   ├── localDb.ts                          # Persistenza locale su IndexedDB isolata per account (snapshot:<email>) + pulizia al logout
-│   ├── localFileStorage.ts                 # Lettura/scrittura diretta su File Locale PC (.json) tramite File System Access API
-│   ├── syncOrder.ts                        # Algoritmo puro di controllo concorrenza ottimistico (decideSyncAction)
-│   ├── saveQueue.ts                        # Coda serializzata e debounced (createSaveQueue) con flush su visibilitychange/beforeunload
-│   ├── ids.ts                              # Generatore ID univoci crittografici newId(prefix) (crypto.randomUUID)
-│   ├── dates.ts                            # Gestione date in fuso orario locale (todayIso, parseFlexibleDateToIso, compareIsoDates)
-│   ├── sanitize.ts                         # Protezione Formula Injection CSV/Excel, sanitizzazione header email MIME, anonimizzazione dati medici
-│   ├── receipts.ts                         # Motore Registro Ricevute (issueProgressiveReceipt, cancelIssuedReceipt, evaluateReceipt730Compliance)
-│   ├── staffThresholds.ts                  # Calcolo compensi collaboratori sportivi per staffId e soglie D.Lgs. 36/2021 (5.000 € INPS / 15.000 € IRPEF)
-│   ├── memberMatching.ts                   # Matching deterministico soci (1° Codice Fiscale, 2° Nome + Data di nascita, 3° segnalazione omonimi)
-│   ├── finance.ts                          # Saldi C/C Bancario, PayPal e Contanti, metodi di pagamento personalizzabili, riparto eventi, sconti
-│   ├── duplicates.ts                       # Rilevamento duplicati mirato sui nuovi movimenti (stessa persona + stesso importo entro 7 gg)
-│   ├── notifications.ts                    # Scadenzario annuale (Comunicazione INPS & RASD fine mese, Rendiconto, CU, Affiliazione, Bandi, Briefing)
-│   ├── recurringExpenses.ts                # Motore Spese Ricorrenti (mensili, bimestrali, trimestrali, semestrali, annue)
-│   ├── csvExcelImporter.ts                 # Import/Export XLSX (dynamic import) e CSV, calcolo Tessera 365, parsing risposte Google Form
-│   ├── formAndReceiptTemplates.ts          # Rendering Canvas/PDF ricevute (3 layout), quietanze staff, modulo consenso GDPR, compressione immagini
-│   ├── digitalCard.ts                      # Generatore Tessera Associativa Digitale PDF/PNG e risoluzione etichette tipologie tessera
-│   ├── export.ts                           # Esportazione Excel multi-scheda (.xlsx), archivi annuali, registro ricevute e CSV
-│   ├── pageGuides.ts                       # Contenuti della guida contestuale (? Guida) per ciascuna delle 12 sezioni
-│   ├── finance.test.ts                     # Test unitari contabilità, sconti, buoni, Tessera 365, duplicati e scadenze
-│   ├── sync.test.ts                        # Test unitari decideSyncAction e createSaveQueue
-│   ├── migrations.test.ts                  # Test unitari migrazione v1 -> v2, idempotenza, tassonomie default e Member.isMinor
-│   ├── receipts.test.ts                    # Test unitari numerazione progressiva ricevute, annullamento e conformità 730
-│   ├── staff.test.ts                       # Test unitari compensi staff (esclusione rimborsi, omonimi, soglie 4k/5k/15k, PayPal separato)
-│   ├── sanitize.test.ts                    # Test unitari anti-formula injection CSV/Excel, header email, extractGoogleSpreadsheetId, anonimizzazione
-│   └── dates.test.ts                       # Test unitari fuso orario locale (todayIso a cavallo della mezzanotte) e normalizzazione date
-└── components/
-    ├── Sidebar.tsx                         # Barra laterale: Identità ASD, Selettore Anno, Box Google Drive/Gmail, link /privacy, /termini e Wizard
-    ├── Header.tsx                          # Barra superiore: Ricerca, Azioni Rapide, Undo/Redo, Stato Sync Drive/File PC, tasto ? Guida
-    ├── PageGuideBanner.tsx                 # Banner guida contestuale espandibile e manuale operativo completo
-    ├── DashboardView.tsx                   # Pagina Andamento (redesign 2b-3): compone i blocchi di src/trend/ e, in fondo, le scadenze
-    ├── CashFlowView.tsx                    # Libro Cassa / Prima Nota, Undo/Redo, Spese Ricorrenti, Export Excel, Allegati Drive
-    ├── DuplicateTransactionsModal.tsx      # Finestra verifica ed eliminazione movimenti sospetti duplicati
-    ├── SyncConflictModal.tsx               # Risoluzione conflitti di sincronizzazione Local vs Remote e selezione candidato DB Drive
-    ├── TransactionDateSelector.tsx         # Selettore data operazione ("Data di Oggi" vs "Data Diversa / Reale")
-    ├── MembersView.tsx                     # Pagina Soci: stato e funzioni; testata, filtri ed elenco in src/members/ (redesign 2b-5); vista Rinnovi ancora quella di prima
-    ├── MemberDataConsentModal.tsx          # Modulo Riepilogo Dati & Consensi GDPR da firmare (PDF A4 + invio Gmail)
-    ├── CardsView.tsx                       # Gestione dedicata Tessere & Coperture assicurative
-    ├── DigitalMemberCardModal.tsx          # Editor visuale e generatore Tessera Associativa Digitale (PDF/PNG/Gmail)
-    ├── EventsView.tsx                      # Gestione Eventi, Iscritti, Sconti (€/%), Buoni Spesa, Briefing Pre-Evento e Sync Socio/Tessera
-    ├── StaffView.tsx                       # Collaboratori Sportivi, soglie D.Lgs. 36/2021 (5k INPS / 15k IRPEF + compensi altre ASD), Quietanze PDF
-    ├── GadgetsView.tsx                     # Catalogo Gadget e vestiario, prenotazioni taglie e ricevute
-    ├── GovernanceView.tsx                  # Cariche Direttivo, Safeguarding, RSPP, Assemblee e Verbali su Google Drive
-    ├── GrantsView.tsx                      # Bandi e Contributi Pubblici con doppia scadenza e allegati su Drive
-    ├── NotificationsView.tsx               # Pagina Oggi (redesign 2b-4): avvisi con filtri, risolto/rimandato con Annulla, prossimi eventi e scadenze
-    ├── ReceiptConfigView.tsx               # Personalizzazione Modelli Ricevute/Email + Registro Ufficiale Ricevute Emesse/Annullate
-    ├── ReceiptModal.tsx                    # Compositore Ricevute/Preventivi multi-voce, controllo 730, emissione progressiva e invio Gmail
-    ├── GoogleFormBuilderModal.tsx          # Costruttore Moduli Google personalizzati (Tesseramento, Eventi, Gadget)
-    ├── GoogleSignInButton.tsx              # Pulsante connessione/disconnessione account Google
-    ├── OnboardingWizardModal.tsx           # Procedura guidata in 4 passi per configurare qualsiasi ASD/APS (Dati, Ente, Tessere, Categorie)
-    └── LegalPagesModal.tsx                 # Pagine informative pubbliche /privacy e /termini (accessibili senza login e come modale)
+├── main.tsx, App.tsx          # Avvio React; App: stato, sincronizzazione Drive, conflitti, Annulla/Ripeti, /privacy e /termini
+├── index.css                  # Tailwind, token del tema, pulsante Google, regole di stampa
+├── theme/tokens.css           # Colori, raggi e movimento: tema chiaro e scuro (segue il sistema; la stampa resta chiara)
+├── i18n/                      # it.ts (tutti i testi dell'interfaccia) e t()/tPlural()
+├── types/index.ts             # Tipi dei dati (Member, CashTransaction, IssuedReceipt, AssociationProfile, …)
+├── data/initialData.ts        # Profilo iniziale neutro e stato vuoto
+├── services/googleWorkspace.ts# Client Google (Drive v3, Sheets v4, Forms v1, Gmail v1) con timeout e nuovi tentativi
+├── utils/                     # Regole condivise: storage, migrations, localDb, localFileStorage, syncOrder, syncMerge, saveQueue,
+│                              # dates, ids, sanitize, receipts, finance, duplicates, notifications, criticalDeadlines,
+│                              # recurringExpenses, staff, assemblies, affiliation, eventDefaults, csvExcelImporter, export,
+│                              # formAndReceiptTemplates e digitalCard (disegno di PDF e PNG), printImage
+├── ui/                        # Componenti comuni: Button, IconButton, Field, Card, StatusBadge, EmptyState, ErrorState,
+│                              # Skeleton, SidePanel, Dialog, ConfirmDialog, MoreMenu, Toast, Icon; styleRules e styleScope
+│                              # (regole di stile controllate dai test su tutta l'interfaccia)
+├── navigation/                # AppShell, menu (SectionNav), barra in basso del telefono (BottomBar), ricerca delle funzioni,
+│                              # guida della pagina «?» (GuidePanel, guides.ts), Guida completa (FullGuidePanel), sections.ts
+├── system/                    # Avvisi in cima, coperture (caricamento, altra scheda), finestre di uscita, file locale,
+│                              # copia non riuscita, conflitto tra versioni
+├── components/                # Pagine contenitore: NotificationsView (Oggi), DashboardView (Andamento), MembersView (Soci),
+│                              # CardsView (Tessere), EventsView (Eventi), CashFlowView (Cassa); GoogleSignInButton
+├── today/                     # Oggi: riepilogo, avvisi con «Risolto»/«Rimanda», prossimi eventi e scadenze
+├── trend/                     # Andamento: riepilogo, grafico mensile, categorie, soci, ricevute, staff, ultimi movimenti
+├── members/                   # Soci: elenco e tabella, filtri, scheda, nuovo/modifica, rinnovo, modulo da firmare
+├── cards/                     # Tessere e rinnovi; Tessera digitale (DigitalCardPanel, DigitalCardDesigner, DigitalCardPreview)
+├── events/                    # Eventi e iscrizioni: evento, iscritti, quote, sconti, staff, costi, briefing, resoconto
+├── cash/                      # Cassa: movimenti, filtri, fondo e conti, spese ricorrenti, doppi
+├── receipts/                  # Ricevute: registro, finestra di emissione (ReceiptIssuePanel), documento stampabile
+├── deadlines/, staff/, governance/, grants/, gadgets/   # Scadenze, Staff e compensi, Assemblee e cariche, Bandi, Gadget e ordini
+├── settings/                  # Impostazioni: Dati associazione, Ricevute ed email, Drive e backup, Anno e archivio,
+│                              # Importa ed esporta, Azzera, Configurazione guidata (SetupWizard)
+├── forms/                     # Domande dei Moduli Google (FormFieldsPanel)
+└── legal/LegalPages.tsx       # Privacy e Termini: pannello dal menu e pagina intera su /privacy e /termini
 ```
 
 ---
@@ -160,12 +131,12 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 
 ### 4.3 Identificazione Univoca del Database (`appProperties`) e Controllo di Concorrenza (`decideSyncAction`)
 - Il file `database_gestionale_asd.json` viene scritto con metadati Google Drive `appProperties: { gestionaleAsdDb: '1', associationId }` (vedi regole 9 e 10 della sezione 7).
-- La ricerca su Drive filtra per `appProperties`, così file JSON omonimi in altre cartelle non vengono mai confusi con il database dell'associazione. Se esistono più candidati validi, viene mostrato il selettore esplicito in `SyncConflictModal`.
+- La ricerca su Drive filtra per `appProperties`, così file JSON omonimi in altre cartelle non vengono mai confusi con il database dell'associazione. Se esistono più candidati validi, viene mostrato il selettore esplicito nella finestra del conflitto (`src/system/SyncConflictDialog.tsx`, «Guarda questo file»).
 - Al login o alla sincronizzazione, la funzione pura **`decideSyncAction(localState, remoteState, lastSyncedVersion)`** (`src/utils/syncOrder.ts`) confronta `local.version`, `remote.version` e `lastSyncedVersion` (memorizzato in IndexedDB per quello specifico account):
   - `'use-remote'`: il file su Drive è più recente e in locale non ci sono modifiche non sincronizzate.
   - `'push-local'`: lo stato locale ha una versione superiore rispetto a Drive (e `remote.version === lastSyncedVersion`).
   - `'noop'`: versione e `updatedAt` coincidono.
-  - `'conflict'`: sia il locale sia il remoto sono avanzati indipendentemente rispetto a `lastSyncedVersion`. Dalla patch S-1 le due versioni vengono **unite in automatico** (vedi sotto); **`SyncConflictModal.tsx`** si apre solo nei casi pericolosi, mostrando data/ora, autore e conteggio record di entrambe le versioni. Prima di applicare la scelta dell'utente, la versione scartata viene salvata automaticamente su Drive come backup `pre-overwrite`.
+  - `'conflict'`: sia il locale sia il remoto sono avanzati indipendentemente rispetto a `lastSyncedVersion`. Dalla patch S-1 le due versioni vengono **unite in automatico** (vedi sotto); la finestra **`src/system/SyncConflictDialog.tsx`** («Qualcun altro ha modificato i dati da un altro dispositivo») si apre solo nei casi pericolosi, mostrando data/ora, autore e conteggio record di entrambe le versioni. Prima di applicare la scelta dell'utente, la versione scartata viene salvata automaticamente su Drive come backup `pre-overwrite`.
 - **Unione automatica (patch S-1, `src/utils/syncMerge.ts` → `mergeAppStates(base, local, remote)`)**: serve a due persone che lavorano insieme sullo stesso account da dispositivi diversi. La *base* è l'ultima versione di Drive vista da questo dispositivo (`syncBase` nella copia locale in IndexedDB, aggiornata a ogni lettura e salvataggio riuscito; prima dell'uso passa da `parseBackupJSON`, così una base salvata da una versione precedente dell'app non fa sembrare tutto modificato). L'unione si fa record per record (per `id`) e campo per campo:
   - aggiunte dei due lati: tenute tutte; modifiche a campi diversi dello stesso record: tenute tutte;
   - stesso campo dello stesso record cambiato dai due lati: vince la versione con `updatedAt` più recente (a parità, questo dispositivo); l'altra versione completa va nei backup su Drive (`pre-merge`) e compare un avviso con il nome del record e del dato;
@@ -194,9 +165,9 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 
 ## 5. Regole Contabili, Fiscali e Funzionali Implementate
 
-### 5.1 Registro Ufficiale delle Ricevute (`src/utils/receipts.ts`, `ReceiptModal.tsx`, `ReceiptConfigView.tsx`)
+### 5.1 Registro Ufficiale delle Ricevute (`src/utils/receipts.ts`, `src/receipts/ReceiptIssuePanel.tsx`, `src/receipts/ReceiptsSection.tsx`)
 - Ogni ricevuta emessa viene registrata in `appState.receipts` (`IssuedReceipt`) con numero progressivo annuale nel formato **`<ANNO>/R-<NNN>`** (es. `2027/R-001`) gestito da `profile.nextReceiptProgressive[year]`.
-- **Separazione Anteprima vs Emissione**: l'apertura di `ReceiptModal` o la generazione di un preventivo non consuma alcun numero progressivo (`Verrà assegnato all'emissione: 2027/R-XXX`). Il contatore avanza **solo** quando l'operatore clicca su **"Emetti Ricevuta (PDF)"** o **"Emetti e Invia via Gmail"**.
+- **Separazione Anteprima vs Emissione**: l'apertura della finestra di emissione (`ReceiptIssuePanel`) o la generazione di un preventivo non consuma alcun numero progressivo. Il contatore avanza **solo** con **«Scarica PDF»** o con l'invio da Gmail.
 - **Ristampa ed Annullamento**: se per un movimento/iscrizione esiste già una ricevuta attiva, il modale la riapre con lo stesso numero senza crearne un duplicato. Nella scheda **Registro Ricevute Emesse** (`ReceiptConfigView.tsx`) è possibile ristampare il PDF, reinviarlo via Gmail, esportare il registro in Excel o **annullare** una ricevuta con motivazione obbligatoria (la ricevuta resta in archivio come `annullata` senza lasciare buchi nella numerazione).
 - **Controlli Non Bloccanti Detrazione Fiscale 730 (Art. 15 c. 1 lett. i-quinquies TUIR)**: `evaluateReceipt730Compliance` mostra avvisi gialli informativi (mai bloccanti) se il metodo di pagamento è in `Contanti` (non tracciabile ai fini della detrazione 19%), se manca il Codice Fiscale del pagatore o i dati del ragazzo (5–18 anni), o se l'importo supera € 77,47 ricordando l'imposta di bollo da € 2,00 (con esenzione CONI/RASD per ASD/SSD ex art. 27-bis Tabella Allegato B DPR 642/72).
 - **Firma Grafica Etichettata**: quando sulle ricevute o quietanze viene applicata l'immagine della firma del Presidente, viene stampata la dicitura *"Firma grafica del legale rappresentante su documento informatico"* per piena trasparenza giuridica.
@@ -218,9 +189,9 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 - Quando si registra un'uscita con metodo `Paypal`, l'interfaccia permette di scegliere lo strumento utilizzato dentro PayPal (**Addebito su Conto/Carta Bancaria [Predefinito]** vs **Saldo PayPal** vs eventuale secondo conto personalizzato configurato dall'associazione in `profile.customPaymentMethods`).
 
 ### 5.4 Generalizzazione Multi-Associazione, Soci Adulti e Pagine `/privacy` e `/termini` (Fase 7)
-- **Procedura Guidata di Primo Avvio (`OnboardingWizardModal.tsx`)**: permette a qualsiasi associazione di configurare in 4 passi Dati Istituzionali, Ente di Affiliazione (`US ACLI`, `CSEN`, `UISP`, `AICS`, `ASI`, `OPES`, `CSI`, `FSN`, ecc.), Preset Scadenze, Tipologie di Tessera (`profile.cardTypes`), Fasce d'Età (`profile.ageGroups`) e Categorie Cassa/Eventi (`profile.cashCategories`, `profile.eventCategories`).
+- **Configurazione guidata (`src/settings/SetupWizard.tsx`)**: permette a qualsiasi associazione di configurare in 4 passi Dati Istituzionali, Ente di Affiliazione (`US ACLI`, `CSEN`, `UISP`, `AICS`, `ASI`, `OPES`, `CSI`, `FSN`, ecc.), Preset Scadenze, Tipologie di Tessera (`profile.cardTypes`), Fasce d'Età (`profile.ageGroups`) e Categorie Cassa/Eventi (`profile.cashCategories`, `profile.eventCategories`).
 - **Soci Adulti (`Member.isMinor`)**: per i soci con `isMinor: false` (maggiorenni), i campi del genitore/tutore sono facoltativi e vengono precompilati con nome e CF del socio stesso ai fini delle ricevute; se `profile.hasAdultMembers` è attivo, le etichette *"Bimbo/a"* diventano *"Socio / Partecipante"*.
-- **Pagine Pubbliche `/privacy` e `/termini` (`LegalPagesModal.tsx`)**: raggiungibili anche senza login agli URL `/privacy` e `/termini` (o `?page=privacy` / `?page=termini`) per la verifica Google OAuth, oltre che dal footer della barra laterale.
+- **Pagine Pubbliche `/privacy` e `/termini` (`src/legal/LegalPages.tsx`)**: raggiungibili anche senza login agli URL `/privacy` e `/termini` (o `?page=privacy` / `?page=termini`) per la verifica Google OAuth (pagina intera, `LegalPagesView`), oltre che dal menu (pannello `LegalPanel`).
 
 ### 5.5 Export (CSV, Excel, Google Sheets) e chiusura dell'anno
 - **Apostrofo anti-formula solo nel CSV.** `sanitizeSpreadsheetRows` / `sanitizeSpreadsheetCellString` (apostrofo davanti a `= + - @`) si usano **solo** per i file `.csv`, e nel CSV ogni campo di testo passa da `escapeCsvCell` (tra virgolette). Per Excel (`.xlsx`, SheetJS) e Google Sheets (`valueInputOption: 'RAW'`) si usa `normalizeSpreadsheetRows`: lì il testo è già salvato come testo e l'apostrofo resterebbe visibile (`'+39 349 …`). MAI rimettere `sanitizeSpreadsheetRows` negli export Excel o Sheets.
@@ -239,12 +210,13 @@ La creazione dell'alberatura `Gestionale ASD` su Google Drive è protetta da un 
 - **Notifiche.** `generateSystemNotifications` riceve i gruppi già trovati (ultimo parametro `duplicateGroups`) e non cerca doppioni da sola. Il parametro `transactions` serve per le soglie dei collaboratori e va passato sempre completo.
 
 ### 5.8 Nuovo stile dell'interfaccia (redesign)
-Il redesign avanza una pagina alla volta. Le basi comuni sono:
+Dal pacchetto D-9 tutta l'interfaccia è nel nuovo stile, in tema chiaro e scuro. Le regole:
 - **Colori, raggi e movimento**: solo in `src/theme/tokens.css` (variabili `--app-*` esposte a Tailwind con `@theme inline`). Classi semantiche: `bg-canvas`, `bg-surface`, `bg-surface-muted`, `border-border` (solo separatori), `border-border-strong` (bordi di campi e controlli), `text-foreground`, `text-muted-foreground`, `bg-primary`/`hover:bg-primary-hover`/`text-on-primary`, `bg-primary-soft`, `bg-primary-soft-strong`, `text-success`/`bg-success-soft`, `text-warning`/`bg-warning-soft`, `text-danger`/`bg-danger-soft`, `text-info`/`bg-info-soft`, `outline-focus`, `rounded-control` (8 px), `rounded-card` (12 px). In `@theme` si aggiungono solo nomi nuovi: mai ridefinire nomi di Tailwind (`--font-sans`, `--font-mono`, `--color-red-500`, `--radius-lg`...), cambierebbero tutte le pagine non ancora convertite.
 - **Icone**: solo Lucide e solo tramite `Icon` (`src/ui/Icon.tsx`): `<Icon icon={Check} />`, dimensioni `sm` 16 px e `md` 20 px, tratto 1.75. Senza `label` è decorativa; un'icona senza testo accanto deve avere `label`. Classi di tono sempre scritte per intero in una mappa (Tailwind non vede `text-${tone}`).
 - **Testi**: in `src/i18n/it.ts`, letti con `t('area.chiave')` e `tPlural(...)` da `src/i18n/index.ts`. Importi con `formatCurrency`, date con `formatDate`. `formatEuro` di `finance.ts` resta per i documenti.
-- **File convertiti**: elencati in `src/ui/convertedFiles.ts`. In questi file solo classi semantiche, `Icon` e testi da `t()`: il test `src/ui/styleGuard.test.ts` blocca colori della tavolozza (`bg-emerald-700`), colori `#hex`, misure tra parentesi quadre (`text-[11px]`), simboli usati come icone (✕ ✓ → ▾...), `font-bold`/`font-extrabold`, spaziature fuori scala (ammesse solo 0, 1, 2, 3, 4, 6, 8, 12, 16) e icone Lucide usate come tag (`<Check />`).
-- Quando una pagina viene convertita, aggiungi i suoi file a `CONVERTED_FILES`. **Non togliere mai un file dall'elenco**: se il test segnala una violazione, correggi il file.
+- **Regole di stile su tutta l'interfaccia** (dal pacchetto D-9): il test controlla ogni `.ts`/`.tsx` di `src/` tranne i test e gli esclusi di `src/ui/styleScope.ts` (i documenti che imitano la carta, il pulsante Google, i file che disegnano PDF, i colori predefiniti delle tessere), ognuno con il suo motivo. Nei file controllati solo classi semantiche, `Icon` e testi da `t()`: il test `src/ui/styleGuard.test.ts` blocca colori della tavolozza (`bg-emerald-700`), colori `#hex`, misure tra parentesi quadre (`text-[11px]`), simboli usati come icone (✕ ✓ → ▾...), `font-bold`/`font-extrabold`, spaziature fuori scala (ammesse solo 0, 1, 2, 3, 4, 6, 8, 12, 16) icone Lucide usate come tag (`<Check />`) e, dal D-9, bianco e nero fissi (`bg-white`, `text-black`), che nel tema scuro resterebbero uguali.
+- **Tema scuro**: segue l'impostazione del sistema (`prefers-color-scheme`), senza interruttore nell'app; ridefinisce solo le variabili `--app-*` dentro `@media screen and (prefers-color-scheme: dark)`, quindi la stampa resta chiara. Mai colori fissi nei componenti: un colore nuovo è una variabile nuova, in tutti e due i temi, con i contrasti controllati da `src/theme/tokens.test.ts`. Lo sfondo dietro finestre e pannelli è `backdrop:bg-scrim/60`.
+- Un file nuovo è controllato da solo. Se il test segnala una violazione, correggi il file; aggiungi un file agli esclusi di `styleScope.ts` solo se disegna un documento o un marchio, con il motivo.
 - **Componenti comuni** (`src/ui/`). Nelle pagine convertite si usano questi, mai pulsanti, finestre o menu scritti a mano:
   - `Button` (varianti `primary`, `secondary`, `ghost`, `danger`; `icon`, `loading`) e `IconButton` (solo icona, `label` obbligatoria);
   - `Field` (etichetta, suggerimento ed errore collegati al controllo), `Card`, `StatusBadge` (colore + icona + testo, mai solo colore);
@@ -252,7 +224,6 @@ Il redesign avanza una pagina alla volta. Le basi comuni sono:
   - `SidePanel` (pannello a destra), `ConfirmDialog` (il focus parte da "Annulla"), `MoreMenu` (menu "Altro" con tastiera): usano il `<dialog>` nativo tramite `useModalDialog`;
   - `ToastProvider` / `useToast().show({ message, undo })`: un messaggio alla volta, circa 5 secondi (`TOAST_DEFAULT_MS`), "Annulla" agisce solo sul messaggio visibile.
 - **Galleria di prova**: `e2e/gallery/` monta i componenti per i test nel browser (`e2e/ui-components.spec.ts`, `e2e/navigation-components.spec.ts`). Esiste solo nei test: non va importata dall'app e non entra nel sito pubblicato.
-- Le pagine **non ancora convertite** restano come sono: non applicare loro le regole sopra a pezzi.
 
 ### 5.9 Navigazione (redesign)
 - **Unica fonte**: `src/navigation/sections.ts`. Contiene categorie (`CATEGORIES`), sezioni (`SECTIONS`: id, categoria, titolo, icona Lucide, parole chiave, vista e parte di pagina, numero da mostrare, azioni), la barra in basso del telefono (`BOTTOM_BAR`: Oggi · Eventi · + Incasso · Andamento · Menu) e la corrispondenza con le vecchie schede (`sectionForLegacyTab`).
@@ -268,7 +239,7 @@ Il redesign avanza una pagina alla volta. Le basi comuni sono:
 - **Guida "?" nel formato nuovo**: `src/navigation/guides.ts` (`PAGE_GUIDES`), al massimo 5 righe "Cosa puoi fare qui" per pagina; una riga con `intent` è un pulsante che lancia il comando. Le pagine non ancora convertite non sono in `PAGE_GUIDES` e mostrano la guida di oggi (`getPageGuide`).
 
 ### 5.10 Pagine convertite (redesign 2b)
-- **Eventi** è convertita a blocchi (2b-1a…2b-1f): ogni blocco è un componente in `src/events/`, nel nuovo stile e in `CONVERTED_FILES`; `EventsView.tsx` tiene stato e funzioni e passa loro le props. Dalla 2b-1f anche `EventsView.tsx` è in `CONVERTED_FILES`: niente più blocchi nello stile di oggi nella pagina (resta separata solo la finestra del Modulo Google, `GoogleFormBuilderModal`, che appartiene a Importa ed esporta).
+- **Eventi** è convertita a blocchi (2b-1a…2b-1f): ogni blocco è un componente in `src/events/`, nel nuovo stile; `EventsView.tsx` tiene stato e funzioni e passa loro le props.
 - **Testata** (`src/events/EventHeader.tsx`, `data-testid="events-header"`): scelta dell'evento (gruppo "Scegli evento", `aria-pressed`), dati dell'evento (`src/events/format.ts`: date per esteso, etichetta della categoria dell'associazione), azione principale "Aggiungi iscritto" (`#btn-events-add-participant`), "Nuovo evento", menu "Altro" con modifica, modello Excel, importa, foglio su Drive, Modulo Google (crea, sincronizza, apri) ed elimina. Il vecchio cassetto "Importa / Google Form & Excel" non esiste più.
 - **Elimina evento** cancella anche le sue iscrizioni: `ConfirmDialog` di pericolo ("Elimina evento"), mai `confirm()` del browser.
 - **Iscritti** (`src/events/ParticipantsSection.tsx`, `data-testid="events-participants"`): da 1024 px tabella (`ParticipantsTable`, 14 px, scorre dentro il suo riquadro), sotto lista (`ParticipantList`, un pulsante per iscritto); a ogni larghezza la stessa **scheda dell'iscritto** (`ParticipantPanel`, `SidePanel`): bisogni speciali, contatto con "Chiama" (`tel:`), pagamento, tessera, altre azioni. Logica pura in `src/events/participants.ts` (`paymentState`, `participantNeeds` anche per i non confermati, `findBookingMember` prima per `memberId` poi per nome, `telHref`).
@@ -331,7 +302,7 @@ Il redesign avanza una pagina alla volta. Le basi comuni sono:
 - **Soci** si è convertita in quattro patch (2b-5a…2b-5d): i blocchi nuovi stanno in `src/members/`; dalla 2b-5d anche `MembersView.tsx` è in `CONVERTED_FILES` e tiene solo stato, funzioni e collegamenti (non riceve più `bookings` e `transactions`). Resta da convertire il "Modulo da firmare" (`MemberDataConsentModal`, SOC-19), che arriva con la tappa Tessere e rinnovi.
 - **Regole pure** in `src/members/registry.ts`: `filterMembers` (ricerca senza spazi ai lati su nome, codice fiscale, genitore, email, telefono, n° tessera; tessera; gruppo; 11 stati), `MEMBER_SORT_OPTIONS` e `nextMemberSort` (11 campi), `membersNeedingRenewal` (tutti i soci con stato della tessera diverso da "Attiva", vedi `cardStatus`), `cardTypeCounts`, `tessera365Count`, `visibleSlice` con `MEMBERS_PAGE_SIZE = 50`.
 - **Testata** (`src/members/MembersHeader.tsx`, `data-testid="members-header"`): "Nuovo socio" (`#btn-members-new-member`, apre il modulo nel pannello dalla 2b-5c), "Rinnovi ({n})" (`#btn-members-open-renewals`; dalla 2b-6a porta a Tessere e rinnovi con "Da rinnovare", vedi §5.15) e menu "Altro" (`membersMenuItems`): Modulo Google soci, importa da Excel, modello vuoto, esporta CSV, apri il foglio su Drive, tessera digitale (`#btn-open-digital-card-designer`), svuota l'anagrafica. Il vecchio cassetto "Importa" non esiste più.
-- **Modulo Google soci** (`src/members/MembersFormPanel.tsx`, `SidePanel`): link al modulo, id del modulo (`#input-members-google-form-id`), "Sincronizza le risposte" e "Personalizza e crea il modulo" (apre `GoogleFormBuilderModal`; resta la conferma del browser prima di creare il modulo). Il pannello si chiude alla fine della sincronizzazione o con un errore, così il messaggio si vede.
+- **Modulo Google soci** (`src/members/MembersFormPanel.tsx`, `SidePanel`): link al modulo, id del modulo (`#input-members-google-form-id`), "Sincronizza le risposte" e "Personalizza e crea il modulo" (apre «Domande del Modulo Google», `src/forms/FormFieldsPanel.tsx`). Il pannello si chiude alla fine della sincronizzazione o con un errore, così il messaggio si vede.
 - **Svuota l'anagrafica**: `ConfirmDialog` di pericolo ("Svuota anagrafica"), poi `onImportMembers([], 'replace')` come prima.
 - **Messaggi** (`src/members/MembersStatus.tsx`): verde `role="status"`, rosso `role="alert"`, "Chiudi il messaggio"; testi in `it.ts` (`members.messages.*`). La copia del codice fiscale mostra un messaggio breve (`useToast`).
 - **Elenco** (`src/members/MembersSection.tsx`, `data-testid="members-registry"`): `MembersFilterBar` (ricerca `#input-members-search` sempre visibile; tessera, gruppo, stato `#select-members-status-filter` e ordine `#select-members-sort`, sul telefono dietro "Filtri ({n})"), da 1024 px `MembersTable` (cinque colonne, così a 1280 px si vede tutto: Socio con gruppo e note, Genitore e contatti, Tessera, Quota e modulo, Azioni ferma a destra; intestazioni che ordinano con `aria-sort`), sotto `MembersList`; 50 soci alla volta con "Mostra altri"; vuoto con "Aggiungi socio" e "Importa da Excel", filtri senza risultati con "Togli i filtri"; in fondo Tessera 365 e i soci per tipo di tessera.
@@ -441,6 +412,17 @@ Il redesign avanza una pagina alla volta. Le basi comuni sono:
 - **Tolti**: `SyncConflictModal`, `OnboardingWizardModal`, `GoogleFormBuilderModal`, `LegalPagesModal`, `PageGuideBanner`, `utils/pageGuides.ts`, `TransactionDateSelector` (codice non più usato). Gli id `#drive-loading-overlay`, `#other-tab-overlay`, `#local-db-error-banner`, `#conflict-overwrite-warning`, `#global-duplicate-alert-banner` restano.
 - **Prove**: `e2e/pacchetto-d8.spec.ts`; test in `src/system/*.test.ts(x)`, `src/settings/setupWizard.test.ts`, `src/forms/formFields.test.ts`, `src/navigation/fullGuide.test.ts`.
 
+### 5.26 Pacchetto D-9 (Tappa 3: tema scuro e rifinitura)
+
+- **Tema scuro** (`src/theme/tokens.css`): segue l'impostazione del sistema (`prefers-color-scheme: dark`), solo a schermo (`@media screen`), quindi la stampa resta chiara. Stessi nomi dei token del tema chiaro, valori scuri (fondo `#0b0f16`, superfici `#121821`, accento `#34d399`); `color-scheme` è dichiarato nei due temi e in `index.html` (`<meta name="color-scheme" content="light dark">`). Non c'è un interruttore nell'app: niente preferenze per persona o dispositivo (non-obiettivo della spec). I contrasti dei due temi sono controllati da `src/theme/tokens.test.ts`.
+- **Velo dietro pannelli e finestre**: nuovo token `--app-scrim` (`bg-scrim`), scuro in tutti e due i temi; i `<dialog>` usano `backdrop:bg-scrim/60` (prima `bg-foreground/40`, che nel tema scuro sarebbe diventato chiaro).
+- **Fogli bianchi**: anteprime di ricevuta e tessera e i documenti stampati restano bianchi su nero anche nel tema scuro (file esclusi, vedi sotto).
+- **Regole di stile su tutta l'interfaccia** (`src/ui/styleScope.ts`, `src/ui/styleRules.ts`, `src/ui/styleGuard.test.ts`): il controllo vale per ogni file `.ts`/`.tsx` di `src/` tranne i test e i file in `STYLE_EXCLUDED_FILES`, ciascuno con il suo motivo (documenti e anteprime su carta, pulsante di Google con i colori del marchio, migrazioni e le regole stesse). `convertedFiles.ts` non esiste più. Regole nuove: `fixed-color` (vieta `bg-white`, `text-black` e simili: nel tema scuro non cambierebbero) e `browser-dialog` (vieta `alert(`, `confirm(`, `prompt(`).
+- **Niente più finestre del browser**: l'indirizzo o l'id del Modulo Google per importare le risposte di un evento si scrive in `src/events/FormIdDialog.tsx` (l'id dall'indirizzo lo prende `formIdFromInput` in `src/events/formId.ts`, come in Soci); la copia di sicurezza non riuscita alla chiusura dell'anno usa la finestra dell'app (`askProceedWithoutBackup` in `App.tsx`, `BackupFailureDialog`); le creazioni su Drive che non cancellano nulla (modulo di un evento, modulo soci) partono senza domanda, come le altre azioni reversibili.
+- **«Annulla» di «Togli» nelle domande del modulo** (`restoreField` in `src/forms/formFields.ts`): rimette solo la domanda tolta, nella sua posizione, sopra l'elenco più recente; le modifiche fatte nel frattempo da un altro dispositivo restano.
+- **Rifinitura**: radice di `App.tsx` e `<body>` con `bg-canvas text-foreground`; tolto il carattere JetBrains Mono (non più usato); tolto il segno «✓» da due testi di `criticalDeadlines.ts` mai mostrati nell'interfaccia.
+- **Prove**: `e2e/pacchetto-d9.spec.ts` (tutte le 18 sezioni nel tema scuro senza errori di accessibilità, menu e pannelli, ricevuta bianca, telefono, stampa chiara, tema chiaro invariato, niente finestre del browser); test in `src/theme/tokens.test.ts`, `src/ui/styleGuard.test.ts`, `src/forms/formFields.test.ts`, `src/events/formId.test.ts`.
+
 ## 6. Suite di Test Unitari e Verifica Build (`npm run check`)
 
 Tutta la logica pura è verificata da test unitari (`*.test.ts` e `*.test.tsx` dentro `src/`), eseguibili con:
@@ -462,7 +444,7 @@ A dicembre 2026 l'accesso da due dispositivi ha svuotato il database su Google D
 3. **Mai sostituire un database pieno con uno vuoto** senza conferma esplicita (`EMPTY_OVERWRITE_BLOCKED`, conflitto aperto se il remoto è vuoto e il locale no).
 4. **Una copia locale vecchia non è una modifica.** Solo le azioni reali dell'utente prima del login (`guardEdit`) contano come modifiche; i dati inseriti prima del login non vengono mai uniti a un Drive già pieno, ma salvati come backup `pre-login-local`.
 5. **Applicare i dati di Drive annulla i salvataggi in coda** (`cancelPending` in `applyRemoteStateLocally`).
-6. **Sovrascrivere Drive con una versione più vecchia o più piccola** richiede di digitare `SOVRASCRIVI` in `SyncConflictModal`.
+6. **Sovrascrivere Drive con una versione più vecchia o più piccola** richiede di digitare `SOVRASCRIVI` nella finestra del conflitto (`SyncConflictDialog`, `#conflict-overwrite-warning`).
 7. **La coda di salvataggio non deve mai bloccarsi** (`src/utils/saveQueue.ts`): il riferimento al ciclo attivo si azzera solo in `.finally`, e un timer che scatta senza nulla da salvare non avvia cicli. Una modifica fatta durante un salvataggio deve essere salvata, e anche tutte quelle successive.
 8. **Gli aggiornamenti in background** (es. collegamento del PDF di una ricevuta dopo il caricamento su Drive) modificano solo i propri campi sulla versione ATTUALE dei dati (`handleUpdateReceiptDriveLink`), senza creare passi di "Annulla" e senza riscrivere record presi da una copia vecchia.
 9. **Il database si cerca solo dove deve stare.** `loadLiveDatabaseFromDrive` cerca il file per `appProperties` (`gestionaleAsdDb`) o, per i file vecchi, per nome esatto SOLO dentro `Gestionale ASD` e `Gestionale ASD/07_Backup_Sistema`. **MAI** ripiegare su backup (`Backup_Apuacamp*`, `Database_ASD*`, `backup_*`) o su file omonimi altrove: un backup diventa il database solo se l'utente lo ripristina dalla pagina Backup. I file vecchi vengono etichettati con l'`associationId` scritto dentro il file, mai con quello della copia locale.

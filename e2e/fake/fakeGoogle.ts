@@ -58,7 +58,9 @@ export async function ensureGestionaleDriveStructure(): Promise<any> {
 }
 export async function pruneOldDailyBackups(): Promise<any> { return 0; }
 // Punti di ripristino: ogni copia resta in memoria (window.__drive.backups) e si può elencare, scaricare, ripristinare.
+// window.__backupFail = true: la copia non riesce (per provare la finestra «La copia di sicurezza non è riuscita»).
 export async function createDriveBackupSnapshot(state: any, reason: string): Promise<any> {
+  if (w.__backupFail) throw new Error('Copia di sicurezza non riuscita (finta)');
   drive.log.push({ t: Date.now(), op: 'BACKUP:' + reason, members: (state?.members || []).length });
   drive.backups = drive.backups || [];
   const id = 'b' + (drive.backups.length + 1);

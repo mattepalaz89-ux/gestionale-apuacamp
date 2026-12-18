@@ -295,6 +295,8 @@ export default function App() {
     isOpen: boolean;
     actionLabel: string;
     onProceedAnyway: () => void;
+    /** Chiamata con «Annulla» (serve a chi aspetta la risposta, es. la chiusura dell'anno). */
+    onCancelled?: () => void;
   } | null>(null);
 
   // Real-time Google Drive persistence state ("Salvataggio in diretta su Drive")
@@ -477,6 +479,21 @@ export default function App() {
         });
       }
     },
+    []
+  );
+
+  // Copia di sicurezza non riuscita, per chi deve aspettare la risposta (chiusura dell'anno):
+  // la stessa finestra dell'app (BackupFailureDialog), al posto della richiesta del browser (D-9).
+  const askProceedWithoutBackup = useCallback(
+    (actionLabel: string) =>
+      new Promise<boolean>((resolve) => {
+        setBackupFailurePrompt({
+          isOpen: true,
+          actionLabel,
+          onProceedAnyway: () => resolve(true),
+          onCancelled: () => resolve(false),
+        });
+      }),
     []
   );
 
@@ -2491,10 +2508,7 @@ export default function App() {
           await createDriveBackupSnapshot(currentSnap, 'pre-archive');
         } catch (err) {
           console.warn('Pre-archive Drive backup failed:', err);
-          const proceed = window.confirm(
-            'Backup non riuscito: vuoi procedere comunque con l\'archiviazione dell\'anno?'
-          );
-          if (!proceed) return null;
+          if (!(await askProceedWithoutBackup(t('system.backupFailed.closeYear')))) return null;
         }
       } else {
         try {
@@ -2508,10 +2522,7 @@ export default function App() {
             exportBackupJSON(currentSnap)
           );
         } catch {
-          const proceed = window.confirm(
-            'Backup non riuscito: vuoi procedere comunque con l\'archiviazione dell\'anno?'
-          );
-          if (!proceed) return null;
+          if (!(await askProceedWithoutBackup(t('system.backupFailed.closeYear')))) return null;
         }
       }
     }
@@ -2901,7 +2912,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen bg-slate-100 text-slate-900 overflow-hidden font-sans selection:bg-emerald-100 selection:text-emerald-900">
+    <div className="flex h-screen overflow-hidden bg-canvas font-sans text-foreground selection:bg-primary-soft-strong selection:text-foreground">
       {/* Hidden input fallback for opening a local PC .json file */}
       <input
         ref={localJsonInputRef}
@@ -3428,7 +3439,11 @@ export default function App() {
           setBackupFailurePrompt(null);
           proceed?.();
         }}
-        onCancel={() => setBackupFailurePrompt(null)}
+        onCancel={() => {
+          const cancelled = backupFailurePrompt?.onCancelled;
+          setBackupFailurePrompt(null);
+          cancelled?.();
+        }}
       />
       {/* Finestra dei possibili doppi, per tutta l'app (redesign 2b-2d: pannello laterale). */}
       <DuplicatesPanel

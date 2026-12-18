@@ -25,10 +25,16 @@ function block(css: string, opener: RegExp): string {
 const rootBlock = block(tokensCss, /:root\s*\{/);
 const themeBlock = block(tokensCss, /@theme\s+inline\s*\{/);
 
-const app: Record<string, string> = {};
-for (const m of rootBlock.matchAll(/--app-([a-z-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/g)) {
-  app[m[1]] = m[2];
+function appVars(css: string): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const m of css.matchAll(/--app-([a-z-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/g)) vars[m[1]] = m[2];
+  return vars;
 }
+
+const app = appVars(rootBlock);
+// Redesign D-9 — tema scuro: stesse variabili, ridefinite solo sullo schermo (la stampa resta chiara).
+const darkMedia = block(tokensCss, /@media\s+screen\s+and\s+\(prefers-color-scheme:\s*dark\)\s*\{/);
+const dark = appVars(block(darkMedia, /:root\s*\{/));
 
 function luminance(hex: string): number {
   const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -42,11 +48,13 @@ function contrast(a: string, b: string): number {
 }
 
 function check(pairs: [string, string][], min: number) {
-  for (const [fg, bg] of pairs) {
-    assert.ok(app[fg], `--app-${fg} mancante`);
-    assert.ok(app[bg], `--app-${bg} mancante`);
-    const ratio = contrast(app[fg], app[bg]);
-    assert.ok(ratio >= min, `${fg} su ${bg}: ${ratio.toFixed(2)} < ${min}`);
+  for (const [name, theme] of [['chiaro', app], ['scuro', dark]] as const) {
+    for (const [fg, bg] of pairs) {
+      assert.ok(theme[fg], `--app-${fg} mancante (${name})`);
+      assert.ok(theme[bg], `--app-${bg} mancante (${name})`);
+      const ratio = contrast(theme[fg], theme[bg]);
+      assert.ok(ratio >= min, `${name}: ${fg} su ${bg}: ${ratio.toFixed(2)} < ${min}`);
+    }
   }
 }
 
@@ -69,6 +77,9 @@ describe('token del tema', () => {
         ['danger', 'danger-soft'],
         ['warning', 'warning-soft'],
         ['info', 'info-soft'],
+        ['success', 'success-soft'],
+        ['foreground', 'surface-muted'],
+        ['primary', 'canvas'],
       ],
       4.5,
     );
@@ -84,13 +95,28 @@ describe('token del tema', () => {
     );
   });
 
+  it('tema scuro: stesse variabili del chiaro, accento smeraldo 400, color-scheme', () => {
+    assert.deepEqual(Object.keys(dark).sort(), Object.keys(app).sort());
+    assert.equal(dark.primary.toLowerCase(), '#34d399');
+    assert.ok(luminance(dark.canvas) < 0.02, 'sfondo scuro: grigio molto scuro');
+    assert.match(rootBlock, /color-scheme:\s*light\s*;/);
+    assert.match(darkMedia, /color-scheme:\s*dark\s*;/);
+  });
+
+  it('lo sfondo dietro le finestre scurisce in tutti e due i temi', () => {
+    for (const theme of [app, dark]) {
+      assert.ok(theme.scrim, '--app-scrim mancante');
+      assert.ok(luminance(theme.scrim) < 0.02, `scrim troppo chiaro: ${theme.scrim}`);
+    }
+  });
+
   it('@theme dichiara solo nomi semantici', () => {
     const allowed = new Set([
       '--color-canvas', '--color-surface', '--color-surface-muted', '--color-border', '--color-border-strong',
       '--color-foreground', '--color-muted-foreground', '--color-primary', '--color-primary-hover',
       '--color-primary-soft', '--color-primary-soft-strong', '--color-on-primary', '--color-success',
       '--color-success-soft', '--color-warning', '--color-warning-soft', '--color-danger', '--color-danger-soft',
-      '--color-info', '--color-info-soft', '--color-focus', '--radius-control', '--radius-card',
+      '--color-info', '--color-info-soft', '--color-focus', '--color-scrim', '--radius-control', '--radius-card',
     ]);
     // Niente --font-sans/--font-mono: body e la radice di App usano `font-sans`, quindi
     // ridefinirlo cambierebbe il carattere di tutte le pagine e delle ricevute (tappa 3).
@@ -102,6 +128,17 @@ describe('token del tema', () => {
     for (const name of allowed) {
       assert.ok(declared.includes(name), `${name} manca in @theme`);
     }
+  });
+
+  it('index.html: pagina con i colori del tema, color-scheme, solo il carattere usato', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    assert.match(html, /<meta name="color-scheme" content="light dark"/);
+    const body = /<body class="([^"]*)"/.exec(html);
+    assert.ok(body, '<body class> mancante');
+    assert.match(body[1], /\bbg-canvas\b/);
+    assert.match(body[1], /\btext-foreground\b/);
+    assert.doesNotMatch(body[1], /slate|emerald/);
+    assert.doesNotMatch(html, /JetBrains/);
   });
 
   it('index.css importa i token dopo tailwind', () => {

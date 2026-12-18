@@ -42,7 +42,7 @@ export function SidePanel({
       data-toast-host
       aria-labelledby={titleId}
       onClick={handleClick}
-      className={`m-0 ml-auto h-dvh max-h-none w-full max-w-none bg-surface p-0 text-foreground backdrop:bg-foreground/40 ${
+      className={`m-0 ml-auto h-dvh max-h-none w-full max-w-none bg-surface p-0 text-foreground backdrop:bg-scrim/60 ${
         size === 'wide' ? 'sm:max-w-3xl lg:max-w-6xl' : 'sm:max-w-md'
       }`}
     >

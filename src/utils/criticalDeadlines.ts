@@ -71,7 +71,7 @@ export interface VisualAlertMeta {
 }
 
 export function formatRemainingTimeHuman(daysRemaining: number, isCompleted: boolean): string {
-  if (isCompleted) return 'Adempimento completato ✓';
+  if (isCompleted) return 'Adempimento completato';
   if (daysRemaining === 0) return 'Scade OGGI (0 giorni rimasti)';
   if (daysRemaining < 0) {
     const past = Math.abs(daysRemaining);
@@ -128,7 +128,7 @@ export function getVisualAlertMeta(
   if (isCompleted) {
     return {
       level: 'completed',
-      badgeText: 'COMPLETATA ✓',
+      badgeText: 'COMPLETATA',
       shortAlertText: 'Nessun avviso attivo',
       isPulsing: false,
       remainingWindowPercent: 0,

@@ -46,7 +46,7 @@ export function Dialog({
       onCancel={(e) => {
         if (!onClose) e.preventDefault();
       }}
-      className={`no-print m-auto w-full rounded-card bg-surface p-6 text-foreground backdrop:bg-foreground/40 ${
+      className={`no-print m-auto w-full rounded-card bg-surface p-6 text-foreground backdrop:bg-scrim/60 ${
         size === 'lg' ? 'max-w-3xl' : 'max-w-md'
       }`}
     >

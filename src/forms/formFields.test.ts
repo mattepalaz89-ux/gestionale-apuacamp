@@ -9,6 +9,7 @@ import {
   parseOptions,
   patchField,
   removeField,
+  restoreField,
   visibleFields,
 } from './formFields';
 
@@ -100,5 +101,38 @@ describe('nuove domande', () => {
     assert.equal(res.fields, list);
     const ok = addSuggested(list, { ...rest, title: 'Nuova' }, 'new');
     assert.deepEqual([ok.added, ok.fields.length, ok.fields[3].id], [true, 4, 'new']);
+  });
+});
+
+describe('restoreField («Annulla» di «Togli», D-9)', () => {
+  const abc = [field('a'), field('b'), field('c')];
+
+  it('rimette la domanda tolta al suo posto', () => {
+    const after = removeField(abc, 'b');
+    assert.deepEqual(
+      restoreField(after, abc, 'b').map((f) => f.id),
+      ['a', 'b', 'c'],
+    );
+  });
+
+  it('lascia le modifiche fatte nel frattempo da altri', () => {
+    const latest = [field('a', { title: 'Cambiata altrove' }), field('c'), field('d')];
+    const restored = restoreField(latest, abc, 'b');
+    assert.deepEqual(
+      restored.map((f) => f.id),
+      ['a', 'b', 'c', 'd'],
+    );
+    assert.equal(restored[0].title, 'Cambiata altrove');
+  });
+
+  it('la domanda prima è sparita: torna dopo la precedente ancora presente, o in cima', () => {
+    assert.deepEqual(
+      restoreField([field('c')], abc, 'b').map((f) => f.id),
+      ['b', 'c'],
+    );
+  });
+
+  it('già presente: elenco invariato', () => {
+    assert.deepEqual(restoreField(abc, abc, 'b'), abc);
   });
 });

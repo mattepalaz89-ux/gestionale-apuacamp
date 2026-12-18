@@ -296,11 +296,6 @@ export const MembersView: React.FC<MembersViewProps> = ({
       return;
     }
 
-    const confirmed = confirm(
-      'Vuoi generare nella cartella Google Drive "Gestionale ASD / 01_Anagrafica_Soci_e_Tessere":\n1) Il Modulo Google personalizzato con i campi scelti per l\'Anagrafica Soci\n2) Il File Google Sheets "Anagrafica_Soci" sincronizzato direttamente col gestionale?'
-    );
-    if (!confirmed) return;
-
     setIsSyncingGoogle(true);
     setImportBannerMsg(null);
     try {

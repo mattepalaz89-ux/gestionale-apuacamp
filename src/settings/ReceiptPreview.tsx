@@ -1,6 +1,6 @@
 // Anteprima dal vivo della ricevuta (pacchetto D-6, RCF-16) e miniature dei tre modelli di layout (RCF-11).
 // IMITA IL PDF STAMPATO: colori, caratteri e misure sono quelli del documento, non dell'interfaccia; per questo
-// il file non è nell'elenco del controllo di stile (src/ui/convertedFiles.ts). Spostato così com'era da
+// il file è tra gli esclusi del controllo di stile (src/ui/styleScope.ts). Spostato così com'era da
 // ReceiptConfigView.tsx; la logica (dati di esempio, campi, titolo) è in receiptSettingsPage.ts.
 import type { JSX } from 'react';
 import type { AssociationProfile, ImageOverlayConfig, ReceiptLayoutTemplateId, ReceiptTemplateConfig } from '../types';

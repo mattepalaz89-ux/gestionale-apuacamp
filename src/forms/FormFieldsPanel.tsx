@@ -22,6 +22,7 @@ import {
   parseOptions,
   patchField,
   removeField,
+  restoreField,
   visibleFields,
   type CustomFieldInput,
 } from './formFields';
@@ -118,15 +119,26 @@ export function FormFieldsPanel(props: FormFieldsPanelProps): JSX.Element {
   const shown = visibleFields(fields, formType);
   const count = activeCount(fields, formType);
 
-  /** Applica `op` all'elenco più recente; con `message` mostra il messaggio con «Annulla». */
-  const change = (op: (list: GoogleFormFieldConfig[]) => GoogleFormFieldConfig[], message?: string) => {
+  /**
+   * Applica `op` all'elenco più recente; con `message` mostra il messaggio con «Annulla».
+   * `undoOp` dice come tornare indietro sull'elenco più recente (di solito: l'elenco di prima).
+   */
+  const change = (
+    op: (list: GoogleFormFieldConfig[]) => GoogleFormFieldConfig[],
+    message?: string,
+    undoOp?: (latest: GoogleFormFieldConfig[], before: GoogleFormFieldConfig[]) => GoogleFormFieldConfig[],
+  ) => {
     const before = fields;
     onChangeProfile(t('formFields.changed'), (p) => ({ ...p, formStandardFields: op(resolveProfileFormFields(p)) }));
     if (message) {
       toast.show({
         message,
         tone: 'success',
-        undo: () => onChangeProfile(t('formFields.changed'), (p) => ({ ...p, formStandardFields: before })),
+        undo: () =>
+          onChangeProfile(t('formFields.changed'), (p) => ({
+            ...p,
+            formStandardFields: undoOp ? undoOp(resolveProfileFormFields(p), before) : before,
+          })),
       });
     }
   };
@@ -267,7 +279,12 @@ export function FormFieldsPanel(props: FormFieldsPanelProps): JSX.Element {
                       icon={Trash2}
                       label={t('formFields.remove', { name: f.title })}
                       onClick={() =>
-                        change((list) => removeField(list, f.id), t('formFields.removed', { name: f.title }))
+                        change(
+                          (list) => removeField(list, f.id),
+                          t('formFields.removed', { name: f.title }),
+                          // «Annulla» rimette solo questa domanda: le modifiche fatte altrove restano.
+                          (latest, before) => restoreField(latest, before, f.id),
+                        )
                       }
                     />
                   </div>

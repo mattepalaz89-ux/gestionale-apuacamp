@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { findStyleViolations, type StyleRule } from './styleRules';
-import { CONVERTED_FILES } from './convertedFiles';
+import { STYLE_EXCLUDED_FILES, styleCheckedFiles } from './styleScope';
 
 // Redesign tappa 1a — Nei file già convertiti al nuovo stile non possono tornare
 // colori della tavolozza, misure arbitrarie, simboli usati come icone, grassetti pesanti,
@@ -27,6 +27,12 @@ describe('findStyleViolations — esempi vietati', () => {
     ['margine negativo fuori scala', 'className="-mt-5"', 'off-scale-spacing'],
     ['mezzo passo', 'py-0.5', 'off-scale-spacing'],
     ['icona Lucide senza Icon', "import { Check } from 'lucide-react'; const a = <Check />", 'raw-lucide'],
+    ['bianco fisso (resta bianco nel tema scuro)', 'className="bg-white"', 'fixed-color'],
+    ['nero fisso', 'className="text-black/50"', 'fixed-color'],
+    ['bordo bianco con variante', 'className="hover:border-white"', 'fixed-color'],
+    ['conferma del browser', 'const ok = confirm("Sei sicuro?");', 'browser-dialog'],
+    ['richiesta del browser', "const id = window.prompt('Id');", 'browser-dialog'],
+    ['avviso del browser', 'alert ("fatto")', 'browser-dialog'],
   ];
   for (const [name, source, rule] of cases) {
     it(`${name}: ${source} → ${rule}`, () => {
@@ -57,6 +63,8 @@ describe('findStyleViolations — esempi ammessi', () => {
     'const url = "https://example.com/p-5"; // commento',
     'const item5 = items.length - 5; const top = 3;',
     'className="mt-12 px-16 space-y-8 -mx-2 inset-0 top-px"',
+    'className="whitespace-nowrap bg-surface backdrop:bg-scrim/60"',
+    'onConfirm(); props.onConfirm(x); setConfirmOpen(true); dialog.confirm(); const confirmed = true;',
   ];
   for (const source of allowed) {
     it(`nessuna violazione: ${source.replace(/\n/g, ' ')}`, () => {
@@ -65,14 +73,29 @@ describe('findStyleViolations — esempi ammessi', () => {
   }
 });
 
-describe('file convertiti al nuovo stile', () => {
-  it('ogni file in CONVERTED_FILES esiste e non ha violazioni', () => {
-    assert.ok(CONVERTED_FILES.includes('src/ui/Icon.tsx'));
+describe('tutta l\'interfaccia nel nuovo stile (D-9)', () => {
+  const files = styleCheckedFiles(process.cwd());
+
+  it('controlla ogni file .ts e .tsx di src/, tranne test ed esclusi', () => {
+    assert.ok(files.includes('src/App.tsx'));
+    assert.ok(files.includes('src/ui/Icon.tsx'));
+    assert.ok(files.includes('src/members/MembersTable.tsx'));
+    assert.ok(files.length > 200, `solo ${files.length} file`);
+    assert.ok(!files.some((f) => /\.test\.tsx?$/.test(f)), 'i test non si controllano');
+    for (const excluded of Object.keys(STYLE_EXCLUDED_FILES)) assert.ok(!files.includes(excluded), excluded);
+  });
+
+  it('gli esclusi esistono e hanno un motivo', () => {
+    for (const [file, why] of Object.entries(STYLE_EXCLUDED_FILES)) {
+      assert.ok(fs.existsSync(path.join(process.cwd(), file)), `${file} non esiste`);
+      assert.ok(why.length > 20, `${file}: motivo mancante`);
+    }
+  });
+
+  it('nessuna violazione', () => {
     const problems: string[] = [];
-    for (const file of CONVERTED_FILES) {
-      const full = path.join(process.cwd(), file);
-      assert.ok(fs.existsSync(full), `${file} non esiste`);
-      for (const v of findStyleViolations(fs.readFileSync(full, 'utf8'))) {
+    for (const file of files) {
+      for (const v of findStyleViolations(fs.readFileSync(path.join(process.cwd(), file), 'utf8'))) {
         problems.push(`${file}:${v.line} ${v.rule} "${v.match}"`);
       }
     }

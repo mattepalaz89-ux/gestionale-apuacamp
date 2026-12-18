@@ -1,6 +1,6 @@
 // Pacchetto D-7 — il documento stampabile della finestra di emissione (ricevuta, preventivo, sollecito).
 // IMITA IL PDF STAMPATO: colori, caratteri e misure sono quelli del documento, non dell'interfaccia; per questo
-// il file non è nell'elenco del controllo di stile (src/ui/convertedFiles.ts). Spostato così com'era da
+// il file è tra gli esclusi del controllo di stile (src/ui/styleScope.ts). Spostato così com'era da
 // ReceiptModal.tsx; i conti e i dati arrivano già pronti dalla finestra.
 import type { JSX } from 'react';
 import type { AssociationProfile, ImageOverlayConfig, ReceiptLineItem, ReceiptTemplateConfig } from '../types';

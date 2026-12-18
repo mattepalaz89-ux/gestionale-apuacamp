@@ -2,13 +2,15 @@
  * Token del nuovo aspetto (redesign). Unica fonte di colori, raggi e regole di movimento.
  * - Le pagine convertite usano SOLO le classi semantiche generate da @theme
  *   (bg-primary, text-muted-foreground, border-border-strong, rounded-card, ...).
- * - Il tema scuro (tappa 3) ridefinirà solo le variabili --app-* qui sotto.
+ * - Il tema scuro (pacchetto D-9) ridefinisce solo le variabili --app-*, solo sullo schermo:
+ *   segue l'impostazione del sistema e la stampa resta chiara.
  * - In @theme si dichiarano solo nomi nuovi: un nome che coincide con uno
  *   predefinito di Tailwind (es. --font-sans, --color-red-500) cambierebbe le pagine
  *   non ancora convertite. Il test src/theme/tokens.test.ts lo controlla.
  */
 
 :root {
+  color-scheme: light;
   --app-canvas: #f8fafc;
   --app-surface: #ffffff;
   --app-surface-muted: #f1f5f9;
@@ -30,6 +32,36 @@
   --app-info: #1d4ed8;
   --app-info-soft: #eff6ff;
   --app-focus: #047857;
+  --app-scrim: #0f172a; /* sfondo dietro finestre e pannelli */
+}
+
+/* Tema scuro: sfondi grigio molto scuro, accento smeraldo 400; testo scuro sopra l'accento. */
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --app-canvas: #0b0f16;
+    --app-surface: #121821;
+    --app-surface-muted: #1b2330;
+    --app-border: #273140;
+    --app-border-strong: #7d8a9c;
+    --app-foreground: #e7ebf0;
+    --app-muted-foreground: #a6b0bd;
+    --app-primary: #34d399;
+    --app-primary-hover: #6ee7b7;
+    --app-primary-soft: #0d2a21;
+    --app-primary-soft-strong: #14513d;
+    --app-on-primary: #04241a;
+    --app-success: #34d399;
+    --app-success-soft: #0d2a21;
+    --app-warning: #fbbf24;
+    --app-warning-soft: #2a2110;
+    --app-danger: #f87171;
+    --app-danger-soft: #2e1517;
+    --app-info: #7cb4fb;
+    --app-info-soft: #111f36;
+    --app-focus: #34d399;
+    --app-scrim: #000000;
+  }
 }
 
 @theme inline {
@@ -54,6 +86,7 @@
   --color-info: var(--app-info);
   --color-info-soft: var(--app-info-soft);
   --color-focus: var(--app-focus);
+  --color-scrim: var(--app-scrim);
   --radius-control: 8px;
   --radius-card: 12px;
 }

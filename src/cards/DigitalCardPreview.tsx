@@ -1,5 +1,5 @@
 // Pacchetto D-7 — disegno della tessera digitale, spostato così com'era dalla vecchia DigitalMemberCardModal.
-// Resta fuori dal controllo di stile (convertedFiles.ts): i colori dei temi e le posizioni in percentuale
+// Resta fuori dal controllo di stile (src/ui/styleScope.ts): i colori dei temi e le posizioni in percentuale
 // sono quelli della tessera stampata, non dell'interfaccia.
 import { useRef, type JSX, type MouseEvent } from 'react';
 import type { AssociationProfile, DigitalCardFieldId, DigitalCardThemePreset, Member } from '../types';

@@ -58,6 +58,7 @@ import { findBookingMember, linkBookingToMember, participantNeeds, paymentState 
 import { DESKTOP_QUERY, useMediaQuery } from '../navigation/useMediaQuery';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatCurrency, t, tPlural } from '../i18n';
+import { FormIdDialog } from '../events/FormIdDialog';
 import { todayIso as getTodayIso, formatIsoToDisplay } from '../utils/dates';
 import {
   matchMemberForRegistration,
@@ -123,6 +124,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 }) => {
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
   const [isFormBuilderOpen, setIsFormBuilderOpen] = useState(false);
+  const [isFormIdDialogOpen, setIsFormIdDialogOpen] = useState(false);
   // Pannelli "Nuovo evento" / "Modifica evento" e "Aggiungi iscritto" (redesign 2b-1e): valori di partenza
   // a ogni apertura; null = pannello chiuso. `seq` rimonta il modulo a ogni apertura.
   const [eventFormTarget, setEventFormTarget] = useState<{ initial: EventFormValues; editing: EventItem | null; seq: number } | null>(null);
@@ -631,11 +633,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
       });
       return;
     }
-    const ok = confirm(
-      `Vuoi creare automaticamente il Modulo Google personalizzato sul tuo account (in "${DRIVE_ROOT_FOLDER_NAME} / ${DRIVE_CATEGORY_FOLDERS.eventi_iscritti.folderName}") per "${currentEvent.name}"?`
-    );
-    if (!ok) return;
-
     setIsSyncingForm(true);
     try {
       const created = await createGoogleFormForActivity({
@@ -678,11 +675,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
       });
       return;
     }
-    const ok = confirm(
-      `Vuoi salvare l'elenco iscritti e la scheda briefing di "${currentEvent.name}" in un foglio Google Sheets dentro "${DRIVE_ROOT_FOLDER_NAME} / ${DRIVE_CATEGORY_FOLDERS.eventi_iscritti.folderName}"?`
-    );
-    if (!ok) return;
-
     setIsSyncingForm(true);
     try {
       const rows: (string | number | boolean)[][] = [
@@ -753,13 +745,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
     }
   };
 
-  const handleSyncGoogleFormResponses = async () => {
+  // Senza modulo collegato chiede l'id in una finestra dell'app (redesign D-9, prima: prompt del browser).
+  const handleSyncGoogleFormResponses = async (typedFormId?: string) => {
     if (!currentEvent) return;
-    const formId =
-      currentEvent.googleFormId ||
-      prompt("Inserisci l'ID del tuo Google Form da cui importare le risposte:") ||
-      '';
-    if (!formId.trim()) return;
+    const formId = currentEvent.googleFormId || typedFormId || '';
+    if (!formId.trim()) {
+      setIsFormIdDialogOpen(true);
+      return;
+    }
 
     setIsSyncingForm(true);
     try {
@@ -874,7 +867,16 @@ export const EventsView: React.FC<EventsViewProps> = ({
         onImportFile={handleImportBookingsExcel}
         onSaveSheetToDrive={handleSaveEventSheetToDrive}
         onOpenFormBuilder={() => setIsFormBuilderOpen(true)}
-        onSyncFormResponses={handleSyncGoogleFormResponses}
+        onSyncFormResponses={() => void handleSyncGoogleFormResponses()}
+      />
+      <FormIdDialog
+        open={isFormIdDialogOpen && Boolean(currentEvent)}
+        eventName={currentEvent?.name ?? ''}
+        onCancel={() => setIsFormIdDialogOpen(false)}
+        onConfirm={(formId) => {
+          setIsFormIdDialogOpen(false);
+          void handleSyncGoogleFormResponses(formId);
+        }}
       />
 
       {!currentEvent ? null : (

@@ -27,7 +27,7 @@ export function HomonymDialog({ item, position, total, onLink, onSkip }: Homonym
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      className="m-auto w-full max-w-lg rounded-card bg-surface p-6 text-foreground backdrop:bg-foreground/40"
+      className="m-auto w-full max-w-lg rounded-card bg-surface p-6 text-foreground backdrop:bg-scrim/60"
     >
       {item && (
         <>

@@ -1,6 +1,6 @@
 /**
  * Regole del nuovo stile, controllate dal test src/ui/styleGuard.test.ts sui file
- * elencati in convertedFiles.ts. Usato solo dai test: nessun file dell'app lo importa.
+ * scelti da styleScope.ts (tutta l'interfaccia). Usato solo dai test: nessun file dell'app lo importa.
  */
 export type StyleRule =
   | 'palette-color'
@@ -8,6 +8,8 @@ export type StyleRule =
   | 'arbitrary-size'
   | 'text-glyph'
   | 'heavy-weight'
+  | 'fixed-color'
+  | 'browser-dialog'
   | 'off-scale-spacing'
   | 'raw-lucide';
 
@@ -23,6 +25,11 @@ const HEX = /#[0-9a-fA-F]{3,8}\b/g;
 const ARBITRARY = /[\w-]+-\[[^\]\s]*\]?/g;
 const GLYPH = /[✕✓★☆×▾▴→←✔✗]/g;
 const HEAVY = /(?<![\w-])font-(?:bold|extrabold|black)\b/g;
+// Finestre del browser (alert, confirm, prompt): si usano Dialog, ConfirmDialog o «Annulla» (D-9).
+const BROWSER_DIALOG = /(?<![\w.$])(?:window\.)?(?:alert|confirm|prompt)\s*\(/g;
+// Bianco e nero fissi: nel tema scuro (D-9) resterebbero uguali; usare i token.
+const FIXED =
+  /(?<![\w-])(?:bg|text|border|ring|outline|fill|stroke|from|via|to|divide|placeholder|accent|caret|decoration|shadow)-(?:white|black)(?![\w-])/g;
 // Passi ammessi: 0, 4, 8, 12, 16, 24, 32, 48, 64 px.
 const SPACING_STEPS = new Set(['0', '1', '2', '3', '4', '6', '8', '12', '16']);
 const SPACING =
@@ -101,6 +108,8 @@ export function findStyleViolations(source: string): StyleViolation[] {
     add('arbitrary-size', ARBITRARY);
     add('text-glyph', GLYPH);
     add('heavy-weight', HEAVY);
+    add('fixed-color', FIXED);
+    add('browser-dialog', BROWSER_DIALOG);
     add('off-scale-spacing', SPACING, (m) => !SPACING_STEPS.has(m[1]));
     if (rawLucide) add('raw-lucide', rawLucide);
   });

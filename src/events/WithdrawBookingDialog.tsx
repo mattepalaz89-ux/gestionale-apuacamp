@@ -25,7 +25,7 @@ export function WithdrawBookingDialog(props: WithdrawBookingDialogProps): JSX.El
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      className="m-auto w-full max-w-md rounded-card bg-surface p-6 text-foreground backdrop:bg-foreground/40"
+      className="m-auto w-full max-w-md rounded-card bg-surface p-6 text-foreground backdrop:bg-scrim/60"
     >
       <h2 id={titleId} className="text-lg font-semibold">
         {t('events.withdraw.title', { name: props.childName })}

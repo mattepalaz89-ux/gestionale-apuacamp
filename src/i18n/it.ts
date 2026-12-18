@@ -239,6 +239,14 @@ export const it = {
       openForm: 'Apri Modulo Google',
       delete: 'Elimina evento',
     },
+    formId: {
+      title: 'Risposte del Modulo Google per «{name}»',
+      text: 'Questo evento non ha ancora un Modulo Google collegato. Incolla il suo indirizzo: da ora in poi le risposte arriveranno da sole.',
+      label: 'Indirizzo o id del Modulo Google',
+      hint: "L'indirizzo del modulo aperto in modifica (docs.google.com/forms/d/…/edit), oppure solo l'id tra /d/ e /edit.",
+      error: "Scrivi l'indirizzo o l'id del modulo",
+      confirm: 'Importa le risposte',
+    },
     deleteEvent: {
       title: 'Eliminare {name}?',
       bookings: {
@@ -3301,6 +3309,7 @@ export const it = {
       text: 'Prima di «{action}» il gestionale salva una copia su Google Drive, ma questa volta non ci è riuscito. Puoi scaricare una copia sul computer e poi decidere se andare avanti.',
       download: 'Scarica una copia sul computer',
       proceed: 'Procedi senza copia',
+      closeYear: "Chiudi l'anno",
     },
     conflict: {
       title: 'Qualcun altro ha modificato i dati da un altro dispositivo',
