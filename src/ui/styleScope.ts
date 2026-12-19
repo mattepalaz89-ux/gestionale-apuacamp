@@ -15,6 +15,8 @@ export const STYLE_EXCLUDED_FILES: Readonly<Record<string, string>> = {
   'src/utils/formAndReceiptTemplates.ts': 'disegna ricevute, moduli e timbri in PDF (colori su canvas)',
   'src/staff/quietanza.ts': 'disegna la quietanza dei compensi in PDF (colori su canvas)',
   'src/utils/migrations.ts': 'colori predefiniti dei tipi di tessera, salvati nei dati',
+  'src/vouchers/voucherImage.ts': 'disegna il buono regalo in PNG e PDF (colori su canvas)',
+  'src/vouchers/voucherTemplate.ts': 'colori predefiniti dell’immagine del buono regalo, salvati nei dati',
   'src/ui/styleRules.ts': 'definisce le regole stesse, con i simboli vietati',
 };
 

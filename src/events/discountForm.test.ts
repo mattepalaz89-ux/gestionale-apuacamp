@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { EventBooking, EventItem, Member } from '../types';
+import type { EventBooking, EventItem } from '../types';
 import {
   bookingWithDiscount,
   discountFormFrom,
@@ -18,7 +18,6 @@ const bk: EventBooking = {
   depositAmount: 70, balanceAmount: 60, isDepositPaid: true, isBalancePaid: false, totalPrice: 130, annualCardValid: true,
   extraInsurancePaid: false, paymentMethod: 'Bonifico',
 };
-const anna = { id: 'm-1', childName: 'Anna Rossi', voucherBalance: 20 } as Member;
 
 describe('discountFormFrom', () => {
   it('quota base dell\'iscrizione, altrimenti quella dell\'evento, altrimenti il totale', () => {
@@ -36,9 +35,9 @@ describe('discountFormFrom', () => {
 describe('buono', () => {
   const used = { ...bk, voucherApplied: 10 };
   it('disponibile = credito del socio + buono già usato', () => {
-    assert.equal(voucherAvailable(used, anna), 30);
-    assert.equal(voucherAvailable(used, undefined), 10);
-    assert.equal(voucherAvailable(bk, undefined), 0);
+    assert.equal(voucherAvailable(used, 20), 30);
+    assert.equal(voucherAvailable(used, 0), 10);
+    assert.equal(voucherAvailable(bk, 0), 0);
   });
   it('30 su 30 disponibili va bene, 31 no', () => {
     const v = discountFormFrom(used, ev);

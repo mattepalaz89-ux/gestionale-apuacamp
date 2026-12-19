@@ -512,7 +512,7 @@ export async function processDigitalCardBackgroundFile(file: File): Promise<{
   };
 }
 
-function loadImageElement(src: string): Promise<HTMLImageElement | null> {
+export function loadImageElement(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -824,6 +824,14 @@ export async function exportDigitalCardToPdf(
   );
 
   // Convert sheet canvas to a standalone single-page PDF
+  const safeName = (options.member.childName || 'Socio').replace(/[^a-zA-Z0-9_-]/g, '_');
+  downloadCanvasAsPdf(sheet, `Tessera_Digitale_${safeName}_${options.profile.activeYear}.pdf`);
+}
+
+/** Scarica un foglio A4 disegnato su canvas come PDF di una pagina (immagine JPEG). */
+export function downloadCanvasAsPdf(sheet: HTMLCanvasElement, fileName: string): void {
+  const pageW = sheet.width;
+  const pageH = sheet.height;
   const jpegDataUrl = sheet.toDataURL('image/jpeg', 0.92);
   const base64Data = jpegDataUrl.split(',')[1] || '';
   const binaryImg = atob(base64Data);
@@ -883,12 +891,11 @@ export async function exportDigitalCardToPdf(
     `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`
   );
 
-  const safeName = (options.member.childName || 'Socio').replace(/[^a-zA-Z0-9_-]/g, '_');
   const blob = new Blob(chunks as unknown as BlobPart[], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Tessera_Digitale_${safeName}_${options.profile.activeYear}.pdf`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

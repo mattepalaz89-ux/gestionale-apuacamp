@@ -45,13 +45,15 @@ export interface MembersSectionProps {
   onImport(): void;
   /** Conteggi su tutta l'anagrafica. */
   summary: MembersSummary;
+  /** Pacchetto E-2: credito dei buoni regalo per socio. */
+  voucherCredits?: Record<string, number>;
 }
 
 export function MembersSection(props: MembersSectionProps): JSX.Element {
   const { rows, filters, total, isDesktop } = props;
   const { shown, remaining } = visibleSlice(rows, props.limit);
   const filtered = isMemberFiltered(filters);
-  const rowProps = { rows: shown, profile: props.profile, handlers: props.handlers };
+  const rowProps = { rows: shown, profile: props.profile, handlers: props.handlers, voucherCredits: props.voucherCredits };
 
   return (
     <section

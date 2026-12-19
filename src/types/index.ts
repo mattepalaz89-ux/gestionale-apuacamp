@@ -77,8 +77,10 @@ export interface Member {
   formSignedAndArchived: boolean;
   signedFormEmailSent?: boolean; // Traccia esplicitamente se è stata inviata la mail per la firma del modulo
   signedFormSentAt?: string;
-  voucherBalance?: number; // Buono spesa disponibile (€) per compensare i costi delle attività in tutto o in parte
-  voucherNotes?: string; // Note sul buono (es. "Buono recupero uscita pioggia" o "Bonus famiglia")
+  /** @deprecated pacchetto E-2: ora il credito viene dai buoni regalo; letto solo per il passaggio dei dati vecchi. */
+  voucherBalance?: number;
+  /** @deprecated pacchetto E-2: diventa la nota del buono «Credito precedente». */
+  voucherNotes?: string;
   needsLevelUp?: boolean | string;
   confirmationEmailSent?: boolean;
   confirmationEmailSentAt?: string;
@@ -814,6 +816,7 @@ export interface AssociationProfile {
   signatureImageDataUrl?: string;
   insuranceTypeLabels?: InsuranceTypeLabels;
   digitalCardConfig?: DigitalCardTemplateConfig;
+  giftVoucherTemplate?: GiftVoucherTemplateConfig; // pacchetto E-2: immagine del buono regalo
   formStandardFields?: GoogleFormFieldConfig[];
   receiptConfig?: ReceiptTemplateConfig;
   savedDiscountLabels?: string[]; // Diciture sconto salvate e selezionabili per ricevute ed eventi futuri
@@ -858,6 +861,77 @@ export interface CashFlowSummary {
   currentCash: number;
 }
 
+/** Pacchetto E-2: un uso (anche parziale) di un buono regalo. */
+export interface GiftVoucherUse {
+  id: string;
+  date: string; // YYYY-MM-DD
+  amount: number;
+  description: string;
+  bookingId?: string; // uso nell'iscrizione a un evento
+  receiptId?: string; // uso in una ricevuta («Scala dal credito»)
+}
+
+/** Stato mostrato di un buono, calcolato: annullato › usato › scaduto › in sospeso › attivo. */
+export type GiftVoucherStatus = 'attivo' | 'in_sospeso' | 'usato' | 'scaduto' | 'annullato';
+
+export interface GiftVoucher {
+  id: string;
+  code: string; // BR-<anno>-<n3>
+  year: number;
+  progressive: number;
+  issueDate: string; // YYYY-MM-DD
+  amount: number;
+  expiryDate?: string; // YYYY-MM-DD, facoltativa
+  buyerMemberId?: string;
+  buyerName: string;
+  beneficiaryMemberId?: string; // vuoto = «in sospeso»
+  beneficiaryName: string;
+  paymentMethod?: PaymentMethod; // vuoto per il «Credito precedente»
+  transactionId?: string; // entrata in Cassa della vendita
+  notes?: string;
+  legacy?: boolean; // creato dal vecchio «Buono spesa» della scheda del socio
+  status: 'attivo' | 'annullato';
+  cancelReason?: string;
+  cancelledAt?: string;
+  createdAt?: string;
+  uses: GiftVoucherUse[];
+}
+
+export type GiftVoucherFieldId =
+  | 'title'
+  | 'beneficiary'
+  | 'code'
+  | 'value'
+  | 'expiry'
+  | 'associationName'
+  | 'message';
+
+export interface GiftVoucherFieldPlacement {
+  id: GiftVoucherFieldId;
+  visible: boolean;
+  xPercent: number; // 0-100
+  yPercent: number; // 0-100
+  fontSize: number; // px sul buono standard (1020x640)
+  color: string; // esadecimale
+  align: 'left' | 'center' | 'right';
+}
+
+/** Modello dell'immagine del buono (uno per associazione, come la tessera). */
+export interface GiftVoucherTemplateConfig {
+  baseColor: string;
+  backgroundDataUrl?: string;
+  backgroundRawPdfDataUrl?: string;
+  backgroundFileName?: string;
+  backgroundOpacity: number; // 0.1-1
+  showLogo: boolean;
+  logoXPercent: number;
+  logoYPercent: number;
+  logoScalePercent: number; // 40-180
+  titleText: string;
+  messageText: string;
+  fields: GiftVoucherFieldPlacement[];
+}
+
 export interface AppState {
   schemaVersion: number;
   version: number;
@@ -881,6 +955,7 @@ export interface AppState {
   grants: GrantItem[];
   archivedYears: ArchivedFiscalYear[];
   receipts: IssuedReceipt[];
+  giftVouchers?: GiftVoucher[]; // pacchetto E-2
 }
 
 export type DriveBackupReason =

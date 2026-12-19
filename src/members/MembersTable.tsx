@@ -25,6 +25,8 @@ export interface MembersRowsProps {
   rows: Member[];
   profile: AssociationProfile;
   handlers: MemberRowHandlers;
+  /** Pacchetto E-2: credito dei buoni regalo per socio. */
+  voucherCredits?: Record<string, number>;
 }
 
 export interface MembersTableProps extends MembersRowsProps {
@@ -150,15 +152,9 @@ export function MembersTable(props: MembersTableProps): JSX.Element {
                   <PaidToggle m={m} h={handlers} />
                   <ConfirmationToggle m={m} h={handlers} />
                   <FormToggles m={m} h={handlers} />
-                  {(m.voucherBalance || 0) > 0 && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={Ticket}
-                      title={m.voucherNotes || undefined}
-                      onClick={() => handlers.onEdit(m)}
-                    >
-                      {t('members.row.voucher', { amount: formatCurrency(m.voucherBalance || 0) })}
+                  {(props.voucherCredits?.[m.id] ?? 0) > 0 && (
+                    <Button size="sm" variant="ghost" icon={Ticket} onClick={() => handlers.onOpen(m)}>
+                      {t('members.row.voucher', { amount: formatCurrency(props.voucherCredits?.[m.id] ?? 0) })}
                     </Button>
                   )}
                 </span>

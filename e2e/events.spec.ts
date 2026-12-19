@@ -653,7 +653,7 @@ test.describe('Pannelli evento e iscrizione (computer)', () => {
     await pickMember(form, 'anna', /Anna Buono/);
     await expect(form.getByLabel('Nome del partecipante')).toHaveValue('Anna Buono');
     await expect(form.getByText(/Disponibile 20,00\s€/)).toBeVisible();
-    await form.getByLabel('Buono spesa da usare (€)').fill('20');
+    await form.getByLabel('Buono regalo da usare (€)').fill('20');
     await expect(form.getByText(/Da pagare 80,00\s€/)).toBeVisible();
     await expect(form.getByLabel('Caparra (€)')).toHaveValue('50');
     await expect(form.getByLabel('Saldo (€)')).toHaveValue('30');
@@ -666,7 +666,11 @@ test.describe('Pannelli evento e iscrizione (computer)', () => {
       .toMatchObject({ memberId: 'm-anna', voucherApplied: 20, depositAmount: 50, balanceAmount: 30, isDepositPaid: true });
     const db = await driveDb(page);
     const bk = db.bookings.find((b: { childName: string }) => b.childName === 'Anna Buono');
-    expect(db.members.find((m: { id: string }) => m.id === 'm-anna').voucherBalance).toBe(0);
+    // Pacchetto E-2: il vecchio «Buono spesa» è diventato un buono «Credito precedente», usato per l'iscrizione.
+    expect(db.members.find((m: { id: string }) => m.id === 'm-anna').voucherBalance).toBeUndefined();
+    const legacy = db.giftVouchers.find((v: { id: string }) => v.id === 'gv-legacy-m-anna');
+    expect(legacy).toMatchObject({ amount: 20, beneficiaryMemberId: 'm-anna', legacy: true });
+    expect(legacy.uses).toMatchObject([{ amount: 20, bookingId: bk.id }]);
     expect(db.transactions.filter((t: { bookingId?: string }) => t.bookingId === bk.id)).toMatchObject([{ income: 50, relatedEventId: 'ev-1' }]);
   });
 
@@ -675,9 +679,9 @@ test.describe('Pannelli evento e iscrizione (computer)', () => {
     await page.locator('#btn-events-add-participant').click();
     const form = bookingPanel(page);
     await pickMember(form, 'anna', /Anna Buono/);
-    await form.getByLabel('Buono spesa da usare (€)').fill('30');
+    await form.getByLabel('Buono regalo da usare (€)').fill('30');
     await form.getByRole('button', { name: 'Conferma iscrizione' }).click();
-    await expect(form.getByText('Non puoi usare più del buono disponibile.')).toBeVisible();
+    await expect(form.getByText('Non puoi usare più del credito dei buoni regalo del socio.')).toBeVisible();
     expect((await driveDb(page)).bookings.length).toBe(1);
   });
 
@@ -819,10 +823,10 @@ test.describe('Tessera, quota, cassa e omonimi (computer)', () => {
     await card.getByRole('button', { name: 'Cambia quota o sconto' }).click();
     const form = panel(page, 'Quota di Anna Buono');
     await expect(form.getByText(/Disponibile 25,00\s€/)).toBeVisible();
-    await form.getByLabel('Buono spesa (€)').fill('26');
+    await form.getByLabel('Buono regalo (€)').fill('26');
     await form.getByRole('button', { name: 'Salva quota' }).click();
-    await expect(form.getByText('Non puoi usare più del buono disponibile.')).toBeVisible();
-    await expect(form.getByLabel('Buono spesa (€)')).toBeFocused();
+    await expect(form.getByText('Non puoi usare più del credito dei buoni regalo del socio.')).toBeVisible();
+    await expect(form.getByLabel('Buono regalo (€)')).toBeFocused();
     await page.waitForTimeout(500);
     expect((await driveDb(page)).bookings[0].voucherApplied).toBe(5);
   });

@@ -69,14 +69,14 @@ describe('DiscountForm', () => {
   it('"Da pagare 117,00 €" con il 10 % su 130 e campo buono con il disponibile', () => {
     const html = renderToStaticMarkup(<DiscountForm initial={initial} available={30} labelsListId="lst" onSubmit={noop} onCancel={noop} />);
     assert.match(text(html), /Da pagare 117,00\s€/);
-    assert.match(text(html), /Buono spesa \(€\)/);
+    assert.match(text(html), /Buono regalo \(€\)/);
     assert.match(text(html), /Disponibile 30,00\s€/);
     assert.match(html, /list="lst"/);
     assertLabelled(html);
   });
   it('senza buono disponibile il campo non c\'è', () => {
     const html = renderToStaticMarkup(<DiscountForm initial={initial} available={0} labelsListId="lst" onSubmit={noop} onCancel={noop} />);
-    assert.doesNotMatch(text(html), /Buono spesa/);
+    assert.doesNotMatch(text(html), /Buono regalo/);
   });
 });
 

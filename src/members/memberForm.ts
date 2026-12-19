@@ -33,11 +33,9 @@ export interface MemberFormValues {
   allergies: string;
   notesConditions: string;
   photoConsent: boolean;
-  voucherBalance: string;
-  voucherNotes: string;
 }
 
-export type MemberFormField = 'childName' | 'cashAmount' | 'voucherBalance';
+export type MemberFormField = 'childName' | 'cashAmount';
 
 const DEFAULT_GROUP: AgeGroup = '6-11';
 const ADULT_GROUP: AgeGroup = 'Adulti';
@@ -81,8 +79,6 @@ export function newMemberForm(today: string): MemberFormValues {
     allergies: '',
     notesConditions: '',
     photoConsent: true,
-    voucherBalance: '0',
-    voucherNotes: '',
   };
 }
 
@@ -112,8 +108,6 @@ export function memberFormFrom(m: Member, today: string): MemberFormValues {
     allergies: m.allergies || '',
     notesConditions: m.notesConditions || '',
     photoConsent: Boolean(m.photoConsent),
-    voucherBalance: String(m.voucherBalance ?? 0),
-    voucherNotes: m.voucherNotes || '',
   };
 }
 
@@ -145,14 +139,8 @@ export function validateMemberForm(v: MemberFormValues, isNew: boolean): FormErr
   if (!v.childName.trim()) errors.childName = 'members.editor.errors.childName';
   if (isNew && v.isPaid && v.recordCash && invalidAmount(v.cashAmount, false))
     errors.cashAmount = 'members.editor.errors.amount';
-  if (invalidAmount(v.voucherBalance, true)) errors.voucherBalance = 'members.editor.errors.amount';
   return errors;
 }
-
-const voucherOf = (raw: string): number => {
-  const n = readAmount(raw);
-  return Number.isNaN(n) || n < 0 ? 0 : n;
-};
 
 const EMPTY_MEMBER: Omit<Member, 'id'> = {
   childName: '',
@@ -182,7 +170,10 @@ const finalValidity = (v: MemberFormValues, isNew: boolean): CardValidityType =>
 
 /** Dati del socio da salvare: il modulo sopra la scheda esistente (storico tessere e altri campi restano). */
 export function memberFromForm(v: MemberFormValues, existing: Member | undefined, today: string): Omit<Member, 'id'> {
-  const base: Omit<Member, 'id'> = existing ? (({ id: _id, ...rest }) => rest)(existing) : EMPTY_MEMBER;
+  // Pacchetto E-2: il vecchio «Buono spesa» non si salva più (il credito viene dai buoni regalo).
+  const base: Omit<Member, 'id'> = existing
+    ? (({ id: _id, voucherBalance: _b, voucherNotes: _n, ...rest }) => rest)(existing)
+    : EMPTY_MEMBER;
   const isNew = !existing;
   const validity = finalValidity(v, isNew);
   const childName = v.childName.trim();
@@ -216,8 +207,6 @@ export function memberFromForm(v: MemberFormValues, existing: Member | undefined
     allergies: v.allergies.trim(),
     notesConditions: v.notesConditions.trim(),
     photoConsent: v.photoConsent,
-    voucherBalance: voucherOf(v.voucherBalance),
-    voucherNotes: v.voucherNotes.trim(),
   };
 }
 

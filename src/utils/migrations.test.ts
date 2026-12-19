@@ -165,3 +165,18 @@ test('migrateState & isFutureSchemaVersion - non degrada mai uno schemaVersion f
 });
 
 
+
+test('migrateState - pacchetto E-2: il vecchio «Buono spesa» del socio diventa un buono «Credito precedente», una volta sola', () => {
+  const raw = {
+    schemaVersion: 2,
+    profile: { name: 'ASD', activeYear: 2027 },
+    members: [{ id: 'm1', childName: 'Luca', voucherBalance: 12.5, voucherNotes: 'Pioggia' }],
+  };
+  const once = migrateState(raw, 2027);
+  assert.equal(once.giftVouchers?.length, 1);
+  assert.equal(once.giftVouchers?.[0].id, 'gv-legacy-m1');
+  assert.equal(once.giftVouchers?.[0].amount, 12.5);
+  assert.equal('voucherBalance' in once.members[0], false);
+  const twice = migrateState({ ...once, members: raw.members }, 2027);
+  assert.equal(twice.giftVouchers?.length, 1);
+});

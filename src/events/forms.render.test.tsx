@@ -31,7 +31,7 @@ const ev: EventItem = {
   id: 'ev-1', name: 'Uscita', category: 'rifugio', date: '2027-05-15', location: '', memberPrice: 130, nonMemberPrice: 150,
   depositDefault: 70, defaultDiscountType: 'percent', defaultDiscountValue: 10, defaultDiscountLabel: 'Fratelli', status: 'aperto',
 };
-const anna = { id: 'm-1', childName: 'Anna Rossi', parentName: 'Paola Rossi', voucherBalance: 20 } as Member;
+const anna = { id: 'm-1', childName: 'Anna Rossi', parentName: 'Paola Rossi' } as Member;
 const luca = { id: 'm-2', childName: 'Luca Bianchi', parentName: 'Marco Bianchi' } as Member;
 
 describe('EventForm', () => {
@@ -65,7 +65,15 @@ describe('EventForm', () => {
 describe('BookingForm', () => {
   const render = (initial = newBookingForm(ev, '2027-03-01'), members: Member[] = [anna, luca]) =>
     renderToStaticMarkup(
-      <BookingForm event={ev} members={members} initial={initial} labelsListId="lst" onSubmit={noop} onCancel={noop} />
+      <BookingForm
+        event={ev}
+        members={members}
+        voucherCredits={{ 'm-1': 20 }}
+        initial={initial}
+        labelsListId="lst"
+        onSubmit={noop}
+        onCancel={noop}
+      />
     );
 
   it('evento, gruppi, conti: quota base e "Da pagare" con lo sconto del 10 %', () => {
@@ -82,7 +90,7 @@ describe('BookingForm', () => {
   it('nuovo partecipante: casella dell\'anagrafica, niente buono; il socio si cerca scrivendo', () => {
     const html = render();
     assert.match(text(html), /Aggiungi anche in anagrafica soci/);
-    assert.doesNotMatch(text(html), /Buono spesa da usare/);
+    assert.doesNotMatch(text(html), /Buono regalo da usare/);
     // Patch C-1: campo di ricerca (combobox) con l'elenco dei suggerimenti, vuoto finché non si scrive.
     assert.match(html, /<input[^>]*role="combobox"[^>]*aria-expanded="false"/);
     assert.match(html, /placeholder="Scrivi nome o cognome"/);
@@ -94,7 +102,7 @@ describe('BookingForm', () => {
     const html = render({ ...newBookingForm(ev, '2027-03-01'), memberId: 'm-1' });
     assert.match(html, /role="combobox"[^>]*value="Anna Rossi · Paola Rossi · buono 20,00\s€"/);
     assert.match(html, /aria-label="Togli il socio scelto"/);
-    assert.match(text(html), /Buono spesa da usare \(€\)/);
+    assert.match(text(html), /Buono regalo da usare \(€\)/);
     assert.match(text(html), /Disponibile 20,00\s€/);
     assert.doesNotMatch(text(html), /Aggiungi anche in anagrafica soci/);
   });

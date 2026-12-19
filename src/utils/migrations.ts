@@ -35,8 +35,9 @@ import {
   INITIAL_ASSEMBLIES,
   INITIAL_GRANTS,
 } from '../data/initialData';
-import { currentYear, parseToIsoDate } from './dates';
+import { currentYear, parseToIsoDate, todayIso } from './dates';
 import { newId } from './ids';
+import { migrateLegacyVoucherCredits } from '../vouchers/giftVouchers';
 
 export const CURRENT_SCHEMA_VERSION = 2;
 export const DEFAULT_ASSOCIATION_ID = 'asd-apuacamp';
@@ -468,6 +469,7 @@ export function migrateState(raw: unknown, fallbackYear = currentYear()): AppSta
       : [...INITIAL_ARCHIVED_YEARS],
     receipts: Array.isArray(parsed.receipts) ? parsed.receipts : [],
   };
+  if ('giftVouchers' in baseState && !Array.isArray(baseState.giftVouchers)) delete baseState.giftVouchers;
 
   if (baseState.schemaVersion < 2) {
     baseState = migrateV1ToV2(baseState);
@@ -478,6 +480,9 @@ export function migrateState(raw: unknown, fallbackYear = currentYear()): AppSta
     ...migrateV1ToV2(baseState),
     schemaVersion: Math.max(baseState.schemaVersion, CURRENT_SCHEMA_VERSION),
   };
+
+  // Pacchetto E-2: i vecchi «Buono spesa (€)» dei soci diventano buoni regalo «Credito precedente».
+  baseState = migrateLegacyVoucherCredits(baseState, todayIso());
 
   return baseState;
 }

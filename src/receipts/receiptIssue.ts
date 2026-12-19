@@ -237,6 +237,8 @@ export function receiptParties(ctx: ReceiptContext, loaded: IssuedReceipt | null
       booking?.parentName ||
       gadgetOrder?.parentName ||
       loaded?.payerName ||
+      // Pacchetto E-2: movimento di chi non è socio (es. chi compra un buono regalo).
+      transaction?.relatedMemberName ||
       'Genitore / Esercente la responsabilità',
     parentEmail:
       member?.parentEmail ||

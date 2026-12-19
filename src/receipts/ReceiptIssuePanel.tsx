@@ -45,6 +45,7 @@ import {
 } from '../utils/formAndReceiptTemplates';
 import { googleSignIn, sendGmailMessageWithAttachment, uploadFileToDrive } from '../services/googleWorkspace';
 import { formatIsoToDisplay, todayIso } from '../utils/dates';
+import type { VoucherUseMatch, VoucherUseRef } from '../vouchers/giftVouchers';
 import { newId } from '../utils/ids';
 import {
   calculatePreviousPaidSameYearForParticipant,
@@ -100,6 +101,12 @@ export interface ReceiptIssuePanelProps {
   profile: AssociationProfile;
   onChangeProfile(label: string, update: (profile: AssociationProfile) => AssociationProfile): void;
   onChangeMember(label: string, memberId: string, update: (member: Member) => Member): void;
+  /** Pacchetto E-2: credito dei buoni regalo del socio della ricevuta. */
+  voucherCredit?: number;
+  /** Scala dal credito dei buoni regalo; restituisce gli id degli usi creati (null se non basta). */
+  onUseVouchers?(memberId: string, amount: number, ref: VoucherUseRef): string[] | null;
+  /** Toglie gli usi indicati (per «Annulla»). */
+  onReleaseVouchers?(match: VoucherUseMatch): void;
   onIssueReceipt(receipt: IssuedReceipt): void;
   /** Collega il PDF caricato su Drive alla ricevuta, senza toccare gli altri campi. */
   onUpdateReceiptDriveLink(receiptId: string, driveFileId: string, driveUrl?: string): void;
@@ -509,28 +516,25 @@ export function ReceiptIssuePanel(props: ReceiptIssuePanelProps): JSX.Element {
     }
   };
 
-  // — Buono spesa: scalarlo dal credito del socio si può annullare.
-  const balance = member?.voucherBalance || 0;
+  // — Buono regalo (pacchetto E-2): scalarlo dal credito del socio si può annullare.
+  const balance = props.voucherCredit || 0;
   const scaleVoucher = () => {
-    if (!member) return;
+    if (!member || !props.onUseVouchers) return;
     const applied = voucherApplied;
-    const round = (n: number) => Number(n.toFixed(2));
-    props.onChangeMember('Buono scalato dal credito', member.id, (m) => ({
-      ...m,
-      voucherBalance: Math.max(0, round((m.voucherBalance || 0) - applied)),
-    }));
+    const useIds = props.onUseVouchers(member.id, applied, {
+      date: todayIso(),
+      description: t('vouchers.use.receiptDescription', { name: parties.parentName || member.childName }),
+      ...(loadedReceiptId ? { receiptId: loadedReceiptId } : {}),
+    });
+    if (!useIds) return;
     toast.show({
       message: t('receipts.issue.voucher.scaled', {
         amount: formatEuro(applied),
         name: member.childName,
-        rest: formatEuro(Math.max(0, round(balance - applied))),
+        rest: formatEuro(Math.max(0, Number((balance - applied).toFixed(2)))),
       }),
       tone: 'success',
-      undo: () =>
-        props.onChangeMember('Buono rimesso nel credito', member.id, (m) => ({
-          ...m,
-          voucherBalance: round((m.voucherBalance || 0) + applied),
-        })),
+      undo: () => props.onReleaseVouchers?.({ useIds }),
     });
   };
 

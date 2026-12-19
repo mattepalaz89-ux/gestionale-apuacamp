@@ -82,6 +82,10 @@ interface MembersViewProps {
   onOpenRenewals: () => void;
   /** Comando dalla ricerca: il numero cambia a ogni richiesta (come Eventi e Cassa). */
   memberRequest?: { intent: MemberRequestIntent; seq: number } | null;
+  /** Pacchetto E-2: credito dei buoni regalo per socio. */
+  voucherCredits?: Record<string, number>;
+  /** Pacchetto E-2: apre «Buoni regalo» con i buoni del socio. */
+  onOpenVouchers?: (member: Member) => void;
 }
 
 export const MembersView: React.FC<MembersViewProps> = ({
@@ -98,6 +102,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onSelectMemberForReceipt,
   onOpenDigitalCardModal,
   onOpenRenewals,
+  voucherCredits = {},
+  onOpenVouchers,
   memberRequest = null,
 }) => {
   // Redesign 2b-5a: filtri, ordinamento e quanti soci mostrare (50 alla volta).
@@ -215,7 +221,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
   };
 
   // Soci mostrati nell'elenco: stesse regole di prima (src/members/registry.ts).
-  const filteredMembers = useMemo(() => filterMembers(members, filters, sort), [members, filters, sort]);
+  const filteredMembers = useMemo(
+    () => filterMembers(members, filters, sort, voucherCredits),
+    [members, filters, sort, voucherCredits],
+  );
 
   // Soci da rinnovare o senza tessera: il numero di "Rinnovi (n)".
   const membersNeedingRenewal = useMemo(() => findMembersNeedingRenewal(members), [members]);
@@ -455,6 +464,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
     onCopyText: (text, kind) =>
       copyText(text, kind === 'email' ? 'members.panel.emailCopied' : 'members.panel.parentFiscalCopied'),
     onDelete: (m) => onDeleteMember(m.id),
+    ...(onOpenVouchers ? { onOpenVouchers } : {}),
   };
 
   // Comandi dalla ricerca delle funzioni (una volta per richiesta).
@@ -530,6 +540,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
       <MembersSection
         total={members.length}
         rows={filteredMembers}
+        voucherCredits={voucherCredits}
         isDesktop={isDesktop}
         filters={filters}
         sort={sort}
@@ -610,6 +621,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
       {/* Scheda del socio (redesign 2b-5b): pannello laterale al posto del popup. */}
       <MemberPanel
         member={quickInfoMember}
+        voucherCredit={quickInfoMember ? voucherCredits[quickInfoMember.id] ?? 0 : 0}
         profile={profile}
         handlers={panelHandlers}
         onClose={() => setQuickInfoMemberId(null)}

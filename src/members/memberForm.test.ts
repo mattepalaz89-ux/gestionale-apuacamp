@@ -66,7 +66,7 @@ test('il nuovo socio parte da un modulo vuoto con i valori di oggi', () => {
   assert.equal(v.cashAmount, '20');
   assert.equal(v.recordCash, false);
   assert.equal(v.cashDate, MARCH);
-  assert.equal(v.voucherBalance, '0');
+  assert.equal('voucherBalance' in v, false, 'pacchetto E-2: il buono non si scrive più nella scheda');
 });
 
 test('la modifica parte dai dati del socio', () => {
@@ -75,7 +75,6 @@ test('la modifica parte dai dati del socio', () => {
   assert.equal(v.parentFiscalCode, 'RSSPLA80A41F023X');
   assert.equal(v.cardNumber, '26X1');
   assert.equal(v.signedFormEmailSent, true);
-  assert.equal(v.voucherBalance, '15');
   assert.equal(memberFormFrom({ ...anna, isMinor: false }, MARCH).isAdult, true);
 });
 
@@ -111,14 +110,7 @@ test('controlli: nome obbligatorio, importi numerici e non negativi', () => {
   );
   assert.deepEqual(validateMemberForm({ ...named, recordCash: false, cashAmount: 'abc' }, true), {});
   assert.deepEqual(validateMemberForm({ ...named, recordCash: true, isPaid: false, cashAmount: 'abc' }, true), {});
-  assert.equal(
-    validateMemberForm({ ...named, voucherBalance: '-1' }, true).voucherBalance,
-    'members.editor.errors.amount',
-  );
-  assert.deepEqual(
-    validateMemberForm({ ...named, voucherBalance: '12,50', recordCash: true, cashAmount: '' }, false),
-    {},
-  );
+  assert.deepEqual(validateMemberForm({ ...named, recordCash: true, cashAmount: '' }, false), {});
 });
 
 test('nuovo adulto senza genitore: il genitore è il socio; formula 365 solo se possibile; scadenza calcolata', () => {
@@ -128,7 +120,6 @@ test('nuovo adulto senza genitore: il genitore è il socio; formula 365 solo se 
     childFiscalCode: 'brnadl90',
     validity: 'tessera_365' as const,
     expiryDate: '',
-    voucherBalance: '12,50',
   };
   const m = memberFromForm(v, undefined, MARCH);
   assert.equal(m.isMinor, false);
@@ -138,7 +129,7 @@ test('nuovo adulto senza genitore: il genitore è il socio; formula 365 solo se 
   assert.equal(m.parentFiscalCode, 'BRNADL90');
   assert.equal(m.cardValidityType, 'solare');
   assert.equal(m.expiryDate, '31/12/2026');
-  assert.equal(m.voucherBalance, 12.5);
+  assert.equal('voucherBalance' in m, false);
   assert.equal(m.cardIssueDate, MARCH);
 });
 
@@ -182,4 +173,10 @@ test('incasso della tessera del nuovo socio: solo se pagata, scelto e con quota 
   assert.equal(newMemberTransaction({ ...v, recordCash: false }, 'm9'), null);
   const v365 = withValidity(withIssueDate({ ...v }, '2026-10-01'), 'tessera_365', MARCH);
   assert.match(newMemberTransaction(v365, undefined)?.description ?? '', /^Nuova Tessera 365 \(Gold\)/);
+});
+
+test('pacchetto E-2: salvando un socio il vecchio «Buono spesa» non resta nella scheda', () => {
+  const m = memberFromForm(memberFormFrom(anna, MARCH), anna, MARCH);
+  assert.equal('voucherBalance' in m, false);
+  assert.equal('voucherNotes' in m, false);
 });

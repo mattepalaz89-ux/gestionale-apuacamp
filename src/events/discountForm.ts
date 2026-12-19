@@ -1,5 +1,5 @@
 // Quota, sconto e buono di un'iscrizione (redesign 2b-1f, EVE-27): valori come testo e stesse regole di prima.
-import type { EventBooking, EventDiscountType, EventItem, Member } from '../types';
+import type { EventBooking, EventDiscountType, EventItem } from '../types';
 import { calculateDiscountedEventPrice } from '../utils/finance';
 import { amountOf, amountText } from './eventForm';
 import type { FormErrors } from './reportForms';
@@ -34,9 +34,9 @@ export function discountFormFrom(bk: EventBooking, ev: EventItem | null): Discou
   };
 }
 
-/** Buono usabile: il credito del socio più quello che l'iscrizione usa già. */
-export function voucherAvailable(bk: EventBooking, member: Member | undefined): number {
-  return (member?.voucherBalance || 0) + (bk.voucherApplied || 0);
+/** Buono usabile: il credito dei buoni regalo del socio più quello che l'iscrizione usa già. */
+export function voucherAvailable(bk: EventBooking, memberCredit: number): number {
+  return Math.round(((memberCredit || 0) + (bk.voucherApplied || 0)) * 100) / 100;
 }
 
 export function discountPreview(v: DiscountFormValues): ReturnType<typeof calculateDiscountedEventPrice> {

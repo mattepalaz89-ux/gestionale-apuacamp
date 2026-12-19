@@ -19,9 +19,9 @@ describe('SectionNav', () => {
   );
   const items = buttons(html);
 
-  it('è un nav con etichetta e 18 voci', () => {
+  it('è un nav con etichetta e 19 voci', () => {
     assert.match(html, new RegExp(`<nav[^>]*aria-label="${t('nav.mainLabel')}"`));
-    assert.equal(items.length, 18);
+    assert.equal(items.length, 19);
   });
 
   it('solo la voce attiva (Cassa) ha aria-current="page"', () => {

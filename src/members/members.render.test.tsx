@@ -250,6 +250,12 @@ describe('filtri', () => {
 describe('elenco su computer', () => {
   const html = renderToStaticMarkup(<MembersSection {...sectionProps()} />);
 
+  it('pacchetto E-2: il buono della riga è il credito dei buoni regalo', () => {
+    assert.doesNotMatch(text(html), /Buono \d/);
+    const withCredit = renderToStaticMarkup(<MembersSection {...sectionProps({ voucherCredits: { m1: 40 } })} />);
+    assert.match(text(withCredit), /Buono 40,00\s€/);
+  });
+
   it('id conservati della riga', () => {
     for (const id of [
       'btn-member-quick-info-name-m1',
@@ -341,8 +347,10 @@ const panelHandlers: MemberPanelHandlers = { ...handlers, onCopyText: noop, onDe
 
 describe('scheda del socio', () => {
   it('socio completo: quattro parti, Chiama e Scrivi, copie, ultimo invio, buono e consenso foto', () => {
-    const m = { ...anna, voucherBalance: 15, signedFormSentAt: '02/05/2027', childAddress: 'Via Roma 1, Massa' };
-    const html = renderToStaticMarkup(<MemberPanelBody member={m} profile={profile} handlers={panelHandlers} />);
+    const m = { ...anna, signedFormSentAt: '02/05/2027', childAddress: 'Via Roma 1, Massa' };
+    const html = renderToStaticMarkup(
+      <MemberPanelBody member={m} voucherCredit={15} profile={profile} handlers={panelHandlers} />,
+    );
     const body = text(html);
     assert.match(html, /id="member-quick-info-modal"/);
     for (const title of ['Socio', 'Tessera e quota', 'Genitore e contatti', 'Modulo e consensi']) {
@@ -421,7 +429,7 @@ describe('modulo socio (nuovo e modifica)', () => {
       'Nome e cognome',
       'Genitore o tutore',
       'Tessera e quota',
-      'Modulo, salute e buono',
+      'Modulo e salute',
       "Registra l'incasso della tessera in cassa",
       'Annulla',
       'Aggiungi socio',

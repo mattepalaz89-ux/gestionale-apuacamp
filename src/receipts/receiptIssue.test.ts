@@ -252,6 +252,21 @@ describe('receiptParties', () => {
     assert.equal(p.parentEmail, 'a@b.it');
     assert.equal(p.memberId, 'm7');
   });
+  it('movimento di chi non è socio (es. buono regalo): chi paga è il nome del movimento', () => {
+    const transaction = {
+      id: 't',
+      date: '2027-03-05',
+      category: 'Altro',
+      income: 50,
+      expense: null,
+      method: 'Contanti',
+      description: 'Buono',
+      relatedMemberName: 'Nonna Pina',
+    } as CashTransaction;
+    const p = receiptParties({ transaction, receipts: [], profile }, null);
+    assert.equal(p.childName, 'Nonna Pina');
+    assert.equal(p.parentName, 'Nonna Pina');
+  });
 });
 
 describe('buildIssuedReceipt', () => {

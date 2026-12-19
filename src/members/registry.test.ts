@@ -87,6 +87,19 @@ describe('filterMembers', () => {
     assert.deepEqual(f({ group: '3-6' }), ['Anna Rossi']);
   });
 
+  it('pacchetto E-2: «Con buono» e l’ordine per buono usano il credito dei buoni regalo', () => {
+    const credits = { c: 5, z: 40 };
+    assert.deepEqual(
+      names(filterMembers(all, { ...NO_MEMBER_FILTERS, status: 'WITH_VOUCHER' }, DEFAULT_MEMBER_SORT, credits)),
+      ['Carlo Verdi', 'Zeno Bianchi'],
+    );
+    assert.deepEqual(
+      names(filterMembers(all, NO_MEMBER_FILTERS, { field: 'voucherBalance', dir: 'desc' }, credits)),
+      ['Zeno Bianchi', 'Carlo Verdi', 'Anna Rossi'],
+    );
+    assert.deepEqual(status('WITH_VOUCHER'), []);
+  });
+
   it('ordina nel verso chiesto', () => {
     assert.deepEqual(names(filterMembers(all, NO_MEMBER_FILTERS, { field: 'childName', dir: 'desc' })), [
       'Zeno Bianchi',

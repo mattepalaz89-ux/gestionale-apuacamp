@@ -12,6 +12,7 @@ import {
   CalendarDays,
   FileSpreadsheet,
   FileText,
+  Gift,
   HardDrive,
   IdCard,
   Landmark,
@@ -43,7 +44,7 @@ export type NavTab =
   | 'backup';
 
 /** Vista da mostrare: una pagina di oggi o la pagina Scadenze. */
-export type ViewId = NavTab | 'deadlines';
+export type ViewId = NavTab | 'deadlines' | 'vouchers';
 
 /** Parte di una pagina "contenitore" di oggi (Archivio, Modelli ricevute). */
 export type ViewPart = 'registry' | 'receipt-settings' | 'association' | 'drive' | 'year' | 'import-export' | 'reset';
@@ -60,6 +61,7 @@ export type SectionId =
   | 'gadget'
   | 'cassa'
   | 'ricevute'
+  | 'buoni'
   | 'scadenze'
   | 'assemblee'
   | 'bandi'
@@ -93,6 +95,8 @@ export type AppIntent =
   | 'cards-to-renew'
   | 'new-receipt'
   | 'open-paper-receipts'
+  | 'new-gift-voucher'
+  | 'open-voucher-designer'
   | 'new-deadline'
   | 'new-staff-payment'
   | 'new-staff-member'
@@ -355,6 +359,29 @@ export const SECTIONS: readonly Section[] = [
         titleKey: 'nav.actions.ricevute.cartacee',
         keywords: ['carta', 'cartacea', 'blocchetto', 'a mano', 'importa ricevute'],
         intent: 'open-paper-receipts',
+      },
+    ],
+  },
+  {
+    id: 'buoni',
+    category: 'soldi',
+    titleKey: 'nav.sections.buoni',
+    icon: Gift,
+    keywords: ['buono regalo', 'buoni', 'regalo', 'credito', 'voucher', 'gift card'],
+    view: 'vouchers',
+    actions: [
+      {
+        id: 'nuovo',
+        titleKey: 'nav.actions.buoni.nuovo',
+        keywords: ['emetti buono', 'vendi buono', 'regala'],
+        intent: 'new-gift-voucher',
+      },
+      { id: 'da-usare', titleKey: 'nav.actions.buoni.da-usare', keywords: ['in sospeso', 'credito', 'residuo'] },
+      {
+        id: 'immagine',
+        titleKey: 'nav.actions.buoni.immagine',
+        keywords: ['stampa buono', 'grafica', 'sfondo', 'immagine'],
+        intent: 'open-voucher-designer',
       },
     ],
   },

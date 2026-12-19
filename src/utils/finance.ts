@@ -539,7 +539,9 @@ const INSURANCE_ORDER: Record<string, number> = {
 export function sortMembersList(
   members: Member[],
   field: MemberSortField,
-  direction: SortDirection = 'asc'
+  direction: SortDirection = 'asc',
+  /** Pacchetto E-2: credito dei buoni regalo per socio (per l'ordine «Buono»). */
+  voucherCredits: Record<string, number> = {}
 ): Member[] {
   const factor = direction === 'asc' ? 1 : -1;
   return [...members].sort((a, b) => {
@@ -590,7 +592,7 @@ export function sortMembersList(
         cmp = parseSortableDateVal(a.expiryDate) - parseSortableDateVal(b.expiryDate);
         break;
       case 'voucherBalance':
-        cmp = (a.voucherBalance || 0) - (b.voucherBalance || 0);
+        cmp = (voucherCredits[a.id] || 0) - (voucherCredits[b.id] || 0);
         break;
       case 'isPaid':
         cmp = (a.isPaid ? 1 : 0) - (b.isPaid ? 1 : 0);

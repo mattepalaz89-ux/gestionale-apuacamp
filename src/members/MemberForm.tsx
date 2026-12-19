@@ -41,7 +41,7 @@ type TextKey = {
   [K in keyof MemberFormValues]: MemberFormValues[K] extends string ? K : never;
 }[keyof MemberFormValues];
 
-const ERROR_FIELDS: readonly string[] = ['childName', 'cashAmount', 'voucherBalance'] satisfies MemberFormField[];
+const ERROR_FIELDS: readonly string[] = ['childName', 'cashAmount'] satisfies MemberFormField[];
 
 export function MemberForm(p: MemberFormProps): JSX.Element {
   const [v, setV] = useState(p.initial);
@@ -267,13 +267,6 @@ export function MemberForm(p: MemberFormProps): JSX.Element {
           checked={v.photoConsent}
           onChange={(x) => set('photoConsent', x)}
         />
-        <div className="grid gap-3 sm:grid-cols-2">
-          {text('voucherBalance', 'members.editor.voucherBalance', {
-            decimal: true,
-            hint: 'members.editor.voucherHint',
-          })}
-          {text('voucherNotes', 'members.editor.voucherNotes')}
-        </div>
       </FormGroup>
 
       <div className="flex flex-wrap justify-end gap-2">

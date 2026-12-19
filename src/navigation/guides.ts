@@ -50,6 +50,13 @@ export const PAGE_GUIDES: Record<SectionId, readonly GuideItem[]> = {
     { textKey: 'receipts.guide.more' },
     { textKey: 'receipts.guide.paper', intent: 'open-paper-receipts' },
   ],
+  buoni: [
+    { textKey: 'vouchers.guide.new', intent: 'new-gift-voucher' },
+    { textKey: 'vouchers.guide.pending' },
+    { textKey: 'vouchers.guide.use' },
+    { textKey: 'vouchers.guide.manual' },
+    { textKey: 'vouchers.guide.image', intent: 'open-voucher-designer' },
+  ],
   staff: [
     { textKey: 'staff.guide.pay', intent: 'new-staff-payment' },
     { textKey: 'staff.guide.member', intent: 'new-staff-member' },

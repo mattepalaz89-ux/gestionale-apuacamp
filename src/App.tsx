@@ -77,6 +77,9 @@ const ReceiptsSection = lazyPage(() =>
 const ReceiptIssuePanel = lazyPage(() =>
   import('./receipts/ReceiptIssuePanel').then((m) => ({ default: m.ReceiptIssuePanel })),
 );
+const GiftVouchersSection = lazyPage(() =>
+  import('./vouchers/GiftVouchersSection').then((m) => ({ default: m.GiftVouchersSection })),
+);
 const DigitalCardPanel = lazyPage(() =>
   import('./cards/DigitalCardPanel').then((m) => ({
     default: m.DigitalCardPanel,
@@ -137,6 +140,20 @@ import { anonymizeArchivedHealthData } from './utils/sanitize';
 import { decideSyncAction, decideSaveAction } from './utils/syncOrder';
 import { createSaveQueue, SaveQueue } from './utils/saveQueue';
 import { newId } from './utils/ids';
+import {
+  addLegacyCredit,
+  allocateVoucherUses,
+  canRecordVoucherUse,
+  releaseVoucherUses,
+  restoreVoucherUses,
+  voucherCreditsByMember,
+  voucherRemaining,
+  type RemovedVoucherUse,
+  type VoucherUseMatch,
+  type VoucherUseRef,
+} from './vouchers/giftVouchers';
+import { buildGiftVoucherSale, type VoucherFormValues } from './vouchers/voucherForms';
+import type { GiftVoucherCreated } from './vouchers/GiftVouchersSection';
 import { buildYearOptions, currentYear, todayIso } from './utils/dates';
 import {
   isFileSystemAccessSupported,
@@ -162,6 +179,8 @@ import {
   DriveDbCandidate,
   DriveBackupReason,
   IssuedReceipt,
+  GiftVoucher,
+  GiftVoucherUse,
 } from './types';
 import { formatEuro } from './utils/finance';
 import { useToast } from './ui/Toast';
@@ -1640,7 +1659,8 @@ export default function App() {
         appState.profile.activeYear,
         appState.profile.staffThresholds,
         duplicateGroups,
-        appState.receipts
+        appState.receipts,
+        appState.giftVouchers ?? []
       ),
     [
       appState.members,
@@ -1662,6 +1682,7 @@ export default function App() {
       appState.profile.activeYear,
       appState.profile.staffThresholds,
       appState.receipts,
+      appState.giftVouchers,
     ]
   );
 
@@ -2133,6 +2154,139 @@ export default function App() {
   };
 
   // Pacchetto D-7: modifica di un socio a partire dalla versione più recente (serve agli «Annulla» mirati).
+  // Pacchetto E-2: credito dei buoni regalo per socio (calcolato, non salvato).
+  const voucherCredits = useMemo(
+    () => voucherCreditsByMember(appState.giftVouchers ?? [], todayIso()),
+    [appState.giftVouchers],
+  );
+  /** «Vedi i buoni regalo» dalla scheda del socio: la pagina Buoni regalo cerca il suo nome. */
+  const [voucherQuery, setVoucherQuery] = useState<{ query: string; seq: number } | null>(null);
+
+  /** Scala `amount` dai buoni regalo del socio; restituisce gli id degli usi creati, o null se non basta. */
+  const handleUseVouchers = (memberId: string, amount: number, ref: VoucherUseRef): string[] | null => {
+    const ids: string[] = [];
+    let tried = false;
+    const applied = applyAction('Uso del buono regalo', (prev) => {
+      tried = true;
+      const next = allocateVoucherUses(prev.giftVouchers ?? [], memberId, amount, ref, todayIso(), () => {
+        const id = newId('gvu');
+        ids.push(id);
+        return id;
+      });
+      return next ? { ...prev, giftVouchers: next } : prev;
+    });
+    if (applied) return ids;
+    if (tried) toast.show({ message: t('vouchers.use.notEnough'), tone: 'danger' });
+    return null;
+  };
+
+  /**
+   * Rende il credito usato (da un'iscrizione, una ricevuta o usi indicati). Se per un'iscrizione di prima dei
+   * buoni regalo non ci sono usi da togliere, il credito va sul buono «Credito precedente» del socio.
+   */
+  const handleReleaseVouchers = (match: VoucherUseMatch, amount?: number, memberId?: string) => {
+    applyAction('Buono regalo restituito', (prev) => {
+      const before = prev.giftVouchers ?? [];
+      const { vouchers, removed } = releaseVoucherUses(before, match, amount);
+      const gone = removed.reduce((sum, r) => {
+        const now = vouchers.find((v) => v.id === r.voucherId)?.uses.find((u) => u.id === r.use.id);
+        return sum + r.use.amount - (now?.amount ?? 0);
+      }, 0);
+      const shortfall = amount === undefined ? 0 : Math.round((amount - gone) * 100) / 100;
+      const member = memberId ? prev.members.find((m) => m.id === memberId) : undefined;
+      const next =
+        shortfall > 0 && member
+          ? addLegacyCredit(vouchers, member, shortfall, prev.profile.activeYear, todayIso())
+          : vouchers;
+      return next === before ? prev : { ...prev, giftVouchers: next };
+    });
+  };
+
+  // Pacchetto E-2: pagina Buoni regalo. Ogni azione legge e scrive solo i buoni (e l'entrata in Cassa
+  // alla vendita) sullo stato più recente.
+  const handleCreateGiftVoucher = (values: VoucherFormValues): GiftVoucherCreated | null => {
+    const out: { voucher?: GiftVoucher; transaction?: CashTransaction } = {};
+    const applied = applyAction('Nuovo buono regalo', (prev) => {
+      const sale = buildGiftVoucherSale(values, {
+        vouchers: prev.giftVouchers ?? [],
+        members: prev.members,
+        makeId: newId,
+        nowIso: new Date().toISOString(),
+      });
+      out.voucher = sale.voucher;
+      out.transaction = sale.transaction;
+      return {
+        ...prev,
+        giftVouchers: [...(prev.giftVouchers ?? []), sale.voucher],
+        transactions: [sale.transaction, ...prev.transactions],
+      };
+    });
+    if (!applied || !out.voucher || !out.transaction) return null;
+    // Ricevuta subito a chi compra il buono.
+    openReceiptForTransaction(out.transaction);
+    return { voucher: out.voucher, transactionId: out.transaction.id };
+  };
+
+  const handleRemoveCreatedVoucher = (voucherId: string, transactionId: string) => {
+    applyAction('Buono regalo tolto', (prev) => {
+      const list = prev.giftVouchers ?? [];
+      const voucher = list.find((v) => v.id === voucherId);
+      // Già usato nel frattempo: non si toglie più (resta da annullare dalla scheda).
+      if (!voucher || voucher.uses.length > 0) return prev;
+      return {
+        ...prev,
+        giftVouchers: list.filter((v) => v.id !== voucherId),
+        transactions: prev.transactions.filter((tx) => tx.id !== transactionId),
+      };
+    });
+  };
+
+  const handleAddVoucherUse = (voucherId: string, use: Omit<GiftVoucherUse, 'id'>): string | null => {
+    const id = newId('gvu');
+    const applied = applyAction('Uso del buono regalo', (prev) => {
+      const list = prev.giftVouchers ?? [];
+      const voucher = list.find((v) => v.id === voucherId);
+      if (!voucher || !canRecordVoucherUse(voucher, todayIso())) return prev;
+      if (!(use.amount > 0) || use.amount > voucherRemaining(voucher) + 0.001) return prev;
+      return {
+        ...prev,
+        giftVouchers: list.map((v) => (v.id === voucherId ? { ...v, uses: [...v.uses, { id, ...use }] } : v)),
+      };
+    });
+    return applied ? id : null;
+  };
+
+  const handleReleaseVoucherUses = (useIds: string[]): RemovedVoucherUse[] => {
+    let removed: RemovedVoucherUse[] = [];
+    applyAction('Uso del buono regalo tolto', (prev) => {
+      const result = releaseVoucherUses(prev.giftVouchers ?? [], { useIds });
+      removed = result.removed;
+      return result.removed.length > 0 ? { ...prev, giftVouchers: result.vouchers } : prev;
+    });
+    return removed;
+  };
+
+  const handleRestoreVoucherUses = (removed: RemovedVoucherUse[]) => {
+    applyAction('Uso del buono regalo rimesso', (prev) => ({
+      ...prev,
+      giftVouchers: restoreVoucherUses(prev.giftVouchers ?? [], removed),
+    }));
+  };
+
+  const handleUpdateGiftVoucher = (id: string, patch: Partial<GiftVoucher>): Partial<GiftVoucher> | null => {
+    const before: Partial<GiftVoucher> = {};
+    const applied = applyAction('Buono regalo modificato', (prev) => {
+      const list = prev.giftVouchers ?? [];
+      const voucher = list.find((v) => v.id === id);
+      if (!voucher) return prev;
+      for (const key of Object.keys(patch) as (keyof GiftVoucher)[]) {
+        (before as Record<string, unknown>)[key] = voucher[key];
+      }
+      return { ...prev, giftVouchers: list.map((v) => (v.id === id ? { ...v, ...patch } : v)) };
+    });
+    return applied ? before : null;
+  };
+
   const handleChangeMember = (label: string, id: string, update: (member: Member) => Member) => {
     applyAction(label, (prev) => ({
       ...prev,
@@ -3123,6 +3277,29 @@ export default function App() {
               />
             )}
 
+            {/* Buoni regalo (pacchetto E-2). */}
+            {view === 'vouchers' && (
+              <GiftVouchersSection
+                vouchers={appState.giftVouchers ?? []}
+                members={appState.members}
+                profile={appState.profile}
+                onCreate={handleCreateGiftVoucher}
+                onRemoveCreated={handleRemoveCreatedVoucher}
+                onAddUse={handleAddVoucherUse}
+                onReleaseUses={handleReleaseVoucherUses}
+                onRestoreUses={handleRestoreVoucherUses}
+                onUpdateVoucher={handleUpdateGiftVoucher}
+                onChangeProfile={handleChangeProfile}
+                newVoucherRequest={
+                  pageRequest.armed && pageRequest.intent === 'new-gift-voucher' ? pageRequest.seq : null
+                }
+                designerRequest={
+                  pageRequest.armed && pageRequest.intent === 'open-voucher-designer' ? pageRequest.seq : null
+                }
+                queryRequest={voucherQuery}
+              />
+            )}
+
             {/* Scadenze (redesign 2b-8): pagina convertita. */}
             {view === 'deadlines' && (
               <DeadlinesSection
@@ -3198,6 +3375,11 @@ export default function App() {
               onChangeProfile={handleChangeProfile}
               onAddTransaction={handleAddTransaction}
               onSelectMemberForReceipt={openReceiptForMember}
+              voucherCredits={voucherCredits}
+              onOpenVouchers={(member) => {
+                navigateToSection('buoni');
+                setVoucherQuery((prev) => ({ query: member.childName, seq: (prev?.seq ?? 0) + 1 }));
+              }}
               memberRequest={
                 pageRequest.armed &&
                 (pageRequest.intent === 'new-member' ||
@@ -3266,6 +3448,9 @@ export default function App() {
               onUpdateProfile={handleUpdateProfile}
               onChangeProfile={handleChangeProfile}
               onOpenReceiptModalForBooking={openReceiptForBooking}
+              voucherCredits={voucherCredits}
+              onUseVouchers={handleUseVouchers}
+              onReleaseVouchers={handleReleaseVouchers}
             />
           )}
 
@@ -3350,6 +3535,7 @@ export default function App() {
               duplicateGroups={duplicateGroups}
               staff={appState.staff}
               receipts={appState.receipts}
+              giftVouchers={appState.giftVouchers ?? []}
               profile={appState.profile}
               initialFund={appState.initialFund}
               initialFundBank={appState.initialFundBank}
@@ -3620,6 +3806,9 @@ export default function App() {
             profile={appState.profile}
             onChangeProfile={handleChangeProfile}
             onChangeMember={handleChangeMember}
+            voucherCredit={receiptModal.member ? voucherCredits[receiptModal.member.id] ?? 0 : 0}
+            onUseVouchers={handleUseVouchers}
+            onReleaseVouchers={handleReleaseVouchers}
             onIssueReceipt={handleIssueReceipt}
             onUpdateReceiptDriveLink={handleUpdateReceiptDriveLink}
             onMarkEmailSent={handleMarkReceiptEmailSent}

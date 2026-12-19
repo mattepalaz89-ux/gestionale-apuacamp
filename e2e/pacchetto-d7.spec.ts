@@ -12,6 +12,14 @@ const driveProfile = async (p: Page) => (await drive(p)).profile;
 const driveMember = async (p: Page, name: string) =>
   (await drive(p)).members.find((m: any) => m.childName === name);
 const panel = (p: Page) => p.getByRole('dialog');
+/** Pacchetto E-2: credito del socio = residuo dei suoi buoni regalo (qui il «Credito precedente»). */
+const driveCredit = async (p: Page, name: string) => {
+  const db = await drive(p);
+  const m = db.members.find((x: any) => x.childName === name);
+  return (db.giftVouchers || [])
+    .filter((v: any) => v.beneficiaryMemberId === m.id && v.status === 'attivo')
+    .reduce((sum: number, v: any) => sum + v.amount - v.uses.reduce((u: number, x: any) => u + x.amount, 0), 0);
+};
 
 async function expectNoAxeViolations(page: Page, selector: string) {
   const results = await new AxeBuilder({ page })
@@ -130,14 +138,14 @@ test.describe('Finestra di emissione (computer)', () => {
     await expect(page.locator('#input-receipt-voucher')).toHaveValue('15');
     await page.locator('#input-receipt-voucher').fill('10');
     await page.locator('#btn-receipt-scale-voucher').click();
-    await expect.poll(async () => (await driveMember(page, 'Socio 0')).voucherBalance, { timeout: 15_000 }).toBe(20);
+    await expect.poll(async () => driveCredit(page, 'Socio 0'), { timeout: 15_000 }).toBe(20);
     await otherDeviceSaves(page, (db) => {
       db.members.find((m: any) => m.childName === 'Socio 0').parentPhone = '3330000000';
     });
     await toast(page, 'Buono di 10,00 € scalato dal credito di Socio 0. Restano 20,00 €.')
       .getByRole('button', { name: 'Annulla' })
       .click();
-    await expect.poll(async () => (await driveMember(page, 'Socio 0')).voucherBalance, { timeout: 15_000 }).toBe(30);
+    await expect.poll(async () => driveCredit(page, 'Socio 0'), { timeout: 15_000 }).toBe(30);
     expect((await driveMember(page, 'Socio 0')).parentPhone).toBe('3330000000');
   });
 

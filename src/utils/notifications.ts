@@ -19,11 +19,14 @@ import {
   StaffMember,
   StaffThresholdsConfig,
   IssuedReceipt,
+  GiftVoucher,
 } from '../types';
 import { formatEuro } from './finance';
 import { calculateStaffAnnualSummary } from './staff';
 import { parseIsoToLocalDate } from './dates';
 import { duplicateReceiptNumbers } from './syncMerge';
+import { voucherNotifications } from '../vouchers/voucherAlerts';
+import { todayIso } from './dates';
 
 /**
  * Parses Italian "DD/MM/YYYY", ISO "YYYY-MM-DD", or textual dates into a Date object (at midnight local)
@@ -206,7 +209,8 @@ export function generateSystemNotifications(
   activeYear?: number,
   staffThresholds?: Partial<StaffThresholdsConfig>,
   duplicateGroups: DuplicateTransactionGroup[] = [],
-  receipts: IssuedReceipt[] = []
+  receipts: IssuedReceipt[] = [],
+  giftVouchers: GiftVoucher[] = []
 ): NotificationItem[] {
   const notifications: NotificationItem[] = [];
   const completedSet = new Set(completedDeadlineIds);
@@ -654,6 +658,9 @@ export function generateSystemNotifications(
       });
     }
   }
+
+  // 9. Pacchetto E-2: buoni regalo con credito in scadenza o in sospeso da tempo
+  notifications.push(...voucherNotifications(giftVouchers, todayIso(referenceDate)));
 
   if (notificationResolutions && Object.keys(notificationResolutions).length > 0) {
     return filterNotificationsByResolutions(

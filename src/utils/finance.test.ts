@@ -1224,8 +1224,9 @@ describe('Sortable Members, Event Discounts (Fixed € / %), Vouchers & Smart Re
     const byCardDesc = sortMembersList(membersForSort, 'membershipCardNumber', 'desc');
     assert.equal(byCardDesc[0].membershipCardNumber, '26ACLI020');
 
-    const byVoucherDesc = sortMembersList(membersForSort, 'voucherBalance', 'desc');
-    assert.equal(byVoucherDesc[0].voucherBalance, 40);
+    // Pacchetto E-2: l'ordine per buono usa il credito dei buoni regalo, passato a parte.
+    const byVoucherDesc = sortMembersList(membersForSort, 'voucherBalance', 'desc', { [membersForSort[0].id]: 99 });
+    assert.equal(byVoucherDesc[0].id, membersForSort[0].id);
   });
 
   it('calculates fixed (€) and percentage (%) event discounts and voucher deductions accurately', () => {

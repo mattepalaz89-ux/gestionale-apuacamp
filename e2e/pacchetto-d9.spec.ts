@@ -24,6 +24,7 @@ const SECTIONS = [
   'Gadget e ordini',
   'Cassa',
   'Ricevute',
+  'Buoni regalo',
   'Scadenze',
   'Assemblee e cariche',
   'Bandi',

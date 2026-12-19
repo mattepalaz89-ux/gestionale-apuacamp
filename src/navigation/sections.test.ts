@@ -42,7 +42,7 @@ describe('elenco delle sezioni', () => {
     assert.deepEqual(
       sectionsByCategory().flatMap((g) => g.sections.map((s) => s.id)),
       [
-        'oggi', 'andamento', 'soci', 'tessere', 'staff', 'eventi', 'gadget', 'cassa', 'ricevute',
+        'oggi', 'andamento', 'soci', 'tessere', 'staff', 'eventi', 'gadget', 'cassa', 'ricevute', 'buoni',
         'scadenze', 'assemblee', 'bandi', 'dati-associazione', 'ricevute-email', 'drive-backup',
         'anno-archivio', 'importa-esporta', 'azzera',
       ],

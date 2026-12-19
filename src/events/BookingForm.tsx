@@ -21,6 +21,8 @@ import { COST_METHODS, methodLabel, type FormErrors } from './reportForms';
 export interface BookingFormProps {
   event: EventItem;
   members: Member[];
+  /** Credito dei buoni regalo per socio (pacchetto E-2). */
+  voucherCredits: Record<string, number>;
   initial: BookingFormValues;
   /** Id del datalist con le diciture di sconto salvate. */
   labelsListId: string;
@@ -31,7 +33,7 @@ export interface BookingFormProps {
 const DISCOUNTS: EventDiscountType[] = ['none', 'fixed', 'percent'];
 const TEXTAREA = `${CONTROL_CLASS} py-2`;
 
-export function BookingForm({ event, members, initial, labelsListId, onSubmit, onCancel }: BookingFormProps): JSX.Element {
+export function BookingForm({ event, members, voucherCredits, initial, labelsListId, onSubmit, onCancel }: BookingFormProps): JSX.Element {
   const [v, setV] = useState(initial);
   const [errors, setErrors] = useState<FormErrors<BookingFormField>>({});
   const [attempt, setAttempt] = useState(0);
@@ -39,7 +41,7 @@ export function BookingForm({ event, members, initial, labelsListId, onSubmit, o
   useFocusFirstError(formRef, attempt);
 
   const member = members.find((m) => m.id === v.memberId);
-  const voucherAvailable = member?.voucherBalance || 0;
+  const voucherAvailable = (member && voucherCredits[member.id]) || 0;
 
   const update = (next: BookingFormValues, changed: BookingFormField[] = []) => {
     setV(next);
@@ -52,7 +54,7 @@ export function BookingForm({ event, members, initial, labelsListId, onSubmit, o
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const found = validateBooking(v, member);
+    const found = validateBooking(v, member, voucherAvailable);
     setErrors(found);
     if (Object.keys(found).length > 0) {
       setAttempt((n) => n + 1);
@@ -62,8 +64,8 @@ export function BookingForm({ event, members, initial, labelsListId, onSubmit, o
   };
 
   const memberOption = (m: Member) =>
-    m.voucherBalance && m.voucherBalance > 0
-      ? t('events.bookingForm.memberOptionVoucher', { child: m.childName, parent: m.parentName, amount: formatCurrency(m.voucherBalance) })
+    (voucherCredits[m.id] ?? 0) > 0
+      ? t('events.bookingForm.memberOptionVoucher', { child: m.childName, parent: m.parentName, amount: formatCurrency(voucherCredits[m.id]) })
       : t('events.bookingForm.memberOption', { child: m.childName, parent: m.parentName });
 
   return (

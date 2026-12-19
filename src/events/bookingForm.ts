@@ -110,7 +110,12 @@ const bad = (raw: string): boolean => {
   return Number.isNaN(n) || n < 0;
 };
 
-export function validateBooking(v: BookingFormValues, member: Member | undefined): FormErrors<BookingFormField> {
+/** `voucherCredit`: credito dei buoni regalo del socio scelto (pacchetto E-2). */
+export function validateBooking(
+  v: BookingFormValues,
+  member: Member | undefined,
+  voucherCredit = 0,
+): FormErrors<BookingFormField> {
   const errors: FormErrors<BookingFormField> = {};
   if (!v.childName.trim()) errors.childName = 'events.bookingForm.errors.childName';
   if (!v.parentName.trim() && member?.isMinor !== false) errors.parentName = 'events.bookingForm.errors.parentName';
@@ -119,7 +124,7 @@ export function validateBooking(v: BookingFormValues, member: Member | undefined
     else if (v.discountType === 'percent' && amountOf(v.discountValue) > 100) errors.discountValue = 'events.eventForm.errors.percent';
   }
   if (bad(v.voucher)) errors.voucher = 'events.eventForm.errors.amount';
-  else if (amountOf(v.voucher) > (member?.voucherBalance || 0)) errors.voucher = 'events.bookingForm.errors.voucher';
+  else if (amountOf(v.voucher) > (member ? voucherCredit : 0)) errors.voucher = 'events.bookingForm.errors.voucher';
   if (bad(v.deposit)) errors.deposit = 'events.eventForm.errors.amount';
   if (bad(v.balance)) errors.balance = 'events.eventForm.errors.amount';
   return errors;

@@ -11,7 +11,7 @@ const ev: EventItem = {
 };
 const noDiscount: EventItem = { ...ev, defaultDiscountType: 'none', defaultDiscountValue: 0, defaultDiscountLabel: '' };
 const member = (over: Partial<Member> = {}): Member =>
-  ({ id: 'm-1', childName: 'Anna Rossi', parentName: 'Paola Rossi', parentEmail: 'p@x.it', parentPhone: '333', voucherBalance: 20, ...over }) as Member;
+  ({ id: 'm-1', childName: 'Anna Rossi', parentName: 'Paola Rossi', parentEmail: 'p@x.it', parentPhone: '333', ...over }) as Member;
 
 describe('newBookingForm', () => {
   it('quota 130 con sconto 10 %: caparra 70, saldo 47; caparra pagata, saldo no; cassa con la data di oggi', () => {
@@ -96,9 +96,9 @@ describe('validateBooking', () => {
     assert.deepEqual(validateBooking({ ...filled(), parentName: '' }, member({ isMinor: false })), {});
   });
   it('buono oltre il disponibile o senza socio', () => {
-    assert.equal(validateBooking({ ...filled(), voucher: '30' }, member()).voucher, 'events.bookingForm.errors.voucher');
-    assert.equal(validateBooking({ ...filled(), voucher: '20' }, member()).voucher, undefined);
-    assert.equal(validateBooking({ ...filled(), voucher: '5' }, undefined).voucher, 'events.bookingForm.errors.voucher');
+    assert.equal(validateBooking({ ...filled(), voucher: '30' }, member(), 20).voucher, 'events.bookingForm.errors.voucher');
+    assert.equal(validateBooking({ ...filled(), voucher: '20' }, member(), 20).voucher, undefined);
+    assert.equal(validateBooking({ ...filled(), voucher: '5' }, undefined, 0).voucher, 'events.bookingForm.errors.voucher');
   });
   it('importi non validi', () => {
     assert.equal(validateBooking({ ...filled(), deposit: 'abc' }, undefined).deposit, 'events.eventForm.errors.amount');

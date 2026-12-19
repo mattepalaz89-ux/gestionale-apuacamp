@@ -114,3 +114,32 @@ describe('eliminazione e ripristino di un socio', () => {
     );
   });
 });
+
+describe('pacchetto E-2: buoni regalo del socio eliminato', () => {
+  const withVouchers = (): AppState => ({
+    ...populated(),
+    giftVouchers: [
+      {
+        id: 'gv-1', code: 'BR-2027-001', year: 2027, progressive: 1, issueDate: '2027-01-01', amount: 50,
+        buyerMemberId: 'm1', buyerName: 'Anna Rossi', beneficiaryMemberId: 'm1', beneficiaryName: 'Anna Rossi',
+        status: 'attivo', uses: [],
+      },
+      {
+        id: 'gv-2', code: 'BR-2027-002', year: 2027, progressive: 2, issueDate: '2027-01-01', amount: 20,
+        buyerName: 'Zio', beneficiaryMemberId: 'm2', beneficiaryName: 'Ultimo', status: 'attivo', uses: [],
+      },
+    ],
+  });
+
+  it('il buono resta col nome, senza socio (in sospeso); «Annulla» lo ricollega', () => {
+    const start = withVouchers();
+    const removal = captureMemberRemoval(start, 'm1')!;
+    const removed = deleteMemberFromState(start, 'm1');
+    const v = removed.giftVouchers![0];
+    assert.equal(v.beneficiaryMemberId, undefined);
+    assert.equal(v.buyerMemberId, undefined);
+    assert.equal(v.beneficiaryName, 'Anna Rossi');
+    assert.deepEqual(removed.giftVouchers![1], start.giftVouchers![1]);
+    assert.deepEqual(restoreMemberRemoval(removed, removal).giftVouchers, start.giftVouchers);
+  });
+});

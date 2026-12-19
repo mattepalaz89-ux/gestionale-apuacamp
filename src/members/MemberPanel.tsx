@@ -32,6 +32,8 @@ import { ConfirmationToggle, FiscalCode, PaidToggle, ToggleChip, cardLabel, type
 export interface MemberPanelHandlers extends MemberRowHandlers {
   onCopyText(text: string, kind: 'parentFiscalCode' | 'email'): void;
   onDelete(m: Member): void;
+  /** Pacchetto E-2: apre «Buoni regalo» con i buoni del socio. */
+  onOpenVouchers?(m: Member): void;
 }
 
 export interface MemberPanelAction {
@@ -132,11 +134,13 @@ function Copyable({ value, label, onCopy }: { value: string; label: string; onCo
 
 export interface MemberPanelBodyProps {
   member: Member;
+  /** Pacchetto E-2: credito dei buoni regalo del socio. */
+  voucherCredit?: number;
   profile: AssociationProfile;
   handlers: MemberPanelHandlers;
 }
 
-export function MemberPanelBody({ member: m, profile, handlers: h }: MemberPanelBodyProps): JSX.Element {
+export function MemberPanelBody({ member: m, voucherCredit = 0, profile, handlers: h }: MemberPanelBodyProps): JSX.Element {
   const tel = telHref(m.parentPhone);
   const email = (m.parentEmail || '').trim();
   const birth = [m.birthDate, m.birthPlace].filter(Boolean).join(' · ');
@@ -277,9 +281,16 @@ export function MemberPanelBody({ member: m, profile, handlers: h }: MemberPanel
             )}
           </Item>
           <Item label={t('members.panel.voucher')}>
-            <span className="inline-flex items-center gap-1">
-              <Icon icon={CreditCard} />
-              {formatCurrency(m.voucherBalance || 0)}
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1">
+                <Icon icon={CreditCard} />
+                {formatCurrency(voucherCredit)}
+              </span>
+              {h.onOpenVouchers && (
+                <Button id="btn-member-open-vouchers" size="sm" variant="ghost" onClick={() => h.onOpenVouchers?.(m)}>
+                  {t('members.panel.openVouchers')}
+                </Button>
+              )}
             </span>
           </Item>
         </dl>
@@ -290,17 +301,18 @@ export function MemberPanelBody({ member: m, profile, handlers: h }: MemberPanel
 
 export interface MemberPanelProps {
   member: Member | null;
+  voucherCredit?: number;
   profile: AssociationProfile;
   handlers: MemberPanelHandlers;
   onClose(): void;
 }
 
-export function MemberPanel({ member, profile, handlers, onClose }: MemberPanelProps): JSX.Element {
+export function MemberPanel({ member, voucherCredit, profile, handlers, onClose }: MemberPanelProps): JSX.Element {
   return (
     <SidePanel open={member !== null} title={member?.childName ?? ''} onClose={onClose}>
       {member && (
         <div className="flex flex-col gap-6">
-          <MemberPanelBody member={member} profile={profile} handlers={handlers} />
+          <MemberPanelBody member={member} voucherCredit={voucherCredit} profile={profile} handlers={handlers} />
           <div className="flex flex-wrap gap-2 border-t border-border pt-4">
             {memberPanelActions(member, handlers, onClose).map((a) => (
               <Button key={a.id} variant={a.variant} icon={a.icon} onClick={a.onSelect}>

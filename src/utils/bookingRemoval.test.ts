@@ -92,3 +92,34 @@ describe('il ripristino tocca solo i collegamenti', () => {
     assert.equal(r1.bookingId, 'bk-1');
   });
 });
+
+describe('pacchetto E-2: buono regalo usato nell’iscrizione', () => {
+  const withVoucher = (): AppState => ({
+    ...populated(),
+    giftVouchers: [
+      {
+        id: 'gv-1', code: 'BR-2027-001', year: 2027, progressive: 1, issueDate: '2027-01-01', amount: 50,
+        buyerName: 'Nonna', beneficiaryMemberId: 'm1', beneficiaryName: 'Anna Rossi', status: 'attivo',
+        uses: [
+          { id: 'u-1', date: '2027-05-01', amount: 20, description: 'Uscita', bookingId: 'bk-1' },
+          { id: 'u-2', date: '2027-05-01', amount: 10, description: 'Altro', bookingId: 'bk-2' },
+        ],
+      },
+    ],
+  });
+
+  it('ritirando l’iscrizione il credito torna, «Annulla» lo riprende', () => {
+    const start = withVoucher();
+    const removal = captureBookingRemoval(start, 'bk-1')!;
+    const removed = deleteBookingFromState(start, 'bk-1');
+    assert.deepEqual(removed.giftVouchers![0].uses.map((u) => u.id), ['u-2']);
+    assert.deepEqual(restoreBookingRemoval(removed, removal).giftVouchers, start.giftVouchers);
+  });
+
+  it('se nel frattempo il buono è stato tolto, il ripristino non lo ricrea', () => {
+    const start = withVoucher();
+    const removal = captureBookingRemoval(start, 'bk-1')!;
+    const removed = { ...deleteBookingFromState(start, 'bk-1'), giftVouchers: [] };
+    assert.deepEqual(restoreBookingRemoval(removed, removal).giftVouchers, []);
+  });
+});

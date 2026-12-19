@@ -55,7 +55,7 @@ export function isMemberFiltered(f: MemberFilters): boolean {
   return activeMemberFilterCount(f) > 0 || f.search.trim() !== '';
 }
 
-function matchesStatus(m: Member, status: MemberStatusFilter): boolean {
+function matchesStatus(m: Member, status: MemberStatusFilter, credits: Record<string, number>): boolean {
   switch (status) {
     case 'PAID':
       return m.isPaid;
@@ -64,7 +64,7 @@ function matchesStatus(m: Member, status: MemberStatusFilter): boolean {
     case 'TESSERA_365':
       return m.cardValidityType === 'tessera_365';
     case 'WITH_VOUCHER':
-      return (m.voucherBalance || 0) > 0;
+      return (credits[m.id] || 0) > 0;
     case 'FORM_EMAIL_SENT':
       return isMemberFormEmailSent(m);
     case 'FORM_EMAIL_PENDING':
@@ -100,15 +100,21 @@ export interface MemberSort {
 
 export const DEFAULT_MEMBER_SORT: MemberSort = { field: 'childName', dir: 'asc' };
 
-export function filterMembers(members: Member[], f: MemberFilters, sort: MemberSort): Member[] {
+/** `voucherCredits`: credito dei buoni regalo per socio (pacchetto E-2), per «Con buono» e l'ordine per buono. */
+export function filterMembers(
+  members: Member[],
+  f: MemberFilters,
+  sort: MemberSort,
+  voucherCredits: Record<string, number> = {},
+): Member[] {
   const q = f.search.trim();
   const shown = members.filter((m) => {
     if (f.cardType !== 'ALL' && m.insuranceType !== f.cardType) return false;
     if (f.group !== 'ALL' && m.group !== f.group) return false;
-    if (!matchesStatus(m, f.status)) return false;
+    if (!matchesStatus(m, f.status, voucherCredits)) return false;
     return q ? matchesSearch(m, q) : true;
   });
-  return sortMembersList(shown, sort.field, sort.dir);
+  return sortMembersList(shown, sort.field, sort.dir, voucherCredits);
 }
 
 /** Clic su un'intestazione: la stessa colonna inverte il verso; una nuova parte dalla A (come prima). */

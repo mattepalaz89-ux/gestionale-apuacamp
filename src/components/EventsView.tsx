@@ -48,6 +48,7 @@ import { PaymentCashDialog } from '../events/PaymentCashDialog';
 import { HomonymDialog } from '../events/HomonymDialog';
 import { bookingFromCard, cardFormFrom, cardTransaction, memberFromCard, type CardFormValues } from '../events/cardForm';
 import { bookingWithDiscount, discountFormFrom, voucherAvailable, voucherDelta, type DiscountFormValues } from '../events/discountForm';
+import type { VoucherUseMatch, VoucherUseRef } from '../vouchers/giftVouchers';
 import { paymentTransaction, type PaymentCashPrompt } from '../events/paymentCash';
 import { SidePanel } from '../ui/SidePanel';
 import { useToast } from '../ui/Toast';
@@ -92,6 +93,12 @@ interface EventsViewProps {
   /** Applica la modifica al profilo più recente (due persone sullo stesso account). */
   onChangeProfile?: (label: string, update: (profile: AssociationProfile) => AssociationProfile) => void;
   onOpenReceiptModalForBooking: (booking: EventBooking, member?: Member) => void;
+  /** Pacchetto E-2: credito dei buoni regalo per socio. */
+  voucherCredits?: Record<string, number>;
+  /** Registra un uso del credito dei buoni regalo; null se non basta (l'App lo dice). */
+  onUseVouchers?: (memberId: string, amount: number, ref: VoucherUseRef) => string[] | null;
+  /** Rende il credito usato da un'iscrizione (tutto, o solo `amount`). */
+  onReleaseVouchers?: (match: VoucherUseMatch, amount?: number, memberId?: string) => void;
   /** Comando chiesto dalla ricerca o dalla guida: cambia `seq` a ogni richiesta. */
   openRequest?: { intent: 'new-event' | 'new-booking'; seq: number } | null;
 }
@@ -120,6 +127,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onUpdateProfile,
   onChangeProfile,
   onOpenReceiptModalForBooking,
+  voucherCredits = {},
+  onUseVouchers,
+  onReleaseVouchers,
   openRequest = null,
 }) => {
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
@@ -457,17 +467,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
       }
     }
 
-    // Deduct voucher from member if used
-    if (finalMemberId && calc.voucherApplied > 0) {
-      const targetMember = members.find((m) => m.id === finalMemberId);
-      if (targetMember && (targetMember.voucherBalance || 0) > 0) {
-        onUpdateMember({
-          ...targetMember,
-          voucherBalance: Math.max(0, (targetMember.voucherBalance || 0) - calc.voucherApplied),
-        });
-      }
-    }
-
     const createdBooking = onAddBooking({
       eventId: currentEvent.id,
       eventName: currentEvent.name,
@@ -494,6 +493,16 @@ export const EventsView: React.FC<EventsViewProps> = ({
       notes: v.notes.trim(),
       confirmationEmailSent: v.emailSent,
     });
+
+    // Pacchetto E-2: il buono usato si scala dai buoni regalo del socio (collegato all'iscrizione).
+    if (createdBooking && finalMemberId && calc.voucherApplied > 0) {
+      const used = onUseVouchers?.(finalMemberId, calc.voucherApplied, {
+        date: getTodayIso(),
+        description: `${currentEvent.name} – ${childName}`,
+        bookingId: createdBooking.id,
+      });
+      if (!used) onUpdateBooking({ ...createdBooking, voucherApplied: undefined });
+    }
 
     if (v.recordCash) {
       const paidNow = (isDepositPaid ? depositAmount : 0) + (isBalancePaid ? balanceAmount : 0);
@@ -540,10 +549,17 @@ export const EventsView: React.FC<EventsViewProps> = ({
     if (!discountTarget) return;
     const { booking, member } = discountTarget;
     if (v.discountType !== 'none' && v.discountLabel.trim()) persistDiscountLabelIfNew(v.discountLabel);
-    // Il buono usato in più (o in meno) si toglie (o si rende) al credito del socio.
-    const delta = voucherDelta(booking, v);
-    if (delta !== 0 && member) {
-      onUpdateMember({ ...member, voucherBalance: Math.max(0, (member.voucherBalance || 0) - delta) });
+    // Il buono usato in più si scala dai buoni regalo del socio; quello in meno torna nel suo credito.
+    const delta = Math.round(voucherDelta(booking, v) * 100) / 100;
+    if (delta > 0 && member) {
+      const used = onUseVouchers?.(member.id, delta, {
+        date: getTodayIso(),
+        description: `${booking.eventName} – ${booking.childName}`,
+        bookingId: booking.id,
+      });
+      if (!used) return;
+    } else if (delta < 0) {
+      onReleaseVouchers?.({ bookingId: booking.id }, -delta, member?.id);
     }
     const updated = bookingWithDiscount(booking, v);
     onUpdateBooking(updated);
@@ -989,6 +1005,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
             key={bookingFormTarget.seq}
             event={currentEvent}
             members={members}
+            voucherCredits={voucherCredits}
             initial={bookingFormTarget.initial}
             labelsListId="saved-discount-labels-list"
             onSubmit={handleCreateBooking}
@@ -1007,7 +1024,10 @@ export const EventsView: React.FC<EventsViewProps> = ({
           <DiscountForm
             key={discountTarget.seq}
             initial={discountTarget.initial}
-            available={voucherAvailable(discountTarget.booking, discountTarget.member)}
+            available={voucherAvailable(
+              discountTarget.booking,
+              discountTarget.member ? voucherCredits[discountTarget.member.id] ?? 0 : 0,
+            )}
             labelsListId="saved-discount-labels-list"
             onSubmit={handleSaveDiscount}
             onCancel={() => setDiscountTarget(null)}

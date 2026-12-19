@@ -10,6 +10,7 @@ import {
   CashTransaction,
   EventBooking,
   IssuedReceipt,
+  GiftVoucher,
 } from '../types';
 import {
   INITIAL_ASSOCIATION_PROFILE,
@@ -38,6 +39,7 @@ import {
   generateAssociationId,
   migrateState,
 } from './migrations';
+import { releaseVoucherUses, restoreVoucherUses, type RemovedVoucherUse } from '../vouchers/giftVouchers';
 
 export type { AppState };
 export { CURRENT_SCHEMA_VERSION, DEFAULT_ASSOCIATION_ID, deriveAssociationId, migrateState };
@@ -163,7 +165,8 @@ export function countAppStateRecords(state?: Partial<AppState> | null): number {
     (state.bookings?.length || 0) +
     (state.gadgetOrders?.length || 0) +
     (state.archivedYears?.length || 0) +
-    (state.receipts?.length || 0)
+    (state.receipts?.length || 0) +
+    (state.giftVouchers?.length || 0)
   );
 }
 
@@ -395,7 +398,19 @@ export function deleteMemberFromState(state: AppState, memberId: string): AppSta
     receipts: (state.receipts || []).map((r) =>
       r.memberId === memberId ? { ...r, memberId: undefined } : r
     ),
+    ...(state.giftVouchers ? { giftVouchers: unlinkVoucherMember(state.giftVouchers, memberId) } : {}),
   };
+}
+
+/** Pacchetto E-2: i buoni del socio eliminato restano con il nome scritto (beneficiario «in sospeso»). */
+function unlinkVoucherMember(vouchers: GiftVoucher[], memberId: string): GiftVoucher[] {
+  return vouchers.map((v) => {
+    if (v.beneficiaryMemberId !== memberId && v.buyerMemberId !== memberId) return v;
+    const next = { ...v };
+    if (next.beneficiaryMemberId === memberId) delete next.beneficiaryMemberId;
+    if (next.buyerMemberId === memberId) delete next.buyerMemberId;
+    return next;
+  });
 }
 
 /** Quello che serve per annullare l'eliminazione di un socio (redesign 2b-5b, "Annulla" per 5 secondi). */
@@ -410,6 +425,9 @@ export interface MemberRemoval {
   receiptIds: string[];
   /** Movimenti senza `relatedMemberName`, che l'eliminazione riempie con il nome del socio. */
   filledNameIds: string[];
+  /** Pacchetto E-2: buoni regalo di cui il socio è beneficiario o acquirente. */
+  beneficiaryVoucherIds?: string[];
+  buyerVoucherIds?: string[];
 }
 
 const idsLinkedTo = (items: { id: string; memberId?: string }[], memberId: string): string[] =>
@@ -429,6 +447,10 @@ export function captureMemberRemoval(state: AppState, memberId: string): MemberR
     filledNameIds: state.transactions
       .filter((t) => t.memberId === memberId && !t.relatedMemberName)
       .map((t) => t.id),
+    beneficiaryVoucherIds: (state.giftVouchers ?? [])
+      .filter((v) => v.beneficiaryMemberId === memberId)
+      .map((v) => v.id),
+    buyerVoucherIds: (state.giftVouchers ?? []).filter((v) => v.buyerMemberId === memberId).map((v) => v.id),
   };
 }
 
@@ -459,7 +481,23 @@ export function restoreMemberRemoval(state: AppState, removal: MemberRemoval): A
     bookings: relink(state.bookings, removal.bookingIds),
     gadgetOrders: relink(state.gadgetOrders, removal.gadgetOrderIds),
     receipts: relink(state.receipts || [], removal.receiptIds),
+    ...(state.giftVouchers ? { giftVouchers: relinkVouchers(state.giftVouchers, removal) } : {}),
   };
+}
+
+function relinkVouchers(vouchers: GiftVoucher[], removal: MemberRemoval): GiftVoucher[] {
+  const asBeneficiary = new Set(removal.beneficiaryVoucherIds ?? []);
+  const asBuyer = new Set(removal.buyerVoucherIds ?? []);
+  return vouchers.map((v) => {
+    const beneficiary = asBeneficiary.has(v.id) && !v.beneficiaryMemberId;
+    const buyer = asBuyer.has(v.id) && !v.buyerMemberId;
+    if (!beneficiary && !buyer) return v;
+    return {
+      ...v,
+      ...(beneficiary ? { beneficiaryMemberId: removal.member.id } : {}),
+      ...(buyer ? { buyerMemberId: removal.member.id } : {}),
+    };
+  });
 }
 
 /**
@@ -505,8 +543,10 @@ export function deleteBookingFromState(
     ? new Set(state.transactions.filter((t) => t.bookingId === bookingId).map((t) => t.id))
     : new Set<string>();
 
+  const released = releaseVoucherUses(state.giftVouchers ?? [], { bookingId });
   return {
     ...state,
+    ...(released.removed.length ? { giftVouchers: released.vouchers } : {}),
     bookings: state.bookings.filter((b) => b.id !== bookingId),
     transactions: alsoDeleteLinkedTransactions
       ? state.transactions.filter((t) => t.bookingId !== bookingId)
@@ -537,6 +577,8 @@ export interface BookingRemoval {
   transactionIndexes: number[];
   /** Ricevute che puntano all'iscrizione o a quei movimenti, com'erano. */
   receipts: IssuedReceipt[];
+  /** Pacchetto E-2: usi dei buoni regalo collegati all'iscrizione, com'erano. */
+  voucherUses?: RemovedVoucherUse[];
 }
 
 /** Copia da `original` i campi di collegamento indicati, compresa la loro assenza. */
@@ -565,7 +607,15 @@ export function captureBookingRemoval(state: AppState, bookingId: string): Booki
   const receipts = (state.receipts || []).filter(
     (r) => r.bookingId === bookingId || Boolean(r.transactionId && txIds.has(r.transactionId))
   );
-  return { booking: state.bookings[index], index, transactions, transactionIndexes, receipts };
+  const voucherUses = releaseVoucherUses(state.giftVouchers ?? [], { bookingId }).removed;
+  return {
+    booking: state.bookings[index],
+    index,
+    transactions,
+    transactionIndexes,
+    receipts,
+    ...(voucherUses.length ? { voucherUses } : {}),
+  };
 }
 
 /**
@@ -595,7 +645,14 @@ export function restoreBookingRemoval(state: AppState, removal: BookingRemoval):
     return original ? withLinksOf(r, original, ['bookingId', 'transactionId']) : r;
   });
 
-  return { ...state, bookings, transactions, receipts };
+  const voucherUses = removal.voucherUses ?? [];
+  return {
+    ...state,
+    bookings,
+    transactions,
+    receipts,
+    ...(voucherUses.length ? { giftVouchers: restoreVoucherUses(state.giftVouchers ?? [], voucherUses) } : {}),
+  };
 }
 
 /** Ciò che serve per annullare l'eliminazione di un movimento (costo o compenso di un evento). */
