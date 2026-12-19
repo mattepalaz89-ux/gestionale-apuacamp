@@ -769,6 +769,7 @@ export interface IssuedReceipt {
   sentTo?: string;
   sentAt?: string;
   forTaxDeduction?: boolean;
+  paper?: boolean;            // pacchetto E-1: emessa su carta e registrata dopo (nessun PDF)
 }
 
 export type EmailTemplateId =

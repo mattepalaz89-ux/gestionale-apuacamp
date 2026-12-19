@@ -1,6 +1,6 @@
 // Testata di Ricevute (redesign 2b-7): "Nuova ricevuta" e il menu "Altro" (RCF-03, RCF-04, collegamento ai modelli).
 import type { JSX } from 'react';
-import { FileSpreadsheet, ListOrdered, Plus, Stamp } from 'lucide-react';
+import { FileSpreadsheet, ListOrdered, NotebookPen, Plus, Stamp } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { MoreMenu, type MoreMenuItem } from '../ui/MoreMenu';
 import { t } from '../i18n';
@@ -10,10 +10,19 @@ export interface ReceiptsHeaderProps {
   onExport(): void;
   onOpenRules(): void;
   onOpenTemplates(): void;
+  /** Pacchetto E-1: ricevute scritte su carta. */
+  onOpenPaper(): void;
 }
 
 export function receiptsMenuItems(p: ReceiptsHeaderProps): MoreMenuItem[] {
   return [
+    {
+      id: 'paper',
+      domId: 'btn-receipts-paper',
+      label: t('receipts.more.paper'),
+      icon: NotebookPen,
+      onSelect: p.onOpenPaper,
+    },
     {
       id: 'export',
       domId: 'btn-receipts-export',

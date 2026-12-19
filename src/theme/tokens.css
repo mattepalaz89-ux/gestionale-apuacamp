@@ -5,8 +5,8 @@
  * - Il tema scuro (pacchetto D-9) ridefinisce solo le variabili --app-*, solo sullo schermo:
  *   segue l'impostazione del sistema e la stampa resta chiara.
  * - In @theme si dichiarano solo nomi nuovi: un nome che coincide con uno
- *   predefinito di Tailwind (es. --font-sans, --color-red-500) cambierebbe le pagine
- *   non ancora convertite. Il test src/theme/tokens.test.ts lo controlla.
+ *   predefinito di Tailwind (es. --font-sans, --color-red-500) cambierebbe lo stile
+ *   di tutta l'app. Il test src/theme/tokens.test.ts lo controlla.
  */
 
 :root {

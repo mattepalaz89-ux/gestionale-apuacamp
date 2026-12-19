@@ -59,6 +59,7 @@ describe('TrendSummary', () => {
       pending={{ amount: 80, bookings: 2, unpaidCards: 1 }}
       onOpenCash={noop}
       onOpenToday={noop}
+      onShowMovements={noop}
     />,
   );
   const all = text(html);
@@ -72,7 +73,7 @@ describe('TrendSummary', () => {
 
   it('da incassare con i due conteggi e i pulsanti con la destinazione', () => {
     assert.match(all, /Da incassare 80,00 € 2 saldi di eventi · 1 tessera da saldare/);
-    assert.deepEqual(buttons(html), ['Apri la Cassa', "Vedi cosa c'è da fare"]);
+    assert.deepEqual(buttons(html), ['Apri la Cassa', 'Vedi le entrate', 'Vedi le uscite', "Vedi cosa c'è da fare"]);
   });
 });
 

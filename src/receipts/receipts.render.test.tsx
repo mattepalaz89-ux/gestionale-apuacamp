@@ -6,6 +6,7 @@ import { ReceiptsHeader, receiptsMenuItems } from './ReceiptsHeader';
 import { NO_RECEIPT_FILTERS, ReceiptsFilterBar } from './ReceiptsFilterBar';
 import { ReceiptsList, receiptRowMenuItems, type ReceiptRowHandlers } from './ReceiptsList';
 import { CancelReceiptForm, NewReceiptForm, NumberingRulesForm } from './ReceiptForms';
+import { EditPaperReceiptForm, PaperReceiptsForm } from './PaperReceiptsForm';
 
 // Redesign tappa 2b-7 — pagina Ricevute.
 
@@ -18,7 +19,7 @@ const text = (fragment: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 const noop = () => {};
-const handlers: ReceiptRowHandlers = { onReopen: noop, onResend: noop, onCancel: noop };
+const handlers: ReceiptRowHandlers = { onReopen: noop, onResend: noop, onCancel: noop, onComplete: noop };
 
 const rc = (over: Partial<IssuedReceipt>): IssuedReceipt => ({
   id: 'r1',
@@ -37,12 +38,17 @@ const rc = (over: Partial<IssuedReceipt>): IssuedReceipt => ({
 });
 
 describe('ReceiptsHeader', () => {
-  it('"Nuova ricevuta" e in Altro esporta, regole 730 e modelli', () => {
-    const p = { onNewReceipt: noop, onExport: noop, onOpenRules: noop, onOpenTemplates: noop };
+  it('"Nuova ricevuta" e in Altro ricevute cartacee, esporta, regole 730 e modelli', () => {
+    const p = { onNewReceipt: noop, onExport: noop, onOpenRules: noop, onOpenTemplates: noop, onOpenPaper: noop };
     assert.match(text(renderToStaticMarkup(<ReceiptsHeader {...p} />)), /Nuova ricevuta/);
     assert.deepEqual(
       receiptsMenuItems(p).map((i) => i.label),
-      ['Esporta il registro (.xlsx)', 'Numerazione e regole 730', 'Modelli, timbro e firma'],
+      [
+        'Registra ricevute cartacee',
+        'Esporta il registro (.xlsx)',
+        'Numerazione e regole 730',
+        'Modelli, timbro e firma',
+      ],
     );
   });
 });
@@ -151,5 +157,84 @@ describe('Finestre', () => {
     );
     assert.match(html, /Esempio: R-1\/2027/);
     assert.match(html, /Salva le regole/);
+  });
+});
+
+describe('Ricevute su carta (pacchetto E-1)', () => {
+  const base = { isDesktop: true, limit: 50, onShowMore: noop, handlers, onClearFilters: noop, onNewReceipt: noop };
+  const paper = rc({
+    paper: true,
+    payerName: '',
+    payerFiscalCode: undefined,
+    participantName: undefined,
+    description: '',
+    amount: 0,
+    issueDate: '',
+    paymentMethod: 'Contanti',
+  });
+
+  it('riga: «Su carta», «A chi: non indicato», importo non indicato, «Completa i dati» al posto di «Riapri PDF»', () => {
+    for (const isDesktop of [true, false]) {
+      const html = renderToStaticMarkup(<ReceiptsList {...base} isDesktop={isDesktop} rows={[paper]} total={1} />);
+      const plain = text(html);
+      for (const s of ['1/2027', 'Su carta', 'A chi: non indicato', 'Importo non indicato', 'Completa i dati']) {
+        assert.ok(plain.includes(s), `${s} (${isDesktop})`);
+      }
+      assert.ok(!plain.includes('Riapri PDF'));
+      assert.ok(!plain.includes('0,00'));
+      assert.ok(!plain.includes('Pagamento: Contanti'));
+      assert.match(html, /aria-label="Completa i dati della ricevuta 1\/2027"/);
+    }
+  });
+
+  it('menu della riga: niente «Reinvia email»; su carta annullata nessun menu', () => {
+    assert.deepEqual(
+      receiptRowMenuItems(paper, handlers).map((i) => i.id),
+      ['cancel'],
+    );
+    const cancelled = { ...paper, status: 'annullata' as const };
+    assert.deepEqual(receiptRowMenuItems(cancelled, handlers), []);
+    const html = renderToStaticMarkup(<ReceiptsList {...base} rows={[cancelled]} total={1} />);
+    assert.ok(!html.includes('Altre azioni per la ricevuta'));
+  });
+
+  it('pannello: numeri (obbligatori) con il prossimo numero libero, anno, dati facoltativi e casella della Cassa', () => {
+    const html = renderToStaticMarkup(
+      <PaperReceiptsForm
+        receipts={[rc({ progressive: 4, number: '4/2027' })]}
+        activeYear={2027}
+        numberFormat="{n}/{anno}"
+        onSubmit={noop}
+        onCancel={noop}
+      />,
+    );
+    const plain = text(html);
+    for (const s of [
+      'Scrivo i numeri',
+      'Carico un Excel',
+      'Numeri delle ricevute (obbligatorio)',
+      'Il prossimo numero libero del 2027 è 5/2027',
+      'Anno (obbligatorio)',
+      'Ricevuto da',
+      'Importo di ciascuna ricevuta',
+      "Registra anche l'entrata in Cassa",
+      'Registra le ricevute',
+    ]) {
+      assert.ok(plain.includes(s), s);
+    }
+    assert.match(html, /id="input-paper-add-to-cash"(?![^>]*checked)/);
+  });
+
+  it('«Completa i dati»: campi già compilati con quello che si sa', () => {
+    const html = renderToStaticMarkup(
+      <EditPaperReceiptForm
+        receipt={{ ...paper, payerName: 'Lia Neri', amount: 12.5 }}
+        onSubmit={noop}
+        onCancel={noop}
+      />,
+    );
+    assert.match(html, /value="Lia Neri"/);
+    assert.match(html, /value="12,5"/);
+    assert.match(text(html), /Il numero non cambia/);
   });
 });

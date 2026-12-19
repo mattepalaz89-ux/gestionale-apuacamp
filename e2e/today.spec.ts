@@ -201,7 +201,8 @@ test.describe('Oggi (telefono)', () => {
     await startOnToday(page);
     await page.setViewportSize(PHONE);
     await expect(overview(page)).toBeVisible();
-    const tiles = page.getByRole('region', { name: 'Riepilogo di oggi' }).getByRole('heading', { level: 2 });
+    // Pacchetto E-1: tre specchietti sono pulsanti (senza titolo di sezione dentro): si prendono i riquadri.
+    const tiles = page.getByRole('region', { name: 'Riepilogo di oggi' }).locator(':scope > *');
     const first = await tiles.nth(0).boundingBox();
     const second = await tiles.nth(1).boundingBox();
     expect(first && second && Math.abs(first.x - second.x) < 2 && second.y > first.y).toBeTruthy();

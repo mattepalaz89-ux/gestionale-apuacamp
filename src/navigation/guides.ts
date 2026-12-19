@@ -48,6 +48,7 @@ export const PAGE_GUIDES: Record<SectionId, readonly GuideItem[]> = {
     { textKey: 'receipts.guide.where' },
     { textKey: 'receipts.guide.row' },
     { textKey: 'receipts.guide.more' },
+    { textKey: 'receipts.guide.paper', intent: 'open-paper-receipts' },
   ],
   staff: [
     { textKey: 'staff.guide.pay', intent: 'new-staff-payment' },

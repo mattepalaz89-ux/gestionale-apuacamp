@@ -10,7 +10,8 @@ import type {
 import { todayIso } from '../utils/dates';
 import { parseAnyDate } from '../utils/notifications';
 
-export type AlertFilter = 'ALL' | NotificationCategory | 'RESOLVED_ARCHIVE';
+/** URGENT / TO_CHECK: per livello, come gli specchietti in alto (pacchetto E-1). */
+export type AlertFilter = 'ALL' | 'URGENT' | 'TO_CHECK' | NotificationCategory | 'RESOLVED_ARCHIVE';
 
 /** Ordine fisso dei filtri (scelta 2 del piano 2b-4). */
 export const CATEGORY_ORDER: readonly NotificationCategory[] = [
@@ -30,12 +31,20 @@ export const CATEGORY_ORDER: readonly NotificationCategory[] = [
 export function matchesFilter(n: NotificationItem, filter: AlertFilter): boolean {
   if (filter === 'ALL') return true;
   if (filter === 'RESOLVED_ARCHIVE') return false;
+  if (filter === 'URGENT') return n.type === 'urgent';
+  if (filter === 'TO_CHECK') return n.type !== 'urgent';
   if (filter === 'scadenze_manuali') return Boolean(n.isCustomDeadline) || n.category === 'scadenze_manuali';
   return n.category === filter;
 }
 
-export function countByFilter(list: NotificationItem[]): Record<'ALL' | NotificationCategory, number> {
-  const counts = { ALL: list.length } as Record<'ALL' | NotificationCategory, number>;
+export function countByFilter(
+  list: NotificationItem[],
+): Record<'ALL' | 'URGENT' | 'TO_CHECK' | NotificationCategory, number> {
+  const counts = {
+    ALL: list.length,
+    URGENT: list.filter((n) => matchesFilter(n, 'URGENT')).length,
+    TO_CHECK: list.filter((n) => matchesFilter(n, 'TO_CHECK')).length,
+  } as Record<'ALL' | 'URGENT' | 'TO_CHECK' | NotificationCategory, number>;
   for (const category of CATEGORY_ORDER) {
     counts[category] = list.filter((n) => matchesFilter(n, category)).length;
   }

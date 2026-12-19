@@ -1,6 +1,8 @@
 // Impostazioni › Drive e backup (redesign 2b-13b, IMP-01…03, IMP-14): Google Drive, punti di ripristino,
 // copia e file sul computer. Prende il posto della parte «drive» di BackupView. I messaggi sono avvisi
 // in basso (prima: un riquadro in pagina); il ripristino è subito, con «Annulla» (lo mostra App).
+// Pacchetto E-1: in vista solo lo stato e le azioni di tutti i giorni; cartelle, elenco dei punti e file
+// del computer stanno in sezioni che si aprono, con la spiegazione di cosa fa «Ripristina».
 import { useCallback, useEffect, useState, type JSX } from 'react';
 import { Download, ExternalLink, FolderOpen, FolderTree, LogOut, RefreshCw, RotateCcw, Save } from 'lucide-react';
 import type { AssociationProfile, DriveBackupEntry } from '../types';
@@ -19,9 +21,10 @@ import {
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { Button, IconButton } from '../ui/Button';
 import { Icon } from '../ui/Icon';
+import { Disclosure } from '../ui/Disclosure';
 import { StatusBadge } from '../ui/StatusBadge';
 import { useToast } from '../ui/Toast';
-import { t, type MessageKey } from '../i18n';
+import { t, tPlural, type MessageKey } from '../i18n';
 import { DRIVE_FOLDER_KEYS, backupFileName, restorePointRows, type RestorePointRow } from './drivePage';
 
 const CARD_CLASS = 'flex flex-col gap-4 rounded-card border border-border bg-surface p-4';
@@ -58,6 +61,7 @@ export function DriveSection(props: DriveSectionProps): JSX.Element {
   const [creating, setCreating] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [folders, setFolders] = useState<Partial<Record<DriveCategoryKey, DriveFileItem>>>({});
+  const [foldersOpen, setFoldersOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!googleUserEmail) {
@@ -124,6 +128,7 @@ export function DriveSection(props: DriveSectionProps): JSX.Element {
     try {
       const res = await ensureGestionaleDriveStructure();
       setFolders(res.subfolders || {});
+      setFoldersOpen(true);
       const root = res.rootFolder;
       if (root?.id) {
         props.onChangeProfile('Cartella Google Drive', (p) => ({
@@ -148,6 +153,19 @@ export function DriveSection(props: DriveSectionProps): JSX.Element {
 
   const rows = restorePointRows(points);
   const rootUrl = state.profile.driveRootFolderUrl;
+  const latest = rows[0];
+
+  const foldersButton = (
+    <Button
+      id="btn-drive-folders"
+      variant="secondary"
+      icon={FolderTree}
+      loading={preparing}
+      onClick={() => void prepareFolders()}
+    >
+      {rootUrl ? t('settings.drive.foldersAgain') : t('settings.drive.folders')}
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-6" data-testid="drive-section">
@@ -169,32 +187,29 @@ export function DriveSection(props: DriveSectionProps): JSX.Element {
             </div>
             <p className="text-base">{t('settings.drive.autoSave')}</p>
             <div className="flex flex-wrap gap-2">
-              <Button id="btn-drive-reload" variant="secondary" icon={RefreshCw} onClick={props.onReloadFromDrive}>
-                {t('settings.drive.reload')}
-              </Button>
-              <Button
-                id="btn-drive-folders"
-                variant="secondary"
-                icon={FolderTree}
-                loading={preparing}
-                onClick={() => void prepareFolders()}
-              >
-                {t('settings.drive.folders')}
-              </Button>
-              {rootUrl && (
+              {rootUrl ? (
                 <a id="link-drive-root" href={rootUrl} target="_blank" rel="noreferrer" className={LINK_CLASS}>
                   <Icon icon={ExternalLink} />
                   {t('settings.drive.openRoot', { name: DRIVE_ROOT_FOLDER_NAME })}
                 </a>
+              ) : (
+                foldersButton
               )}
+              <Button id="btn-drive-reload" variant="secondary" icon={RefreshCw} onClick={props.onReloadFromDrive}>
+                {t('settings.drive.reload')}
+              </Button>
               <Button id="btn-drive-logout" variant="ghost" icon={LogOut} onClick={props.onGoogleLogout}>
                 {t('settings.drive.logout')}
               </Button>
             </div>
           </>
         )}
-        <div className="flex flex-col gap-2">
-          <h3 className="text-base font-semibold">{t('settings.drive.foldersTitle')}</h3>
+        <Disclosure
+          id="btn-drive-folders-toggle"
+          title={t('settings.drive.foldersTitle')}
+          open={foldersOpen}
+          onOpenChange={setFoldersOpen}
+        >
           <p className="text-sm text-muted-foreground">
             {t('settings.drive.foldersIntro', { name: DRIVE_ROOT_FOLDER_NAME })}
           </p>
@@ -226,84 +241,104 @@ export function DriveSection(props: DriveSectionProps): JSX.Element {
               );
             })}
           </ul>
-        </div>
+          {googleUserEmail && rootUrl && <div>{foldersButton}</div>}
+        </Disclosure>
       </section>
 
       <section className={CARD_CLASS} aria-labelledby="drive-points-title" data-testid="drive-restore-points">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="drive-points-title" className="text-lg font-semibold">
-            {t('settings.drive.pointsTitle')}
-          </h2>
-          {googleUserEmail && (
-            <div className="flex flex-wrap gap-2">
-              <IconButton
-                id="btn-drive-refresh-points"
-                icon={RefreshCw}
-                label={t('settings.drive.refreshPoints')}
-                variant="secondary"
-                disabled={listStatus === 'loading'}
-                onClick={() => void refresh()}
-              />
+        <h2 id="drive-points-title" className="text-lg font-semibold">
+          {t('settings.drive.pointsTitle')}
+        </h2>
+        <p className="text-base">{t('settings.drive.pointsIntro')}</p>
+        {!googleUserEmail ? (
+          <p className="text-base">{t('settings.drive.pointsNeedLogin')}</p>
+        ) : (
+          <>
+            <p className="text-base" role="status" data-testid="drive-latest-point">
+              {latest
+                ? t('settings.drive.latestPoint', { when: latest.when || latest.name, reason: t(latest.reasonKey) })
+                : listStatus === 'loading'
+                  ? t('settings.drive.pointsLoading')
+                  : listStatus === 'error'
+                    ? t('settings.drive.pointsListError')
+                    : t('settings.drive.pointsEmpty')}
+            </p>
+            <div>
               <Button id="btn-drive-create-point" icon={Save} loading={creating} onClick={() => void createPoint()}>
                 {t('settings.drive.createPoint')}
               </Button>
             </div>
-          )}
-        </div>
-        <p className="text-sm text-muted-foreground">{t('settings.drive.pointsIntro')}</p>
-        {!googleUserEmail ? (
-          <p className="text-base">{t('settings.drive.pointsNeedLogin')}</p>
-        ) : rows.length === 0 ? (
-          <p className="text-base" role="status">
-            {listStatus === 'loading'
-              ? t('settings.drive.pointsLoading')
-              : listStatus === 'error'
-                ? t('settings.drive.pointsListError')
-                : t('settings.drive.pointsEmpty')}
-          </p>
-        ) : (
-          <>
-            {listStatus === 'error' && <p className="text-base">{t('settings.drive.pointsListError')}</p>}
-            <ul className="flex flex-col divide-y divide-border" data-testid="restore-points">
-              {rows.map((row) => (
-                <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge tone={row.tone}>{t(row.reasonKey)}</StatusBadge>
-                      {row.version !== undefined && (
-                        <span className="text-sm text-muted-foreground">
-                          {t('settings.drive.pointVersion', { version: row.version })}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-base font-medium">{row.when || row.name}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="ghost"
-                      icon={Download}
-                      disabled={busyId !== null}
-                      aria-label={t('settings.drive.downloadLabel', { when: row.when || row.name })}
-                      onClick={() => void downloadPoint(row)}
-                    >
-                      {t('settings.drive.download')}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      icon={RotateCcw}
-                      loading={busyId === row.id}
-                      disabled={busyId !== null}
-                      aria-label={t('settings.drive.restoreLabel', { when: row.when || row.name })}
-                      onClick={() => void restorePoint(row)}
-                    >
-                      {t('settings.drive.restore')}
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
           </>
         )}
+        <Disclosure
+          id="btn-drive-points-toggle"
+          title={t('settings.drive.pointsListTitle')}
+          hint={googleUserEmail && rows.length > 0 ? tPlural('settings.drive.pointsCount', rows.length) : undefined}
+        >
+          <ul className="flex flex-col gap-2 rounded-control bg-surface-muted p-3 text-sm">
+            <li>{t('settings.drive.howRestore')}</li>
+            <li>{t('settings.drive.howUndo')}</li>
+            <li>{t('settings.drive.howDownload')}</li>
+          </ul>
+          {googleUserEmail && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm text-muted-foreground">{t('settings.drive.pointsShown')}</span>
+                <IconButton
+                  id="btn-drive-refresh-points"
+                  icon={RefreshCw}
+                  label={t('settings.drive.refreshPoints')}
+                  variant="secondary"
+                  disabled={listStatus === 'loading'}
+                  onClick={() => void refresh()}
+                />
+              </div>
+              {listStatus === 'error' && rows.length > 0 && (
+                <p className="text-base">{t('settings.drive.pointsListError')}</p>
+              )}
+              {rows.length > 0 && (
+                <ul className="flex flex-col divide-y divide-border" data-testid="restore-points">
+                  {rows.map((row) => (
+                    <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusBadge tone={row.tone}>{t(row.reasonKey)}</StatusBadge>
+                          {row.version !== undefined && (
+                            <span className="text-sm text-muted-foreground">
+                              {t('settings.drive.pointVersion', { version: row.version })}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-base font-medium">{row.when || row.name}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="ghost"
+                          icon={Download}
+                          disabled={busyId !== null}
+                          aria-label={t('settings.drive.downloadLabel', { when: row.when || row.name })}
+                          onClick={() => void downloadPoint(row)}
+                        >
+                          {t('settings.drive.download')}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          icon={RotateCcw}
+                          loading={busyId === row.id}
+                          disabled={busyId !== null}
+                          aria-label={t('settings.drive.restoreLabel', { when: row.when || row.name })}
+                          onClick={() => void restorePoint(row)}
+                        >
+                          {t('settings.drive.restore')}
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </Disclosure>
       </section>
 
       <section className={CARD_CLASS} aria-labelledby="drive-computer-title" data-testid="drive-computer">
@@ -330,8 +365,11 @@ export function DriveSection(props: DriveSectionProps): JSX.Element {
             {t('settings.drive.downloadCopy')}
           </Button>
         </div>
-        <div className="flex flex-col gap-2 border-t border-border pt-4">
-          <h3 className="text-base font-semibold">{t('settings.drive.localTitle')}</h3>
+        <Disclosure
+          id="btn-drive-local-toggle"
+          title={t('settings.drive.localTitle')}
+          defaultOpen={Boolean(props.localFileName)}
+        >
           <p className="text-sm text-muted-foreground">{t('settings.drive.localIntro')}</p>
           <div>
             {props.localFileName ? (
@@ -357,7 +395,7 @@ export function DriveSection(props: DriveSectionProps): JSX.Element {
               {t('settings.drive.localSave')}
             </Button>
           </div>
-        </div>
+        </Disclosure>
       </section>
     </div>
   );

@@ -47,6 +47,8 @@ import { NewYearNotice } from '../trend/NewYearNotice';
 
 /** Ultima richiesta "Avvisi risolti e rimandati" eseguita: se la pagina si rimonta, non si riapplica. */
 let lastResolvedRequest = 0;
+/** Ultima richiesta "Avvisi urgenti" (ricerca, pacchetto E-1). */
+let lastUrgentRequest = 0;
 
 interface NotificationsViewProps {
   members: Member[];
@@ -74,6 +76,8 @@ interface NotificationsViewProps {
   onSelectBooking: (booking: EventBooking) => void;
   /** Richiesta "Avvisi risolti e rimandati" dalla ricerca o dalla guida (cambia a ogni richiesta). */
   resolvedRequest?: number | null;
+  /** Richiesta "Avvisi urgenti" dalla ricerca (pacchetto E-1). */
+  urgentRequest?: number | null;
 }
 
 /** Destinazioni dei collegamenti degli avvisi: le stesse di prima, con le pagine nuove. */
@@ -113,6 +117,7 @@ export function NotificationsView({
   onSelectMember,
   onSelectBooking,
   resolvedRequest = null,
+  urgentRequest = null,
 }: NotificationsViewProps): JSX.Element {
   const toast = useToast();
   const [filter, setFilter] = useState<AlertFilter>('ALL');
@@ -212,6 +217,23 @@ export function NotificationsView({
     setExpandedId(null);
   };
 
+  /** Specchietti in alto (pacchetto E-1): filtra gli avvisi e porta lì lo sguardo e il cursore. */
+  const showAlerts = (next: AlertFilter) => {
+    changeFilter(next);
+    window.setTimeout(() => {
+      const button = document.getElementById(`tab-notif-${next}`);
+      button?.scrollIntoView({ block: 'center' });
+      button?.focus();
+    }, 0);
+  };
+
+  useEffect(() => {
+    if (!urgentRequest || urgentRequest <= lastUrgentRequest) return;
+    lastUrgentRequest = urgentRequest;
+    showAlerts('URGENT');
+    // Solo quando arriva una nuova richiesta.
+  }, [urgentRequest]);
+
   // La richiesta arriva una volta per numero (come l'esportazione di Andamento).
   useEffect(() => {
     if (!resolvedRequest || resolvedRequest <= lastResolvedRequest) return;
@@ -291,6 +313,7 @@ export function NotificationsView({
         summary={todaySummary(notifications, bookings)}
         totals={totals}
         onOpenCash={() => onNavigateTab('cashflow')}
+        onShowAlerts={showAlerts}
       />
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">

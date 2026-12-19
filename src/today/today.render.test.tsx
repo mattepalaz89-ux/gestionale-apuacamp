@@ -39,6 +39,7 @@ describe('TodaySummary', () => {
       summary={{ urgent: 2, toCheck: 2, unpaidAmount: 120, unpaidBookings: 2 }}
       totals={totals}
       onOpenCash={noop}
+      onShowAlerts={noop}
     />,
   );
 
@@ -48,7 +49,18 @@ describe('TodaySummary', () => {
     assert.match(all, /Da controllare 2/);
     assert.match(all, /Saldi da incassare 120,00\s€ 2 iscrizioni/);
     assert.match(all, /In cassa 700,00\s€/);
-    assert.deepEqual(buttons(html), ['Apri la Cassa']);
+  });
+
+  it('urgenti, da controllare e saldi si aprono con un clic (E-1)', () => {
+    assert.deepEqual(buttons(html), [
+      'Urgenti 2 da sistemare subito Vedi gli avvisi',
+      'Da controllare 2 avvisi e promemoria Vedi gli avvisi',
+      'Saldi da incassare 120,00 € 2 iscrizioni Vedi gli avvisi',
+      'Apri la Cassa',
+    ]);
+    assert.match(html, /id="btn-today-show-urgent"/);
+    assert.match(html, /id="btn-today-show-to-check"/);
+    assert.match(html, /id="btn-today-show-unpaid"/);
   });
 });
 
@@ -73,8 +85,10 @@ describe('AlertList', () => {
 
   it('filtri con i numeri, solo categorie presenti, archivio in fondo', () => {
     const html = render(list);
-    assert.deepEqual(buttons(html).slice(0, 4), [
+    assert.deepEqual(buttons(html).slice(0, 6), [
       'Tutti (3)',
+      'Urgenti (1)',
+      'Da controllare (2)',
       'Duplicati in cassa (1)',
       'Tessere e assicurazioni (2)',
       'Risolti e rimandati (1)',

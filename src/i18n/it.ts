@@ -86,6 +86,7 @@ export const it = {
         registro: 'Registro ricevute',
         annulla: 'Annulla ricevuta',
         'esporta-registro': 'Esporta registro ricevute',
+        cartacee: 'Registra ricevute cartacee',
       },
       staff: {
         compenso: 'Registra compenso',
@@ -129,6 +130,7 @@ export const it = {
       },
       oggi: {
         'avvisi-risolti': 'Avvisi risolti e rimandati',
+        'avvisi-urgenti': 'Avvisi urgenti',
       },
       'importa-esporta': {
         'esporta-contabilita': 'Esporta contabilità',
@@ -1028,6 +1030,8 @@ export const it = {
       pendingCards: { one: '{count} tessera da saldare', other: '{count} tessere da saldare' },
       openCash: 'Apri la Cassa',
       openToday: "Vedi cosa c'è da fare",
+      showIncome: 'Vedi le entrate',
+      showExpense: 'Vedi le uscite',
     },
     monthly: {
       title: 'Mese per mese',
@@ -1100,6 +1104,7 @@ export const it = {
       urgentHint: 'da sistemare subito',
       toCheck: 'Da controllare',
       toCheckHint: 'avvisi e promemoria',
+      showAlerts: 'Vedi gli avvisi',
       unpaid: 'Saldi da incassare',
       unpaidBookings: { one: '{count} iscrizione', other: '{count} iscrizioni' },
       balance: 'In cassa',
@@ -1109,6 +1114,8 @@ export const it = {
       title: 'Avvisi',
       filters: 'Mostra',
       all: 'Tutti ({count})',
+      urgentCount: 'Urgenti ({count})',
+      toCheckCount: 'Da controllare ({count})',
       archive: 'Risolti e rimandati ({count})',
       category: {
         duplicati: 'Duplicati in cassa',
@@ -1860,6 +1867,7 @@ export const it = {
       export: 'Esporta il registro (.xlsx)',
       rules: 'Numerazione e regole 730',
       templates: 'Modelli, timbro e firma',
+      paper: 'Registra ricevute cartacee',
     },
     gaps: 'Nel {year} mancano i numeri {numbers}. Controlla se sono ricevute fatte a mano o numeri saltati.',
     filters: {
@@ -1899,6 +1907,69 @@ export const it = {
       drive: 'Apri il PDF su Drive',
       cancel: 'Annulla ricevuta',
       moreFor: 'Altre azioni per la ricevuta {number}',
+      paper: 'Su carta',
+      noPayer: 'A chi: non indicato',
+      noAmount: 'Importo non indicato',
+      complete: 'Completa i dati',
+      completeFor: 'Completa i dati della ricevuta {number}',
+    },
+    paper: {
+      title: 'Ricevute cartacee',
+      intro:
+        'Per le ricevute scritte a mano sul blocchetto: entrano nel registro con il loro numero, e il gestionale continua dal numero più alto. Basta il numero; gli altri dati si aggiungono se si sanno, anche dopo.',
+      mode: 'Come vuoi inserirle',
+      modes: { numbers: 'Scrivo i numeri', excel: 'Carico un Excel' },
+      numbers: 'Numeri delle ricevute',
+      numbersHint: 'Es. 1-30, 35. Il prossimo numero libero del {year} è {next}.',
+      numbersErrors: {
+        empty: 'Scrivi almeno un numero',
+        invalid: 'Scrivi i numeri così: 1-30, 35',
+        tooMany: 'Al massimo 500 ricevute alla volta',
+      },
+      used: { one: 'Il numero {numbers} è già nel registro', other: 'I numeri {numbers} sono già nel registro' },
+      year: 'Anno',
+      yearError: "Scrivi l'anno, es. {year}",
+      optional: 'Se li sai (valgono per tutte le ricevute scritte sopra)',
+      date: 'Data',
+      dateYearError: 'La data deve essere nel {year}',
+      payer: 'Ricevuto da',
+      fiscalCode: 'Codice fiscale',
+      description: 'Causale',
+      amount: 'Importo di ciascuna ricevuta (€)',
+      amountError: 'Scrivi un importo valido, es. 25,50',
+      method: 'Pagamento',
+      addToCash: "Registra anche l'entrata in Cassa",
+      addToCashHint: 'Un incasso per ogni ricevuta, collegato alla ricevuta. Servono importo e data.',
+      cashNeedsData: "Per registrare l'entrata in Cassa servono importo e data",
+      excelIntro: 'Una riga per ricevuta. Serve almeno la colonna «Numero»; le altre (Data, Ricevuto da, Codice fiscale, Causale, Importo, Metodo) si possono lasciare vuote.',
+      template: 'Scarica il modello Excel',
+      chooseFile: 'Scegli il file Excel',
+      fileLabel: 'File Excel con le ricevute',
+      fileChosen: 'File: {name}',
+      fileError: 'Il file non si legge. Usa un file .xlsx, .xls o .csv.',
+      noHeader: 'Nel file non c’è una colonna «Numero»: usa il modello.',
+      ready: { one: '{count} ricevuta pronta da registrare', other: '{count} ricevute pronte da registrare' },
+      withProblems: { one: '{count} riga con problemi (non si registra)', other: '{count} righe con problemi (non si registrano)' },
+      rowError: 'Riga {row}: {reason}',
+      rowReasons: {
+        number: 'manca il numero',
+        used: 'numero già nel registro',
+        repeated: 'numero ripetuto nel file',
+        date: 'data non valida',
+        amount: 'importo non valido',
+        method: 'metodo di pagamento non riconosciuto',
+      },
+      noneReady: 'Nessuna ricevuta da registrare: scegli un file con almeno una riga valida',
+      submit: 'Registra le ricevute',
+      done: { one: 'Ricevuta {numbers} registrata', other: '{count} ricevute registrate ({numbers})' },
+      doneCash: { one: 'e {count} entrata in Cassa', other: 'e {count} entrate in Cassa' },
+      withoutCash: { one: '{count} senza entrata in Cassa (mancano importo o data)', other: '{count} senza entrata in Cassa (mancano importo o data)' },
+      edit: {
+        title: 'Completa i dati della ricevuta {number}',
+        hint: 'Ricevuta su carta: i dati servono al registro e alla dichiarazione. Il numero non cambia.',
+        submit: 'Salva i dati',
+        done: 'Dati della ricevuta {number} salvati',
+      },
     },
     empty: {
       title: 'Nessuna ricevuta',
@@ -1948,6 +2019,7 @@ export const it = {
     },
     guide: {
       newReceipt: 'Nuova ricevuta: per un socio o da un incasso in cassa',
+      paper: 'Da Altro registri anche le ricevute scritte su carta, a numeri o da un Excel',
       where: 'Le ricevute fatte da soci, eventi, gadget e cassa finiscono tutte qui',
       row: 'Dalla riga riapri il PDF, lo reinvii o annulli la ricevuta',
       more: 'Da Altro esporti il registro e cambi numerazione e regole 730',
@@ -2702,6 +2774,7 @@ export const it = {
       autoSave: 'Il gestionale si salva da solo su Drive dopo ogni modifica.',
       reload: 'Ricarica da Drive',
       folders: 'Prepara le cartelle su Drive',
+      foldersAgain: 'Prepara di nuovo le cartelle',
       foldersReady: 'Cartelle pronte su Google Drive',
       foldersError: 'Non sono riuscito a preparare le cartelle su Drive. Riprova tra poco.',
       openRoot: 'Apri la cartella «{name}»',
@@ -2722,7 +2795,16 @@ export const it = {
       },
       pointsTitle: 'Punti di ripristino',
       pointsIntro:
-        "Il gestionale salva da solo una copia su Drive una volta al giorno (tiene le ultime 30) e prima di importazioni, eliminazioni di più righe, ripristini e chiusura dell'anno.",
+        "Il gestionale salva da solo una copia su Drive una volta al giorno (tiene le ultime 30) e prima di importazioni, eliminazioni di più righe, ripristini e chiusura dell'anno. Non devi fare niente: servono solo se qualcosa va storto.",
+      latestPoint: 'Ultimo punto: {when} ({reason})',
+      pointsListTitle: 'Torna a un punto di ripristino',
+      pointsCount: { one: '{count} punto su Drive', other: '{count} punti su Drive' },
+      pointsShown: 'I più recenti prima (fino a 20).',
+      howRestore:
+        '«Ripristina» sostituisce tutti i dati del gestionale con quelli del punto scelto: soci, cassa, eventi, ricevute e impostazioni.',
+      howUndo:
+        'Prima di farlo, il gestionale salva un punto con i dati di adesso: puoi tornare indietro subito con «Annulla» nel messaggio, oppure più tardi da questo elenco («Prima di un ripristino»).',
+      howDownload: '«Scarica» salva il punto sul computer come file .json, senza cambiare niente.',
       pointsNeedLogin:
         'Fai l\'accesso a Google Drive per vedere e creare i punti di ripristino. Intanto puoi scaricare una copia sul computer.',
       createPoint: 'Crea un punto di ripristino',
@@ -3244,6 +3326,14 @@ export const it = {
   },
   system: {
     loadingSection: 'Sto aprendo la pagina…',
+    pageError: {
+      newVersionTitle: "C'è una versione nuova del gestionale",
+      newVersionText:
+        'Questa pagina è cambiata mentre il gestionale era aperto. Ricarica la pagina: i dati sono già salvati e restano come sono.',
+      title: 'Questa pagina non si è aperta',
+      text: 'Qualcosa non ha funzionato nel disegnare la pagina. I dati sono al sicuro: ricarica la pagina e riprova.',
+      reload: 'Ricarica la pagina',
+    },
     notices: {
       remoteUpdated: 'Dati aggiornati da un altro dispositivo',
       preLoginNotMerged:

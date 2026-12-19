@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { AppShell } from './navigation/AppShell';
 import { HeaderControls, type DriveLiveSyncState } from './navigation/HeaderControls';
 import { AccountBox } from './navigation/AccountBox';
@@ -21,61 +21,63 @@ import { BackupFailureDialog, LocalFileOpenDialog, LogoutDialog } from './system
 import { backupFileName } from './system/backupFileName';
 import { SetupWizard } from './settings/SetupWizard';
 import { LegalPagesView, LegalPanel, type LegalPageType } from './legal/LegalPages';
+import { lazyPage, preloadPages } from './system/lazyPage';
+import { PageErrorBoundary } from './system/PageErrorBoundary';
 
-const DashboardView = lazy(() =>
+const DashboardView = lazyPage(() =>
   import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
 );
-const DeadlinesSection = lazy(() =>
+const DeadlinesSection = lazyPage(() =>
   import('./deadlines/DeadlinesSection').then((m) => ({ default: m.DeadlinesSection }))
 );
-const CashFlowView = lazy(() =>
+const CashFlowView = lazyPage(() =>
   import('./components/CashFlowView').then((m) => ({ default: m.CashFlowView }))
 );
-const MembersView = lazy(() =>
+const MembersView = lazyPage(() =>
   import('./components/MembersView').then((m) => ({ default: m.MembersView }))
 );
-const CardsView = lazy(() =>
+const CardsView = lazyPage(() =>
   import('./components/CardsView').then((m) => ({ default: m.CardsView }))
 );
-const EventsView = lazy(() =>
+const EventsView = lazyPage(() =>
   import('./components/EventsView').then((m) => ({ default: m.EventsView }))
 );
-const AssociationSection = lazy(() =>
+const AssociationSection = lazyPage(() =>
   import('./settings/AssociationSection').then((m) => ({ default: m.AssociationSection }))
 );
-const ResetSection = lazy(() => import('./settings/ResetSection').then((m) => ({ default: m.ResetSection })));
-const DriveSection = lazy(() => import('./settings/DriveSection').then((m) => ({ default: m.DriveSection })));
-const YearArchiveSection = lazy(() =>
+const ResetSection = lazyPage(() => import('./settings/ResetSection').then((m) => ({ default: m.ResetSection })));
+const DriveSection = lazyPage(() => import('./settings/DriveSection').then((m) => ({ default: m.DriveSection })));
+const YearArchiveSection = lazyPage(() =>
   import('./settings/YearArchiveSection').then((m) => ({ default: m.YearArchiveSection })),
 );
-const GadgetsSection = lazy(() =>
+const GadgetsSection = lazyPage(() =>
   import('./gadgets/GadgetsSection').then((m) => ({ default: m.GadgetsSection }))
 );
-const StaffSection = lazy(() =>
+const StaffSection = lazyPage(() =>
   import('./staff/StaffSection').then((m) => ({ default: m.StaffSection }))
 );
-const GovernanceSection = lazy(() =>
+const GovernanceSection = lazyPage(() =>
   import('./governance/GovernanceSection').then((m) => ({ default: m.GovernanceSection }))
 );
-const GrantsSection = lazy(() =>
+const GrantsSection = lazyPage(() =>
   import('./grants/GrantsSection').then((m) => ({ default: m.GrantsSection }))
 );
-const NotificationsView = lazy(() =>
+const NotificationsView = lazyPage(() =>
   import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
 );
-const ImportExportSection = lazy(() =>
+const ImportExportSection = lazyPage(() =>
   import('./settings/ImportExportSection').then((m) => ({ default: m.ImportExportSection })),
 );
-const ReceiptSettingsSection = lazy(() =>
+const ReceiptSettingsSection = lazyPage(() =>
   import('./settings/ReceiptSettingsSection').then((m) => ({ default: m.ReceiptSettingsSection })),
 );
-const ReceiptsSection = lazy(() =>
+const ReceiptsSection = lazyPage(() =>
   import('./receipts/ReceiptsSection').then((m) => ({ default: m.ReceiptsSection }))
 );
-const ReceiptIssuePanel = lazy(() =>
+const ReceiptIssuePanel = lazyPage(() =>
   import('./receipts/ReceiptIssuePanel').then((m) => ({ default: m.ReceiptIssuePanel })),
 );
-const DigitalCardPanel = lazy(() =>
+const DigitalCardPanel = lazyPage(() =>
   import('./cards/DigitalCardPanel').then((m) => ({
     default: m.DigitalCardPanel,
   }))
@@ -115,6 +117,9 @@ import {
   AppState,
 } from './utils/storage';
 import { findExistingReceiptForContext } from './utils/receipts';
+import { buildPaperReceipts, paperNumberConflicts } from './receipts/paperReceipts';
+import type { PaperReceiptPatch, PaperReceiptsSubmit } from './receipts/PaperReceiptsForm';
+import type { PaperReceiptsResult } from './receipts/ReceiptsSection';
 import {
   loadLocalSnapshotRecord,
   saveLocalSnapshot,
@@ -1318,6 +1323,23 @@ export default function App() {
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, [checkRemoteDriveUpdates]);
+
+  // Pacchetto E-1: dopo l'avvio scarica in sottofondo tutte le pagine, così una versione nuova del
+  // gestionale uscita con la scheda aperta non lascia la pagina bianca al cambio di sezione.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void preloadPages(), 3000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  /** «Ricarica la pagina» del messaggio d'errore: prima finisce di salvare su Drive. */
+  const reloadAfterSaving = useCallback(async () => {
+    try {
+      await driveSaveQueueRef.current?.flush();
+    } catch {
+      // I dati restano comunque su questo computer.
+    }
+    window.location.reload();
+  }, []);
 
   // Periodic Automatic Google Drive Sync & Remote Change Poll (Patch S-1: every 15 seconds, prima 60)
   useEffect(() => {
@@ -2809,6 +2831,64 @@ export default function App() {
     }));
   };
 
+  // Pacchetto E-1: ricevute scritte su carta. Si aggiungono sull'ultimo stato (anche con due persone
+  // collegate) e, se il numero nel frattempo è stato usato, non si salva niente.
+  const handleRegisterPaperReceipts = (value: PaperReceiptsSubmit): PaperReceiptsResult | null => {
+    const current = appStateRef.current;
+    if (paperNumberConflicts(value.entries, current.receipts || []).length > 0) return null;
+    const built = buildPaperReceipts(value.entries, {
+      numberFormat: current.profile.receiptNumberFormat,
+      addToCash: value.addToCash,
+      makeId: newId,
+      now: new Date().toISOString(),
+    });
+    const applied = applyAction(
+      built.receipts.length === 1
+        ? `Ricevuta cartacea N° ${built.receipts[0].number}`
+        : `${built.receipts.length} ricevute cartacee`,
+      (prev) => ({
+        ...prev,
+        receipts: [...built.receipts, ...(prev.receipts || [])],
+        transactions: built.transactions.length > 0 ? [...built.transactions, ...prev.transactions] : prev.transactions,
+      }),
+    );
+    if (!applied) return null;
+    return {
+      receiptIds: built.receipts.map((r) => r.id),
+      transactionIds: built.transactions.map((t) => t.id),
+      numbers: built.receipts.map((r) => r.number),
+      withoutCash: built.withoutCash,
+    };
+  };
+
+  const handleRemovePaperReceipts = (receiptIds: string[], transactionIds: string[]) => {
+    const receiptSet = new Set(receiptIds);
+    const txSet = new Set(transactionIds);
+    applyAction('Ricevute cartacee tolte', (prev) => ({
+      ...prev,
+      receipts: (prev.receipts || []).filter((r) => !receiptSet.has(r.id)),
+      transactions: txSet.size > 0 ? prev.transactions.filter((t) => !txSet.has(t.id)) : prev.transactions,
+    }));
+  };
+
+  const handleUpdatePaperReceipt = (receiptId: string, patch: PaperReceiptPatch): PaperReceiptPatch | null => {
+    const target = (appStateRef.current.receipts || []).find((r) => r.id === receiptId);
+    if (!target) return null;
+    const before: PaperReceiptPatch = {
+      issueDate: target.issueDate,
+      payerName: target.payerName,
+      payerFiscalCode: target.payerFiscalCode,
+      description: target.description,
+      amount: target.amount,
+      paymentMethod: target.paymentMethod,
+    };
+    const applied = applyAction(`Dati della ricevuta N° ${target.number}`, (prev) => ({
+      ...prev,
+      receipts: (prev.receipts || []).map((r) => (r.id === receiptId ? { ...r, ...patch } : r)),
+    }));
+    return applied ? before : null;
+  };
+
   const handleReopenReceiptFromRegistry = (
     receipt: IssuedReceipt,
     openGmailPanel: boolean = false
@@ -3012,6 +3092,7 @@ export default function App() {
             }
             onOpenDuplicates={() => setIsDuplicatesModalOpen(true)}
           />
+          <PageErrorBoundary resetKey={activeSectionId} onReload={() => void reloadAfterSaving()}>
           <Suspense
             fallback={<p className="p-8 text-center text-sm text-muted-foreground">{t('system.loadingSection')}</p>}
           >
@@ -3032,6 +3113,10 @@ export default function App() {
                 onConnectLocalFile={handleConnectLocalFile}
                 onSaveLocalFile={handleSaveLocalFile}
                 setActiveTab={navigateLegacyTab}
+                onShowCashMovements={(type) => {
+                  navigateToSection('cassa');
+                  runIntent(type === 'INCOME' ? 'show-income' : 'show-expense');
+                }}
                 onOpenReceiptsRegistry={() => navigateToSection('ricevute')}
                 onSelectMemberForReceipt={openReceiptForMember}
                 exportRequest={pageRequest.armed && pageRequest.intent === 'export-accounting' ? pageRequest.seq : null}
@@ -3092,6 +3177,11 @@ export default function App() {
               }
               fundsRequest={pageRequest.armed && pageRequest.intent === 'open-funds' ? pageRequest.seq : null}
               recurringRequest={pageRequest.armed && pageRequest.intent === 'new-recurring' ? pageRequest.seq : null}
+              ledgerTypeRequest={
+                pageRequest.armed && (pageRequest.intent === 'show-income' || pageRequest.intent === 'show-expense')
+                  ? { type: pageRequest.intent === 'show-income' ? 'INCOME' : 'EXPENSE', seq: pageRequest.seq }
+                  : null
+              }
             />
           )}
 
@@ -3272,6 +3362,9 @@ export default function App() {
               resolvedRequest={
                 pageRequest.armed && pageRequest.intent === 'open-resolved-alerts' ? pageRequest.seq : null
               }
+              urgentRequest={
+                pageRequest.armed && pageRequest.intent === 'open-urgent-alerts' ? pageRequest.seq : null
+              }
               onSelectMember={(member) => {
                 navigateToSection('soci');
                 openReceiptForMember(member);
@@ -3298,6 +3391,12 @@ export default function App() {
               onNewReceiptForTransaction={openReceiptForTransaction}
               onOpenTemplates={() => navigateToSection('ricevute-email')}
               newReceiptRequest={pageRequest.armed && pageRequest.intent === 'new-receipt' ? pageRequest.seq : null}
+              onRegisterPaperReceipts={handleRegisterPaperReceipts}
+              onRemovePaperReceipts={handleRemovePaperReceipts}
+              onUpdatePaperReceipt={handleUpdatePaperReceipt}
+              paperReceiptsRequest={
+                pageRequest.armed && pageRequest.intent === 'open-paper-receipts' ? pageRequest.seq : null
+              }
             />
           )}
 
@@ -3372,6 +3471,7 @@ export default function App() {
             />
           )}
           </Suspense>
+          </PageErrorBoundary>
       </AppShell>
 
       {/* Uscita da Google, apertura di un file locale, copia non riuscita (redesign D-8, SIS-09..12). */}

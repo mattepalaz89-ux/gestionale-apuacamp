@@ -81,6 +81,9 @@ export type AppIntent =
   | 'new-recurring'
   | 'export-accounting'
   | 'open-resolved-alerts'
+  | 'open-urgent-alerts'
+  | 'show-income'
+  | 'show-expense'
   | 'open-year-picker'
   | 'new-event'
   | 'new-booking'
@@ -89,6 +92,7 @@ export type AppIntent =
   | 'export-members'
   | 'cards-to-renew'
   | 'new-receipt'
+  | 'open-paper-receipts'
   | 'new-deadline'
   | 'new-staff-payment'
   | 'new-staff-member'
@@ -154,6 +158,12 @@ export const SECTIONS: readonly Section[] = [
         titleKey: 'nav.actions.oggi.avvisi-risolti',
         keywords: ['archivio', 'risolti', 'rimandati', 'riapri'],
         intent: 'open-resolved-alerts',
+      },
+      {
+        id: 'avvisi-urgenti',
+        titleKey: 'nav.actions.oggi.avvisi-urgenti',
+        keywords: ['urgenti', 'urgente', 'da sistemare'],
+        intent: 'open-urgent-alerts',
       },
     ],
   },
@@ -340,6 +350,12 @@ export const SECTIONS: readonly Section[] = [
       { id: 'registro', titleKey: 'nav.actions.ricevute.registro', keywords: ['ricevute emesse', '730', 'detrazione'] },
       { id: 'annulla', titleKey: 'nav.actions.ricevute.annulla', keywords: ['annullare', 'storno'] },
       { id: 'esporta-registro', titleKey: 'nav.actions.ricevute.esporta-registro', keywords: ['excel', 'xlsx'] },
+      {
+        id: 'cartacee',
+        titleKey: 'nav.actions.ricevute.cartacee',
+        keywords: ['carta', 'cartacea', 'blocchetto', 'a mano', 'importa ricevute'],
+        intent: 'open-paper-receipts',
+      },
     ],
   },
   {

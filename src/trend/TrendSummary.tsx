@@ -1,6 +1,6 @@
 // Schede in alto della pagina Andamento (redesign 2b-3, CRU-01…04).
 import type { JSX, ReactNode } from 'react';
-import { ArrowRight, ListTodo } from 'lucide-react';
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, ListTodo } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { formatCurrency, t, tPlural } from '../i18n';
 import type { calculateCashTotals } from '../utils/finance';
@@ -14,6 +14,8 @@ export interface TrendSummaryProps {
   pending: ReturnType<typeof pendingCollections>;
   onOpenCash(): void;
   onOpenToday(): void;
+  /** Apre la Cassa con le sole entrate o le sole uscite (pacchetto E-1). */
+  onShowMovements(type: 'INCOME' | 'EXPENSE'): void;
 }
 
 const signed = (n: number) => (n < 0 ? `−${formatCurrency(-n)}` : `+${formatCurrency(n)}`);
@@ -35,6 +37,7 @@ export function TrendSummary({
   pending,
   onOpenCash,
   onOpenToday,
+  onShowMovements,
 }: TrendSummaryProps): JSX.Element {
   const accounts = [
     { id: 'banca', name: t('cash.summary.bank'), balance: totals.currentBank },
@@ -68,6 +71,17 @@ export function TrendSummary({
       <Tile title={t('trend.summary.income', { year })}>
         <p className="text-2xl font-semibold tabular-nums text-success">{formatCurrency(totals.totalIncome)}</p>
         <p className="text-sm text-muted-foreground">{tPlural('trend.summary.movements', incomeCount)}</p>
+        <div className="mt-auto">
+          <Button
+            id="btn-trend-show-income"
+            variant="ghost"
+            size="sm"
+            icon={ArrowDownLeft}
+            onClick={() => onShowMovements('INCOME')}
+          >
+            {t('trend.summary.showIncome')}
+          </Button>
+        </div>
       </Tile>
 
       <Tile title={t('trend.summary.expense', { year })}>
@@ -75,6 +89,17 @@ export function TrendSummary({
         <p className={`text-sm tabular-nums ${totals.netBalance < 0 ? 'text-danger' : 'text-muted-foreground'}`}>
           {t('trend.summary.difference', { amount: signed(totals.netBalance) })}
         </p>
+        <div className="mt-auto">
+          <Button
+            id="btn-trend-show-expense"
+            variant="ghost"
+            size="sm"
+            icon={ArrowUpRight}
+            onClick={() => onShowMovements('EXPENSE')}
+          >
+            {t('trend.summary.showExpense')}
+          </Button>
+        </div>
       </Tile>
 
       <Tile title={t('trend.summary.pending')}>

@@ -55,6 +55,8 @@ interface DashboardViewProps {
   onConnectLocalFile?: () => void;
   onSaveLocalFile?: () => void;
   setActiveTab: (tab: NavTab) => void;
+  /** Cassa con le sole entrate o le sole uscite (pacchetto E-1). */
+  onShowCashMovements: (type: 'INCOME' | 'EXPENSE') => void;
   onOpenReceiptsRegistry: () => void;
   onSelectMemberForReceipt: (member: Member) => void;
   /** Richiesta "Esporta contabilità" dalla ricerca o dalla guida (cambia a ogni richiesta). */
@@ -73,6 +75,7 @@ export function DashboardView({
   initialFundBank,
   initialFundCash,
   setActiveTab,
+  onShowCashMovements,
   onOpenReceiptsRegistry,
   exportRequest = null,
 }: DashboardViewProps): JSX.Element {
@@ -139,6 +142,7 @@ export function DashboardView({
           pending={pendingCollections(bookings, toSettle)}
           onOpenCash={() => setActiveTab('cashflow')}
           onOpenToday={() => setActiveTab('notifications')}
+          onShowMovements={onShowCashMovements}
         />
 
         {isEmptyYear && (

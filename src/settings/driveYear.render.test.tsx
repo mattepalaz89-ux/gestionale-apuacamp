@@ -88,6 +88,32 @@ describe('DriveSection', () => {
     }
   });
 
+  it('E-1: cartelle, elenco dei punti e file del computer stanno in sezioni chiuse che si aprono', () => {
+    const html = drive({ googleUserEmail: 'segreteria@example.org' });
+    for (const title of [
+      'Come sono ordinati i file su Drive',
+      'Torna a un punto di ripristino',
+      'Lavorare su un file del computer',
+    ]) {
+      const button = html.match(
+        new RegExp(`<button[^>]*aria-expanded="false"[^>]*>(?:(?!</button>)[\\s\\S])*${title}`),
+      );
+      assert.ok(button, title);
+    }
+    // Il contenuto c'è ma è nascosto finché non si apre.
+    assert.match(html, /<div[^>]*hidden=""[^>]*>(?:(?!<\/section>)[\s\S])*data-testid="drive-folders"/);
+    assert.match(text(html), /«Ripristina» sostituisce tutti i dati del gestionale con quelli del punto scelto/);
+  });
+
+  it('E-1: senza cartelle preparate il pulsante «Prepara le cartelle» è in vista; con un file collegato la sua sezione è aperta', () => {
+    const html = drive({ googleUserEmail: 'segreteria@example.org', localFileName: 'dati.json' });
+    assert.match(html, /<div class="flex flex-wrap gap-2">(?:(?!<\/div>)[\s\S])*id="btn-drive-folders"/);
+    assert.match(
+      html,
+      /<button[^>]*aria-expanded="true"[^>]*>(?:(?!<\/button>)[\s\S])*Lavorare su un file del computer/,
+    );
+  });
+
   it('nessun riquadro di stato con la crocetta: i messaggi sono avvisi', () => {
     assert.ok(!drive({ googleUserEmail: 'x@example.org' }).includes('✕'));
   });

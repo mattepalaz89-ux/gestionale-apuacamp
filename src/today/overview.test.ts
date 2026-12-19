@@ -72,6 +72,19 @@ describe('filtri degli avvisi', () => {
     assert.equal(matchesFilter(list[1], 'RESOLVED_ARCHIVE'), false);
   });
 
+  it('matchesFilter: Urgenti e Da controllare seguono il livello dell\'avviso (E-1)', () => {
+    const urgent = notif({ id: 'u', type: 'urgent' });
+    const info = notif({ id: 'i', type: 'info' });
+    assert.equal(matchesFilter(urgent, 'URGENT'), true);
+    assert.equal(matchesFilter(urgent, 'TO_CHECK'), false);
+    assert.equal(matchesFilter(list[0], 'TO_CHECK'), true);
+    assert.equal(matchesFilter(info, 'TO_CHECK'), true);
+    assert.equal(matchesFilter(info, 'URGENT'), false);
+    const counts = countByFilter([urgent, info, list[0]]);
+    assert.equal(counts.URGENT, 1);
+    assert.equal(counts.TO_CHECK, 2);
+  });
+
   it('countByFilter conta un avviso manuale nella sua categoria e in Scadenze manuali', () => {
     const counts = countByFilter(list);
     assert.equal(counts.ALL, 3);

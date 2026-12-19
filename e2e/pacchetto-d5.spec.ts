@@ -70,6 +70,8 @@ test.describe('Drive e backup', () => {
     await start(page, 'Drive e backup');
     await page.locator('#btn-drive-create-point').click();
     await expect(toast(page, 'Punto di ripristino creato su Drive')).toBeVisible();
+    // E-1: l'elenco sta in una sezione che si apre.
+    await page.getByRole('button', { name: /^Torna a un punto di ripristino/ }).click();
     const manual = page.getByTestId('restore-points').getByRole('listitem').filter({ hasText: 'Creato a mano' });
     await expect(manual).toHaveCount(1);
 
@@ -86,6 +88,7 @@ test.describe('Drive e backup', () => {
     await nav(page)
       .getByRole('button', { name: /^Drive e backup$/ })
       .click();
+    await page.getByRole('button', { name: /^Torna a un punto di ripristino/ }).click();
     await manual.getByRole('button', { name: /^Ripristina il punto del/ }).click();
     const restored = toast(page, /Dati ripristinati dal punto del \d{2}\/\d{2}\/\d{4} alle \d{2}:\d{2}/);
     await expect(restored).toBeVisible();
@@ -120,6 +123,7 @@ test.describe('Drive e backup', () => {
     await page.locator('#btn-drive-create-point').click();
     await expect(toast(page, 'Punto di ripristino creato su Drive')).toBeVisible();
     await page.setViewportSize(PHONE);
+    await page.getByRole('button', { name: /^Torna a un punto di ripristino/ }).click();
     await expect(page.getByTestId('restore-points')).toBeVisible();
     await expectNoHorizontalScroll(page);
     await expectNoAxeViolations(page, 'main');

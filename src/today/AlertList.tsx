@@ -71,6 +71,20 @@ export function AlertList({
           <FilterButton id="tab-notif-ALL" pressed={filter === 'ALL'} onClick={() => onFilterChange('ALL')}>
             {t('today.alerts.all', { count: counts.ALL })}
           </FilterButton>
+          {(['URGENT', 'TO_CHECK'] as const)
+            .filter((level) => counts[level] > 0 || filter === level)
+            .map((level) => (
+              <FilterButton
+                key={level}
+                id={`tab-notif-${level}`}
+                pressed={filter === level}
+                onClick={() => onFilterChange(level)}
+              >
+                {t(level === 'URGENT' ? 'today.alerts.urgentCount' : 'today.alerts.toCheckCount', {
+                  count: counts[level],
+                })}
+              </FilterButton>
+            ))}
           {visibleCategories(counts, filter).map((category) => (
             <FilterButton
               key={category}

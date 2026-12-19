@@ -116,6 +116,8 @@ interface CashFlowViewProps {
   fundsRequest?: number | null;
   /** Richiesta di aprire "Nuova spesa ricorrente" dalla ricerca (numero che cresce a ogni richiesta). */
   recurringRequest?: number | null;
+  /** Da Andamento: mostra solo le entrate o solo le uscite (pacchetto E-1). */
+  ledgerTypeRequest?: { type: 'INCOME' | 'EXPENSE'; seq: number } | null;
 }
 
 export const CashFlowView: React.FC<CashFlowViewProps> = ({
@@ -151,6 +153,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   fundsRequest = null,
   onRestoreRecurringExpense,
   recurringRequest = null,
+  ledgerTypeRequest = null,
 }) => {
   // Movimenti (redesign 2b-2c): filtri, ordinamento e modifica nello stesso pannello di "Registra incasso".
   const [filters, setFilters] = useState<LedgerFilters>(NO_FILTERS);
@@ -231,6 +234,11 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
     if (newTransactionRequest && newTransactionRequest.seq > 0) openNewTransaction(newTransactionRequest.kind);
     // Solo quando arriva una nuova richiesta.
   }, [newTransactionRequest?.seq]);
+
+  useEffect(() => {
+    if (ledgerTypeRequest && ledgerTypeRequest.seq > 0) setFilters({ ...NO_FILTERS, type: ledgerTypeRequest.type });
+    // Solo quando arriva una nuova richiesta.
+  }, [ledgerTypeRequest?.seq]);
 
   useEffect(() => {
     if (fundsRequest && fundsRequest > 0) openFundPanel();

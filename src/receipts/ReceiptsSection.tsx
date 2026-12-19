@@ -15,6 +15,12 @@ import { NO_RECEIPT_FILTERS, ReceiptsFilterBar } from './ReceiptsFilterBar';
 import { RECEIPTS_PAGE_SIZE, ReceiptsList, type ReceiptRowHandlers } from './ReceiptsList';
 import { CancelReceiptForm, NewReceiptForm, NumberingRulesForm, type NewReceiptChoice } from './ReceiptForms';
 import {
+  EditPaperReceiptForm,
+  PaperReceiptsForm,
+  type PaperReceiptPatch,
+  type PaperReceiptsSubmit,
+} from './PaperReceiptsForm';
+import {
   filterReceipts,
   numberingRulesFormFor,
   receiptYears,
@@ -24,6 +30,15 @@ import {
 
 /** Ultima richiesta "Nuova ricevuta" eseguita: se la pagina si rimonta, non si riapre. */
 let lastReceiptsRequest = 0;
+let lastPaperRequest = 0;
+
+/** Esito di «Registra le ricevute» (null = l'app non ha salvato, es. sola lettura). */
+export interface PaperReceiptsResult {
+  receiptIds: string[];
+  transactionIds: string[];
+  numbers: string[];
+  withoutCash: number;
+}
 
 export interface ReceiptsSectionProps {
   profile: AssociationProfile;
@@ -41,6 +56,14 @@ export interface ReceiptsSectionProps {
   onOpenTemplates(): void;
   /** Dalla ricerca delle funzioni e dalla guida: apre "Nuova ricevuta". */
   newReceiptRequest?: number | null;
+  /** Pacchetto E-1: ricevute scritte su carta. */
+  onRegisterPaperReceipts(value: PaperReceiptsSubmit): PaperReceiptsResult | null;
+  /** «Annulla» dopo la registrazione: toglie solo le ricevute e le entrate appena aggiunte. */
+  onRemovePaperReceipts(receiptIds: string[], transactionIds: string[]): void;
+  /** Salva solo i campi indicati; restituisce quelli di prima (per «Annulla»), null se non salvato. */
+  onUpdatePaperReceipt(receiptId: string, patch: PaperReceiptPatch): PaperReceiptPatch | null;
+  /** Dalla ricerca delle funzioni e dalla guida: apre «Ricevute cartacee». */
+  paperReceiptsRequest?: number | null;
 }
 
 export function ReceiptsSection(props: ReceiptsSectionProps): JSX.Element {
@@ -52,6 +75,8 @@ export function ReceiptsSection(props: ReceiptsSectionProps): JSX.Element {
   const [cancelling, setCancelling] = useState<IssuedReceipt | null>(null);
   const [isNewOpen, setIsNewOpen] = useState(false);
   const [isRulesOpen, setIsRulesOpen] = useState(false);
+  const [isPaperOpen, setIsPaperOpen] = useState(false);
+  const [completing, setCompleting] = useState<IssuedReceipt | null>(null);
 
   const setFilters = (f: ReceiptFilters) => {
     setFiltersState(f);
@@ -64,6 +89,13 @@ export function ReceiptsSection(props: ReceiptsSectionProps): JSX.Element {
     lastReceiptsRequest = seq;
     setIsNewOpen(true);
   }, [props.newReceiptRequest]);
+
+  useEffect(() => {
+    const seq = props.paperReceiptsRequest;
+    if (!seq || seq <= lastPaperRequest) return;
+    lastPaperRequest = seq;
+    setIsPaperOpen(true);
+  }, [props.paperReceiptsRequest]);
 
   const years = useMemo(() => receiptYears(receipts, profile.activeYear), [receipts, profile.activeYear]);
   const rows = useMemo(() => filterReceipts(receipts, filters), [receipts, filters]);
@@ -80,6 +112,7 @@ export function ReceiptsSection(props: ReceiptsSectionProps): JSX.Element {
     onReopen: props.onReopenReceipt,
     onResend: props.onResendReceipt,
     onCancel: setCancelling,
+    onComplete: setCompleting,
   };
 
   const handleCancel = (reason: string) => {
@@ -91,6 +124,38 @@ export function ReceiptsSection(props: ReceiptsSectionProps): JSX.Element {
       message: t('receipts.cancel.done', { number }),
       tone: 'success',
       undo: () => props.onRestoreReceipt(id),
+    });
+  };
+
+  const handlePaper = (value: PaperReceiptsSubmit) => {
+    const result = props.onRegisterPaperReceipts(value);
+    if (!result) return;
+    setIsPaperOpen(false);
+    const count = result.receiptIds.length;
+    const numbers =
+      result.numbers.length > 6 ? `${result.numbers[0]} … ${result.numbers.at(-1)}` : result.numbers.join(', ');
+    const parts = [tPlural('receipts.paper.done', count, { numbers })];
+    if (result.transactionIds.length > 0) parts.push(tPlural('receipts.paper.doneCash', result.transactionIds.length));
+    const message =
+      parts.join(' ') +
+      (result.withoutCash > 0 ? `. ${tPlural('receipts.paper.withoutCash', result.withoutCash)}` : '');
+    toast.show({
+      message,
+      tone: 'success',
+      undo: () => props.onRemovePaperReceipts(result.receiptIds, result.transactionIds),
+    });
+  };
+
+  const handleComplete = (patch: PaperReceiptPatch) => {
+    if (!completing) return;
+    const { id, number } = completing;
+    const before = props.onUpdatePaperReceipt(id, patch);
+    if (!before) return;
+    setCompleting(null);
+    toast.show({
+      message: t('receipts.paper.edit.done', { number }),
+      tone: 'success',
+      undo: () => props.onUpdatePaperReceipt(id, before),
     });
   };
 
@@ -126,6 +191,7 @@ export function ReceiptsSection(props: ReceiptsSectionProps): JSX.Element {
           }
           onOpenRules={() => setIsRulesOpen(true)}
           onOpenTemplates={props.onOpenTemplates}
+          onOpenPaper={() => setIsPaperOpen(true)}
         />
       </div>
 
@@ -180,6 +246,33 @@ export function ReceiptsSection(props: ReceiptsSectionProps): JSX.Element {
             receipts={receipts}
             onSubmit={handleNew}
             onCancel={() => setIsNewOpen(false)}
+          />
+        )}
+      </SidePanel>
+
+      <SidePanel open={isPaperOpen} title={t('receipts.paper.title')} onClose={() => setIsPaperOpen(false)}>
+        {isPaperOpen && (
+          <PaperReceiptsForm
+            receipts={receipts}
+            activeYear={profile.activeYear}
+            numberFormat={profile.receiptNumberFormat}
+            onSubmit={handlePaper}
+            onCancel={() => setIsPaperOpen(false)}
+          />
+        )}
+      </SidePanel>
+
+      <SidePanel
+        open={completing !== null}
+        title={t('receipts.paper.edit.title', { number: completing?.number ?? '' })}
+        onClose={() => setCompleting(null)}
+      >
+        {completing && (
+          <EditPaperReceiptForm
+            key={completing.id}
+            receipt={completing}
+            onSubmit={handleComplete}
+            onCancel={() => setCompleting(null)}
           />
         )}
       </SidePanel>
