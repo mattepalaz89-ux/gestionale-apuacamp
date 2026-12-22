@@ -1,7 +1,7 @@
 // Pannello "Registra incasso / spesa" (redesign 2b-2a, spec §7.4 flusso 4, CAS-18): quattro campi visibili,
 // il resto in "Altri dettagli". In modifica (2b-2c) è lo stesso pannello, con gli id della finestra di oggi.
 import { useId, useRef, useState, type FormEvent, type JSX } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, UserCheck } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { CONTROL_CLASS, Field } from '../ui/Field';
 import { Icon } from '../ui/Icon';
@@ -14,7 +14,6 @@ import type {
   Member,
   PaymentMethod,
   StaffMember,
-  StaffPaymentKind,
 } from '../types';
 import { formatEventDate } from '../events/format';
 import { useFocusFirstError } from '../events/formParts';
@@ -50,6 +49,11 @@ export interface TransactionPanelProps {
   mode?: 'new' | 'edit';
   /** Apre "Altri dettagli" all'avvio (es. "Associa a un evento"). */
   initialDetailsOpen?: boolean;
+  /**
+   * Pacchetto E-3: una spesa Staff per un collaboratore si registra nella scheda unica «Compenso»,
+   * portando con sé quello che è già scritto.
+   */
+  onOpenAsStaffPayment?(v: TransactionFormValues): void;
 }
 
 /** Gli id di oggi: quelli del modulo nuovo e quelli della finestra di modifica. */
@@ -65,10 +69,6 @@ const IDS = {
 } as const;
 
 const KINDS: TransactionKind[] = ['income', 'expense'];
-const STAFF_KINDS: { value: StaffPaymentKind; label: MessageKey }[] = [
-  { value: 'compenso_sportivo', label: 'cash.form.kindSport' },
-  { value: 'rimborso_spese', label: 'cash.form.kindExpenses' },
-];
 
 /** "Altri dettagli" parte aperto se qualcosa lì dentro è già scritto. */
 function hasDetails(v: TransactionFormValues, today: string): boolean {
@@ -163,6 +163,20 @@ export function TransactionPanel(props: TransactionPanelProps): JSX.Element {
               </select>
             )}
           </Field>
+          {mode === 'new' &&
+            v.type === 'expense' &&
+            v.category === 'Staff' &&
+            props.staff.length > 0 &&
+            props.onOpenAsStaffPayment && (
+              <Button
+                id="btn-cashflow-open-staff-pay"
+                variant="secondary"
+                icon={UserCheck}
+                onClick={() => props.onOpenAsStaffPayment?.(v)}
+              >
+                {t('cash.form.openAsStaff')}
+              </Button>
+            )}
           <Field label={t('cash.form.method')}>
             {(c) => (
               <select
@@ -234,7 +248,6 @@ function Details({
   dateError,
   profile,
   members,
-  staff,
   events,
   ids,
 }: TransactionPanelProps & {
@@ -243,9 +256,8 @@ function Details({
   dateError?: string;
   ids: { event: string; date?: string };
 }): JSX.Element {
-  // In modifica, un socio o un collaboratore tolto dall'elenco resta scelto (e il nome della persona resta).
+  // In modifica, un socio tolto dall'elenco resta scelto (e il nome della persona resta).
   const memberMissing = Boolean(v.memberId) && !members.some((m) => m.id === v.memberId);
-  const staffMissing = Boolean(v.staffId) && !staff.some((s) => s.id === v.staffId);
   const accountLabel =
     v.method === 'Paypal'
       ? t(v.type === 'expense' ? 'cash.form.accountPaypalExpense' : 'cash.form.accountPaypalIncome')
@@ -308,49 +320,6 @@ function Details({
           </select>
         )}
       </Field>
-      {v.category === 'Staff' && staff.length > 0 && (
-        <Field label={t('cash.form.staff')}>
-          {(c) => (
-            <select
-              {...c}
-              className={CONTROL_CLASS}
-              value={v.staffId}
-              onChange={(e) => update({ ...v, staffId: e.target.value })}
-            >
-              <option value="">{t('cash.form.noStaff')}</option>
-              {staffMissing && <option value={v.staffId}>{t('cash.form.staffMissing')}</option>}
-              {staff.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {`${s.name} (${s.role})`}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      )}
-      {v.category === 'Staff' && v.staffId && (
-        <Field label={t('cash.form.staffKind')}>
-          {(c) => (
-            <select
-              {...c}
-              className={CONTROL_CLASS}
-              value={v.staffPaymentKind}
-              onChange={(e) =>
-                update({
-                  ...v,
-                  staffPaymentKind: e.target.value as StaffPaymentKind,
-                })
-              }
-            >
-              {STAFF_KINDS.map((k) => (
-                <option key={k.value} value={k.value}>
-                  {t(k.label)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      )}
       {events.length > 0 && (
         <Field id={ids.event} label={t('cash.form.event')} hint={t('cash.form.eventHint')}>
           {(c) => (

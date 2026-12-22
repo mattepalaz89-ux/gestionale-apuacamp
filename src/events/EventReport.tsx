@@ -9,7 +9,7 @@ import { EventCosts } from './EventCosts';
 import { EventReserve } from './EventReserve';
 import { EventStaffPay } from './EventStaffPay';
 import type { EventEconomics } from './EventSummary';
-import type { CostInput, StaffPayInput } from './reportForms';
+import type { CostInput } from './reportForms';
 
 export interface EventReportProps {
   economics: EventEconomics;
@@ -25,7 +25,9 @@ export interface EventReportProps {
   onLinkCost(txId: string): void;
   onRemoveTransaction(txId: string, mode: 'unlink' | 'delete'): void;
   onChangeReserve(value: number): void;
-  onRegisterStaffPay(v: StaffPayInput): void;
+  /** Pacchetto E-3: la scheda unica «Compenso». */
+  onOpenStaffPay(): void;
+  onEditStaffPay(txId: string): void;
   /** Aperto all'inizio; predefinito true (come oggi). */
   defaultOpen?: boolean;
   /** Data proposta nei moduli; predefinita oggi. */
@@ -72,9 +74,9 @@ export function EventReport(p: EventReportProps): JSX.Element {
           <EventStaffPay
             economics={p.economics}
             staff={p.staff}
-            today={today}
             annualTotal={p.annualTotal}
-            onRegisterStaffPay={p.onRegisterStaffPay}
+            onOpenStaffPay={p.onOpenStaffPay}
+            onEditStaffPay={p.onEditStaffPay}
             onRemoveTransaction={p.onRemoveTransaction}
           />
         </div>

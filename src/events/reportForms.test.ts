@@ -1,15 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { COST_CATEGORIES, STAFF_KINDS, reserveToSave, validateCost, validateStaffPay, type CostInput, type StaffPayInput } from './reportForms';
+import { COST_CATEGORIES, reserveToSave, validateCost, type CostInput } from './reportForms';
 import { t } from '../i18n';
 
 // Redesign tappa 2b-1d — controlli dei moduli del report economico.
 
 const cost = (over: Partial<CostInput> = {}): CostInput => ({
   description: 'Cambusa', amount: '45,50', category: 'Evento', method: 'Bonifico', date: '2027-05-01', ...over,
-});
-const pay = (over: Partial<StaffPayInput> = {}): StaffPayInput => ({
-  workerId: 'st-1', amount: '80', kind: 'compenso_sportivo', method: 'Bonifico', date: '2027-05-01', ...over,
 });
 
 describe('validateCost', () => {
@@ -36,15 +33,6 @@ describe('validateCost', () => {
   });
 });
 
-describe('validateStaffPay', () => {
-  it('compenso completo: nessun errore', () => {
-    assert.deepEqual(validateStaffPay(pay()), {});
-  });
-  it('senza collaboratore e senza importo: due errori', () => {
-    assert.deepEqual(Object.keys(validateStaffPay(pay({ workerId: '', amount: '' }))).sort(), ['amount', 'workerId']);
-  });
-});
-
 describe('voci dei menu a tendina', () => {
   it('le categorie dei costi sono quelle di oggi', () => {
     assert.deepEqual(
@@ -52,12 +40,6 @@ describe('voci dei menu a tendina', () => {
       ['Evento', 'SummerCamp', 'Selva', 'Servizi esterni', 'Acquisto Strumenti', 'Altro'],
     );
     assert.equal(t(COST_CATEGORIES[4].label), 'Materiali');
-  });
-  it('i tipi di compenso sono quelli di oggi', () => {
-    assert.deepEqual(
-      STAFF_KINDS.map((k) => k.value),
-      ['compenso_sportivo', 'servizi_guida', 'progettazione', 'rimborso_spese'],
-    );
   });
 });
 

@@ -9,7 +9,7 @@ import { Icon } from '../ui/Icon';
 import { formatCurrency, t } from '../i18n';
 import { useFocusFirstError } from '../events/formParts';
 import { formatIsoToDisplay } from '../utils/dates';
-import type { LegacyStaffPaymentMatch, StaffAnnualSummary } from '../utils/staff';
+import { staffDefaultKind, type LegacyStaffPaymentMatch, type StaffAnnualSummary } from '../utils/staff';
 import { quietanzaHtml } from './quietanza';
 import {
   paymentWarning,
@@ -92,6 +92,19 @@ export function StaffMemberForm({
     <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6">
       {text('name', 'input-staff-name', t('staff.form.name'), 'text', true)}
       {text('role', 'input-staff-role', t('staff.form.role'))}
+      <Field id="select-staff-default-kind" label={t('staff.form.defaultKind')}>
+        {(c) => (
+          <select
+            {...c}
+            className={CONTROL_CLASS}
+            value={form.defaultKind}
+            onChange={(e) => set('defaultKind', e.target.value)}
+          >
+            <option value="compenso_sportivo">{t('staff.kinds.compenso_sportivo')}</option>
+            <option value="partita_iva">{t('staff.kinds.partita_iva')}</option>
+          </select>
+        )}
+      </Field>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {text('fiscalCode', 'input-staff-fiscal-code', t('staff.form.fiscalCode'))}
         {text('phone', 'input-staff-phone', t('staff.form.phone'), 'tel')}
@@ -120,20 +133,35 @@ export function StaffMemberForm({
   );
 }
 
+/** Evento da collegare al compenso (solo quello che serve alla scelta). */
+export interface PaymentEventOption {
+  id: string;
+  name: string;
+  date: string;
+}
+
 export function StaffPaymentForm({
   initial,
+  mode = 'new',
   staff,
   summaries,
   thresholds,
   profile,
+  events = [],
+  suggestedAmount,
   onSubmit,
   onCancel,
 }: {
   initial: PaymentForm;
+  mode?: 'new' | 'edit';
   staff: StaffMember[];
+  /** Riepiloghi dell'anno senza il compenso che si sta modificando. */
   summaries: StaffAnnualSummary[];
   thresholds: StaffThresholdsConfig;
   profile: AssociationProfile;
+  events?: PaymentEventOption[];
+  /** Resto da dividere dell'evento: «Usa il resto». */
+  suggestedAmount?: number;
   onSubmit(form: PaymentForm): void;
   onCancel(): void;
 }): JSX.Element {
@@ -144,6 +172,15 @@ export function StaffPaymentForm({
     setForm((f) => ({ ...f, [key]: value }));
     if (key in errors) setErrors((e) => ({ ...e, [key]: undefined }));
   };
+  // Cambiando collaboratore in un compenso nuovo, il tipo riparte dal suo tipo abituale.
+  const pickStaff = (staffId: string) => {
+    setForm((f) => ({
+      ...f,
+      staffId,
+      kind: mode === 'new' ? staffDefaultKind(staff.find((s) => s.id === staffId)) : f.kind,
+    }));
+    if ('staffId' in errors) setErrors((e) => ({ ...e, staffId: undefined }));
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const found = validatePaymentForm(form, staff);
@@ -151,9 +188,13 @@ export function StaffPaymentForm({
     if (Object.keys(found).length > 0) return retry();
     onSubmit(form);
   };
+  const member = staff.find((s) => s.id === form.staffId);
+  const usual = member ? staffDefaultKind(member) : null;
   const summary = summaries.find((s) => s.member.id === form.staffId) ?? null;
+  const counts = form.kind === 'compenso_sportivo';
   const total = projectedCompensation(summary, form.kind, form.amount);
-  const warning = summary ? paymentWarning(total, thresholds) : null;
+  const warning = summary && counts ? paymentWarning(total, thresholds) : null;
+  const eventMissing = form.eventId !== '' && !events.some((ev) => ev.id === form.eventId);
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6">
       <Field
@@ -163,12 +204,7 @@ export function StaffPaymentForm({
         required
       >
         {(c) => (
-          <select
-            {...c}
-            className={CONTROL_CLASS}
-            value={form.staffId}
-            onChange={(e) => set('staffId', e.target.value)}
-          >
+          <select {...c} className={CONTROL_CLASS} value={form.staffId} onChange={(e) => pickStaff(e.target.value)}>
             {!staff.some((s) => s.id === form.staffId) && <option value="">{t('staff.pay.staffError')}</option>}
             {staff.map((s) => (
               <option key={s.id} value={s.id}>
@@ -178,6 +214,35 @@ export function StaffPaymentForm({
           </select>
         )}
       </Field>
+      <fieldset className="flex flex-col gap-2" data-testid="staff-pay-kind">
+        <legend className="mb-2 text-sm font-medium">{t('staff.pay.kind')}</legend>
+        <div className="flex flex-wrap gap-2">
+          {STAFF_PAYMENT_KINDS.map((k) => (
+            <label
+              key={k}
+              className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-control border px-3 ${
+                form.kind === k ? 'border-primary bg-primary-soft' : 'border-border'
+              }`}
+            >
+              <input
+                id={`input-staff-pay-kind-${k}`}
+                type="radio"
+                name="staff-pay-kind"
+                className="size-5 shrink-0 accent-primary"
+                checked={form.kind === k}
+                onChange={() => set('kind', k)}
+              />
+              {t(`staff.kinds.${k}`)}
+            </label>
+          ))}
+        </div>
+        {usual && form.kind !== 'rimborso_spese' && form.kind !== usual && (
+          <p data-testid="staff-pay-usual" className="flex items-start gap-2 text-sm font-medium text-warning">
+            <Icon icon={AlertTriangle} tone="warning" />
+            {t('staff.pay.usual', { kind: t(`staff.kinds.${usual}`) })}
+          </p>
+        )}
+      </fieldset>
       {summary && (
         <section
           data-testid="staff-pay-thresholds"
@@ -190,7 +255,13 @@ export function StaffPaymentForm({
             {t('staff.pay.asd', { amount: formatCurrency(summary.asdCompensation) })} ·{' '}
             {t('staff.pay.other', { amount: formatCurrency(summary.otherAssociationsCompensation) })}
           </p>
-          <p className="font-medium tabular-nums">{t('staff.pay.after', { amount: formatCurrency(total) })}</p>
+          {counts ? (
+            <p className="font-medium tabular-nums">
+              {t('staff.pay.after', { amount: formatCurrency(total), limit: formatCurrency(thresholds.inpsExemption) })}
+            </p>
+          ) : (
+            <p className="font-medium">{t('staff.pay.notCounted')}</p>
+          )}
           {warning && (
             <p role="status" className="flex items-start gap-2 font-medium text-warning">
               <Icon icon={AlertTriangle} tone="warning" />
@@ -207,23 +278,34 @@ export function StaffPaymentForm({
         </section>
       )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field
-          id="input-staff-pay-amount"
-          label={t('staff.pay.amount')}
-          error={errors.amount && t(errors.amount)}
-          required
-        >
-          {(c) => (
-            <input
-              {...c}
-              type="text"
-              inputMode="decimal"
-              className={CONTROL_CLASS}
-              value={form.amount}
-              onChange={(e) => set('amount', e.target.value)}
-            />
+        <div className="flex flex-col gap-2">
+          <Field
+            id="input-staff-pay-amount"
+            label={t('staff.pay.amount')}
+            error={errors.amount && t(errors.amount)}
+            required
+          >
+            {(c) => (
+              <input
+                {...c}
+                type="text"
+                inputMode="decimal"
+                className={CONTROL_CLASS}
+                value={form.amount}
+                onChange={(e) => set('amount', e.target.value)}
+              />
+            )}
+          </Field>
+          {suggestedAmount !== undefined && suggestedAmount > 0 && (
+            <Button
+              id="btn-staff-pay-remainder"
+              variant="ghost"
+              onClick={() => set('amount', String(suggestedAmount).replace('.', ','))}
+            >
+              {t('staff.pay.useRemainder', { amount: formatCurrency(suggestedAmount) })}
+            </Button>
           )}
-        </Field>
+        </div>
         <Field id="input-staff-pay-date" label={t('staff.pay.date')} error={errors.date && t(errors.date)} required>
           {(c) => (
             <input
@@ -237,22 +319,6 @@ export function StaffPaymentForm({
         </Field>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field id="select-staff-pay-kind" label={t('staff.pay.kind')}>
-          {(c) => (
-            <select
-              {...c}
-              className={CONTROL_CLASS}
-              value={form.kind}
-              onChange={(e) => set('kind', e.target.value as PaymentForm['kind'])}
-            >
-              {STAFF_PAYMENT_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {t(`staff.kinds.${k}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
         <Field id="select-staff-pay-method" label={t('staff.pay.method')}>
           {(c) => (
             <select
@@ -269,22 +335,37 @@ export function StaffPaymentForm({
             </select>
           )}
         </Field>
+        {form.method === 'Paypal' && (
+          <Field id="select-staff-pay-account" label={t('staff.pay.account')}>
+            {(c) => (
+              <select
+                {...c}
+                className={CONTROL_CLASS}
+                value={form.sourceAccount}
+                onChange={(e) => set('sourceAccount', e.target.value)}
+              >
+                <option value="banca">{t('staff.accounts.banca')}</option>
+                <option value="paypal">{t('staff.accounts.paypal')}</option>
+                <option value="cassa">{t('staff.accounts.cassa')}</option>
+                {(profile.customPaymentAccounts || []).map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
       </div>
-      {form.method === 'Paypal' && (
-        <Field id="select-staff-pay-account" label={t('staff.pay.account')}>
+      {(events.length > 0 || form.eventId) && (
+        <Field id="select-staff-pay-event" label={t('staff.pay.event')}>
           {(c) => (
-            <select
-              {...c}
-              className={CONTROL_CLASS}
-              value={form.sourceAccount}
-              onChange={(e) => set('sourceAccount', e.target.value)}
-            >
-              <option value="banca">{t('staff.accounts.banca')}</option>
-              <option value="paypal">{t('staff.accounts.paypal')}</option>
-              <option value="cassa">{t('staff.accounts.cassa')}</option>
-              {(profile.customPaymentAccounts || []).map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
+            <select {...c} className={CONTROL_CLASS} value={form.eventId} onChange={(e) => set('eventId', e.target.value)}>
+              <option value="">{t('staff.pay.noEvent')}</option>
+              {eventMissing && <option value={form.eventId}>{t('staff.pay.eventMissing')}</option>}
+              {events.map((ev) => (
+                <option key={ev.id} value={ev.id}>
+                  {ev.date ? `${ev.name} · ${formatIsoToDisplay(ev.date)}` : ev.name}
                 </option>
               ))}
             </select>
@@ -302,7 +383,11 @@ export function StaffPaymentForm({
           />
         )}
       </Field>
-      <Actions submitId="btn-staff-pay-save" submitLabel={t('staff.pay.save')} onCancel={onCancel} />
+      <Actions
+        submitId="btn-staff-pay-save"
+        submitLabel={t(mode === 'edit' ? 'staff.pay.saveEdit' : 'staff.pay.save')}
+        onCancel={onCancel}
+      />
     </form>
   );
 }

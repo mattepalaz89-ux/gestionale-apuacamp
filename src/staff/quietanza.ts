@@ -3,6 +3,7 @@
 import type { AssociationProfile, CashTransaction, StaffThresholdsConfig } from '../types';
 import { formatIsoToDisplay } from '../utils/dates';
 import { formatEuro } from '../utils/finance';
+import { staffPaymentKindOf } from '../utils/staff';
 
 function esc(text: string | number | null | undefined): string {
   return String(text ?? '').replace(
@@ -19,6 +20,20 @@ export function quietanzaHtml(p: AssociationProfile, tx: CashTransaction, th: St
   const signature = safeImage(p.signatureImageDataUrl);
   const stamp = safeImage(p.stampImageDataUrl);
   const title = `Quietanza ${formatIsoToDisplay(tx.date)}`;
+  // Pacchetto E-3: la clausola del D.Lgs. 36/2021 vale solo per il lavoro sportivo.
+  const kind = staffPaymentKindOf(tx);
+  const heading =
+    kind === 'partita_iva'
+      ? 'Quietanza di pagamento fattura'
+      : kind === 'rimborso_spese'
+        ? 'Quietanza di rimborso spese'
+        : 'Quietanza di pagamento compenso sportivo';
+  const body =
+    kind === 'partita_iva'
+      ? `Si attesta l'avvenuto pagamento della somma di <strong>${esc(formatEuro(tx.expense))}</strong> per la prestazione professionale fatturata.`
+      : kind === 'rimborso_spese'
+        ? `Si attesta l'avvenuto rimborso della somma di <strong>${esc(formatEuro(tx.expense))}</strong> per spese documentate sostenute per conto dell'associazione.`
+        : `Si attesta l'avvenuta corresponsione della somma di <strong>${esc(formatEuro(tx.expense))}</strong> a favore del collaboratore sportivo per le prestazioni e le attività svolte in attuazione degli scopi istituzionali dell'associazione.`;
   return [
     '<!doctype html><html lang="it"><head><meta charset="utf-8">',
     `<title>${esc(title)}</title>`,
@@ -29,16 +44,20 @@ export function quietanzaHtml(p: AssociationProfile, tx: CashTransaction, th: St
     `<h1>${esc(p.name)}</h1>`,
     `<p class="muted">C.F. ${esc(p.fiscalCode)}${p.address ? ` | ${esc(p.address)}` : ''}</p>`,
     p.affiliation ? `<p class="muted">${esc(p.affiliation)}</p>` : '',
-    '<h2>Quietanza di pagamento compenso sportivo</h2>',
+    `<h2>${heading}</h2>`,
     `<p>Data: ${esc(formatIsoToDisplay(tx.date))}</p>`,
-    `<p>Si attesta l'avvenuta corresponsione della somma di <strong>${esc(formatEuro(tx.expense))}</strong> a favore del collaboratore sportivo per le prestazioni e le attività svolte in attuazione degli scopi istituzionali dell'associazione.</p>`,
+    `<p>${body}</p>`,
     `<div class="box"><div class="muted">Causale registrata</div><div>${esc(tx.description)}</div><div class="muted">Canale di accredito: ${esc(tx.method)}</div></div>`,
-    `<p class="muted"><strong>Clausola normativa D.Lgs. 36/2021:</strong> I compensi da lavoro sportivo nell'area del dilettantismo non costituiscono base imponibile ai fini fiscali (IRPEF) fino all'importo complessivo annuo di ${esc(formatEuro(th.irpefExemption))} e sono esenti da contributi previdenziali (INPS Gestione Separata) fino a ${esc(formatEuro(th.inpsExemption))} annui complessivi percepiti da tutti gli enti.</p>`,
+    kind !== 'compenso_sportivo'
+      ? ''
+      : `<p class="muted"><strong>Clausola normativa D.Lgs. 36/2021:</strong> I compensi da lavoro sportivo nell'area del dilettantismo non costituiscono base imponibile ai fini fiscali (IRPEF) fino all'importo complessivo annuo di ${esc(formatEuro(th.irpefExemption))} e sono esenti da contributi previdenziali (INPS Gestione Separata) fino a ${esc(formatEuro(th.inpsExemption))} annui complessivi percepiti da tutti gli enti.</p>`,
     '<div class="signs"><div>Firma del Presidente:<br>',
     `<strong>${esc(p.president)}</strong>`,
     signature ? `<img src="${signature}" alt="Firma del presidente">` : '',
     stamp ? `<img src="${stamp}" alt="Timbro dell'associazione">` : '',
-    '</div><div>Firma per quietanza e autocertificazione soglie:<br><em>Firma del collaboratore</em></div></div>',
+    kind === 'compenso_sportivo'
+      ? '</div><div>Firma per quietanza e autocertificazione soglie:<br><em>Firma del collaboratore</em></div></div>'
+      : '</div><div>Firma per quietanza:<br><em>Firma del collaboratore</em></div></div>',
     '</body></html>',
   ].join('');
 }

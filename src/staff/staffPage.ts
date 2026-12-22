@@ -15,17 +15,16 @@ import type { MessageKey } from '../i18n';
 import { parseToIsoDate } from '../utils/dates';
 import {
   getStaffExternalCompensationForYear,
+  LEGACY_STAFF_PAYMENT_LABELS,
   STAFF_PAYMENT_KIND_LABELS,
+  staffDefaultKind,
+  staffPaymentKindOf,
   type LegacyStaffPaymentMatch,
   type StaffAnnualSummary,
 } from '../utils/staff';
 
-export const STAFF_PAYMENT_KINDS: readonly StaffPaymentKind[] = [
-  'compenso_sportivo',
-  'servizi_guida',
-  'progettazione',
-  'rimborso_spese',
-];
+/** Pacchetto E-3: tre tipi; solo il lavoro sportivo conta nella soglia. */
+export const STAFF_PAYMENT_KINDS: readonly StaffPaymentKind[] = ['compenso_sportivo', 'partita_iva', 'rimborso_spese'];
 export const STAFF_PAYMENT_METHODS: readonly PaymentMethod[] = ['Bonifico', 'Paypal', 'POS', 'Contanti'];
 
 /** Numero scritto a mano: virgola o punto come decimali; NaN se non è un numero. */
@@ -42,6 +41,8 @@ export interface StaffForm {
   email: string;
   otherComp: string;
   otherNotes: string;
+  /** Pacchetto E-3: come lo paghiamo di solito. */
+  defaultKind: 'compenso_sportivo' | 'partita_iva';
 }
 export type StaffFormErrors = Partial<Record<'name' | 'otherComp', MessageKey>>;
 
@@ -54,6 +55,7 @@ export function emptyStaffForm(): StaffForm {
     email: '',
     otherComp: '0',
     otherNotes: '',
+    defaultKind: 'compenso_sportivo',
   };
 }
 
@@ -66,6 +68,7 @@ export function staffFormFor(m: StaffMember, year: number): StaffForm {
     email: m.email || '',
     otherComp: String(getStaffExternalCompensationForYear(m, year)),
     otherNotes: m.otherAssociationsNotes || '',
+    defaultKind: m.defaultPaymentKind === 'partita_iva' ? 'partita_iva' : 'compenso_sportivo',
   };
 }
 
@@ -97,10 +100,13 @@ export function staffMemberFromForm(
       otherAssociationsCompensation: ext,
       otherAssociationsCompensationByYear: { [year]: ext },
       otherAssociationsNotes: f.otherNotes.trim() || undefined,
+      ...(f.defaultKind === 'partita_iva' ? { defaultPaymentKind: 'partita_iva' as const } : {}),
     };
   }
+  const { defaultPaymentKind: _old, ...rest } = existing;
   return {
-    ...existing,
+    ...rest,
+    ...(f.defaultKind === 'partita_iva' ? { defaultPaymentKind: 'partita_iva' as const } : {}),
     name: f.name.trim() || existing.name,
     role: f.role.trim() || existing.role,
     fiscalCode: f.fiscalCode.trim() || undefined,
@@ -132,18 +138,39 @@ export interface PaymentForm {
   method: PaymentMethod;
   /** Con PayPal: da quale conto escono i soldi. */
   sourceAccount: PaymentAccountId;
+  /** Pacchetto E-3: evento collegato ('' = nessuno). */
+  eventId: string;
+  /** «Dettagli / causale». */
   notes: string;
 }
+
+/**
+ * Pacchetto E-3: la scheda «Compenso» è una sola e si apre da Staff, dal report dell'evento e dalla Cassa.
+ * `prefill` riempie i campi di partenza (es. l'evento); `suggestedAmount` è il resto da dividere dell'evento.
+ */
+export type StaffPaymentRequest =
+  | {
+      mode: 'new';
+      prefill?: Partial<Pick<PaymentForm, 'staffId' | 'amount' | 'date' | 'method' | 'eventId' | 'notes'>>;
+      suggestedAmount?: number;
+    }
+  | { mode: 'edit'; txId: string };
 export type PaymentFormErrors = Partial<Record<'staffId' | 'amount' | 'date', MessageKey>>;
 
-export function emptyPaymentForm(staffId: string, profile: AssociationProfile, today: string): PaymentForm {
+export function emptyPaymentForm(
+  staffId: string,
+  profile: AssociationProfile,
+  today: string,
+  staff: StaffMember[] = [],
+): PaymentForm {
   return {
     staffId,
     amount: '',
     date: today,
-    kind: 'compenso_sportivo',
+    kind: staffDefaultKind(staff.find((s) => s.id === staffId)),
     method: 'Bonifico',
     sourceAccount: profile.paypalExpenseSourceAccount || 'banca',
+    eventId: '',
     notes: '',
   };
 }
@@ -157,10 +184,14 @@ export function validatePaymentForm(f: PaymentForm, staff: StaffMember[]): Payme
   return errors;
 }
 
-/** Il movimento in cassa del compenso, come lo registrava la pagina di prima. */
+function paymentDescription(name: string, kind: StaffPaymentKind, notes: string): string {
+  const details = notes.trim();
+  return `${name} - ${STAFF_PAYMENT_KIND_LABELS[kind] || 'Compenso'}${details ? ` (${details})` : ''}`;
+}
+
+/** Il movimento in cassa del compenso. */
 export function paymentTransaction(f: PaymentForm, staff: StaffMember[]): Omit<CashTransaction, 'id'> {
   const member = staff.find((s) => s.id === f.staffId) as StaffMember;
-  const notes = f.notes.trim();
   return {
     date: f.date,
     category: 'Staff',
@@ -171,8 +202,56 @@ export function paymentTransaction(f: PaymentForm, staff: StaffMember[]): Omit<C
     staffId: member.id,
     staffPaymentKind: f.kind,
     relatedMemberName: member.name,
-    description: `${member.name} - ${STAFF_PAYMENT_KIND_LABELS[f.kind] || 'Compenso'}${notes ? ` (${notes})` : ''}`,
+    relatedEventId: f.eventId || undefined,
+    description: paymentDescription(member.name, f.kind, f.notes),
   };
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * «Dettagli / causale» di un compenso già registrato. Dal formato «Nome - Tipo (dettagli)»; per i vecchi tipi
+ * «Servizi di guida» e «Progettazione» la vecchia dicitura resta nei dettagli. Altre descrizioni: tutte intere.
+ */
+export function paymentDetailsFrom(description: string, name: string): string {
+  const current = Object.values(STAFF_PAYMENT_KIND_LABELS);
+  const labels = [...current, ...LEGACY_STAFF_PAYMENT_LABELS, 'Compenso'];
+  const re = new RegExp(`^${escapeRe(name.trim())} - (${labels.map(escapeRe).join('|')})(?: \\((.*)\\))?$`);
+  const m = description.trim().match(re);
+  if (!m) return description.trim();
+  const inner = (m[2] || '').trim();
+  if ((LEGACY_STAFF_PAYMENT_LABELS as readonly string[]).includes(m[1])) return inner ? `${m[1]} – ${inner}` : m[1];
+  return inner;
+}
+
+/** Il modulo per modificare un compenso già registrato. */
+export function paymentFormFrom(tx: CashTransaction, profile: AssociationProfile): PaymentForm {
+  const name = tx.relatedMemberName || '';
+  return {
+    staffId: tx.staffId || '',
+    amount: String(tx.expense ?? 0).replace('.', ','),
+    date: parseToIsoDate(tx.date) || tx.date,
+    kind: staffPaymentKindOf(tx),
+    method: tx.method,
+    sourceAccount: tx.accountId || profile.paypalExpenseSourceAccount || 'banca',
+    eventId: tx.relatedEventId || '',
+    notes: name ? paymentDetailsFrom(tx.description || '', name) : tx.description || '',
+  };
+}
+
+/**
+ * Il compenso modificato: cambiano solo i campi della scheda, il resto (ricevuta, giustificativo…) resta.
+ * La descrizione si riscrive solo se cambiano collaboratore, tipo o dettagli.
+ */
+export function updatedPaymentTransaction(
+  tx: CashTransaction,
+  initial: PaymentForm,
+  f: PaymentForm,
+  staff: StaffMember[],
+): CashTransaction {
+  const fields = paymentTransaction(f, staff);
+  const keepText = f.staffId === initial.staffId && f.kind === initial.kind && f.notes.trim() === initial.notes.trim();
+  return { ...tx, ...fields, description: keepText ? tx.description : fields.description };
 }
 
 /** Totale dell'anno su cui si calcolano le soglie, contando anche il pagamento che si sta registrando. */
@@ -183,7 +262,8 @@ export function projectedCompensation(
 ): number {
   if (!summary) return 0;
   const n = parseAmount(amount);
-  const added = kind === 'rimborso_spese' || !Number.isFinite(n) || n <= 0 ? 0 : n;
+  // Pacchetto E-3: conta solo il lavoro sportivo.
+  const added = kind !== 'compenso_sportivo' || !Number.isFinite(n) || n <= 0 ? 0 : n;
   return Math.round((summary.cumulativeAnnualCompensation + added) * 100) / 100;
 }
 

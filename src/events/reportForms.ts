@@ -1,20 +1,12 @@
 // Moduli del report economico dell'evento (redesign 2b-1d): valori, controlli e voci dei menu.
 import type { MessageKey } from '../i18n';
-import type { CashCategory, PaymentMethod, StaffPaymentKind } from '../types';
+import type { CashCategory, PaymentMethod } from '../types';
 import { parseAmount } from '../utils/finance';
 
 export interface CostInput {
   description: string;
   amount: string;
   category: CashCategory;
-  method: PaymentMethod;
-  date: string;
-}
-
-export interface StaffPayInput {
-  workerId: string;
-  amount: string;
-  kind: StaffPaymentKind;
   method: PaymentMethod;
   date: string;
 }
@@ -46,14 +38,6 @@ export function validateCost(v: CostInput): FormErrors<'description' | 'amount'>
   return errors;
 }
 
-export function validateStaffPay(v: StaffPayInput): FormErrors<'workerId' | 'amount'> {
-  const errors: FormErrors<'workerId' | 'amount'> = {};
-  if (!v.workerId) errors.workerId = 'events.report.errors.worker';
-  const amount = amountError(v.amount);
-  if (amount) errors.amount = amount;
-  return errors;
-}
-
 /** Le categorie dei costi di oggi (con "Acquisto Strumenti" mostrato come "Materiali"). */
 export const COST_CATEGORIES: { value: CashCategory; label: MessageKey }[] = [
   { value: 'Evento', label: 'events.report.categories.event' },
@@ -65,14 +49,6 @@ export const COST_CATEGORIES: { value: CashCategory; label: MessageKey }[] = [
 ];
 
 export const COST_METHODS: PaymentMethod[] = ['Bonifico', 'Contanti', 'POS', 'Paypal'];
-export const STAFF_METHODS: PaymentMethod[] = ['Bonifico', 'Contanti', 'Paypal'];
 
 export const methodLabel = (m: PaymentMethod): MessageKey =>
   (`events.report.methods.${m}` as MessageKey);
-
-export const STAFF_KINDS: { value: StaffPaymentKind; label: MessageKey }[] = [
-  { value: 'compenso_sportivo', label: 'events.report.kinds.sport' },
-  { value: 'servizi_guida', label: 'events.report.kinds.guide' },
-  { value: 'progettazione', label: 'events.report.kinds.design' },
-  { value: 'rimborso_spese', label: 'events.report.kinds.expenses' },
-];

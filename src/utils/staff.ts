@@ -14,12 +14,41 @@ export const DEFAULT_STAFF_THRESHOLDS: StaffThresholdsConfig = {
   warningPercent: 80,
 };
 
+/** Dicitura nella descrizione del movimento in Cassa (le prime due sono quelle di sempre). */
 export const STAFF_PAYMENT_KIND_LABELS: Record<StaffPaymentKind, string> = {
   compenso_sportivo: 'Quota lavoro sportivo dilettantistico',
-  servizi_guida: 'Servizi guida ed escursioni',
-  progettazione: 'Progettazione e coordinamento',
+  partita_iva: 'Prestazione con partita IVA',
   rimborso_spese: 'Rimborso spese vive (piè di lista - escluso da soglie)',
 };
+
+/** Diciture dei tipi di prima del pacchetto E-3 (restano nelle descrizioni dei vecchi movimenti). */
+export const LEGACY_STAFF_PAYMENT_LABELS = ['Servizi guida ed escursioni', 'Progettazione e coordinamento'] as const;
+
+/** Tipo abituale del collaboratore (senza valore: lavoro sportivo). */
+export function staffDefaultKind(member: StaffMember | undefined): StaffPaymentKind {
+  return member?.defaultPaymentKind ?? 'compenso_sportivo';
+}
+
+/** Il tipo del pagamento: quello salvato, oppure dedotto dalla descrizione per i movimenti di prima. */
+export function staffPaymentKindOf(tx: CashTransaction): StaffPaymentKind {
+  if (tx.staffPaymentKind) return tx.staffPaymentKind;
+  return isStaffReimbursement(tx) ? 'rimborso_spese' : 'compenso_sportivo';
+}
+
+/**
+ * Pacchetto E-3: i vecchi tipi «Servizi di guida» e «Progettazione e coordinamento» contavano nella soglia
+ * come il lavoro sportivo: diventano lavoro sportivo (la vecchia dicitura resta nella descrizione).
+ */
+export function migrateLegacyStaffPaymentKinds<T extends { transactions?: CashTransaction[] }>(state: T): T {
+  const list = state.transactions;
+  if (!Array.isArray(list)) return state;
+  const isOld = (k: unknown) => k === 'servizi_guida' || k === 'progettazione';
+  if (!list.some((tx) => isOld(tx.staffPaymentKind))) return state;
+  return {
+    ...state,
+    transactions: list.map((tx) => (isOld(tx.staffPaymentKind) ? { ...tx, staffPaymentKind: 'compenso_sportivo' } : tx)),
+  };
+}
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -114,11 +143,13 @@ export type StaffThresholdStatus =
 export interface StaffAnnualSummary {
   member: StaffMember;
   year: number;
-  /** Compensi sportivi erogati dalla nostra ASD nell'anno solare (esclusi rimborsi a piè di lista) */
+  /** Compensi da lavoro sportivo erogati dalla nostra ASD nell'anno solare (gli unici che contano nella soglia) */
   asdCompensation: number;
+  /** Pacchetto E-3: pagamenti con partita IVA (fuori dalle soglie) */
+  asdVatInvoices: number;
   /** Rimborsi spese a piè di lista erogati dalla nostra ASD nell'anno solare */
   asdReimbursements: number;
-  /** Totale complessivo uscito dalla cassa ASD per il collaboratore (compensi + rimborsi) */
+  /** Totale complessivo uscito dalla cassa ASD per il collaboratore (lavoro sportivo + partita IVA + rimborsi) */
   totalAsdPaid: number;
   /** Compensi percepiti dal lavoratore presso altre ASD/SSD/enti nello stesso anno solare */
   otherAssociationsCompensation: number;
@@ -177,20 +208,21 @@ export function calculateStaffAnnualSummary(
   }
 
   let asdCompensation = 0;
+  let asdVatInvoices = 0;
   let asdReimbursements = 0;
 
   for (const tx of matchedTxs) {
     const amt = tx.expense || 0;
-    if (isStaffReimbursement(tx)) {
-      asdReimbursements += amt;
-    } else {
-      asdCompensation += amt;
-    }
+    const kind = staffPaymentKindOf(tx);
+    if (kind === 'rimborso_spese') asdReimbursements += amt;
+    else if (kind === 'partita_iva') asdVatInvoices += amt;
+    else asdCompensation += amt;
   }
 
   asdCompensation = Math.round(asdCompensation * 100) / 100;
+  asdVatInvoices = Math.round(asdVatInvoices * 100) / 100;
   asdReimbursements = Math.round(asdReimbursements * 100) / 100;
-  const totalAsdPaid = Math.round((asdCompensation + asdReimbursements) * 100) / 100;
+  const totalAsdPaid = Math.round((asdCompensation + asdVatInvoices + asdReimbursements) * 100) / 100;
   const otherAssociationsCompensation =
     Math.round(getStaffExternalCompensationForYear(member, year) * 100) / 100;
   const cumulativeAnnualCompensation =
@@ -224,6 +256,7 @@ export function calculateStaffAnnualSummary(
     member,
     year,
     asdCompensation,
+    asdVatInvoices,
     asdReimbursements,
     totalAsdPaid,
     otherAssociationsCompensation,
@@ -264,15 +297,10 @@ export function findLegacyUnlinkedStaffPayments(
       matchesLegacyStaffFullName(tx.description, s.name)
     );
     if (matchingMembers.length === 1) {
-      const descLower = (tx.description || '').toLowerCase();
-      let inferredKind: StaffPaymentKind = 'compenso_sportivo';
-      if (isStaffReimbursement(tx)) {
-        inferredKind = 'rimborso_spese';
-      } else if (descLower.includes('guida') || descLower.includes('escursion')) {
-        inferredKind = 'servizi_guida';
-      } else if (descLower.includes('progettazione') || descLower.includes('coordinamento')) {
-        inferredKind = 'progettazione';
-      }
+      // Pacchetto E-3: rimborso se la descrizione lo dice, altrimenti il tipo abituale del collaboratore.
+      const inferredKind: StaffPaymentKind = isStaffReimbursement(tx)
+        ? 'rimborso_spese'
+        : staffDefaultKind(matchingMembers[0]);
       results.push({
         transaction: tx,
         staffMember: matchingMembers[0],

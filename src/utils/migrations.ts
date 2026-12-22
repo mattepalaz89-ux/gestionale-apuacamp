@@ -38,6 +38,7 @@ import {
 import { currentYear, parseToIsoDate, todayIso } from './dates';
 import { newId } from './ids';
 import { migrateLegacyVoucherCredits } from '../vouchers/giftVouchers';
+import { migrateLegacyStaffPaymentKinds } from './staff';
 
 export const CURRENT_SCHEMA_VERSION = 2;
 export const DEFAULT_ASSOCIATION_ID = 'asd-apuacamp';
@@ -483,6 +484,8 @@ export function migrateState(raw: unknown, fallbackYear = currentYear()): AppSta
 
   // Pacchetto E-2: i vecchi «Buono spesa (€)» dei soci diventano buoni regalo «Credito precedente».
   baseState = migrateLegacyVoucherCredits(baseState, todayIso());
+  // Pacchetto E-3: «Servizi di guida» e «Progettazione» diventano «Lavoro sportivo».
+  baseState = migrateLegacyStaffPaymentKinds(baseState);
 
   return baseState;
 }

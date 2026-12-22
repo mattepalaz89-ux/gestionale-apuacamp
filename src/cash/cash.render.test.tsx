@@ -19,7 +19,7 @@ const members = [{ id: 'm-1', childName: 'Anna Rossi', membershipCardNumber: 'T-
 const staff = [{ id: 's-1', name: 'Giulia Guida', role: 'Guida' } as StaffMember];
 const events = [{ id: 'ev-1', name: 'Rifugio', date: '2027-05-15' } as EventItem];
 
-const panel = (initial = newTransactionForm('income', today), p = profile) =>
+const panel = (initial = newTransactionForm('income', today), p = profile, onOpenAsStaffPayment?: () => void) =>
   renderToStaticMarkup(
     <TransactionPanel
       open
@@ -31,6 +31,7 @@ const panel = (initial = newTransactionForm('income', today), p = profile) =>
       events={events}
       onSubmit={noop}
       onClose={noop}
+      onOpenAsStaffPayment={onOpenAsStaffPayment}
     />,
   );
 
@@ -60,12 +61,15 @@ describe('TransactionPanel', () => {
     assert.match(html, /type="submit"[^>]*>[\s\S]*?Registra spesa/);
   });
 
-  it('con dettagli già scritti (collaboratore Staff) la sezione è aperta, con collaboratore e natura', () => {
-    const initial = { ...newTransactionForm('expense', today), category: 'Staff', staffId: 's-1' };
-    const html = panel(initial);
+  it('spesa Staff: niente collaboratore e tipo qui, ma «Apri come compenso» (pacchetto E-3)', () => {
+    const initial = { ...newTransactionForm('expense', today), category: 'Staff' as const, relatedEventId: 'ev-1' };
+    const html = panel(initial, profile, noop);
     assert.match(html, /aria-expanded="true"/);
-    assert.deepEqual(labels(html).slice(4), ['Data', 'Socio', 'Collaboratore', "Natura dell'erogazione", 'Evento']);
-    assert.match(html, /Giulia Guida \(Guida\)/);
+    assert.deepEqual(labels(html).slice(4), ['Data', 'Socio', 'Evento']);
+    assert.doesNotMatch(html, /Giulia Guida/);
+    assert.match(html, /id="btn-cashflow-open-staff-pay"[^>]*>[\s\S]*?Apri come compenso/);
+    assert.doesNotMatch(panel({ ...initial, type: 'income' }, profile, noop), /btn-cashflow-open-staff-pay/);
+    assert.doesNotMatch(panel({ ...initial, category: 'Evento' }, profile, noop), /btn-cashflow-open-staff-pay/);
     assert.match(html, /id="select-cashflow-new-event"/);
     assert.match(html, /Rifugio \(15\/05\/2027\)/);
   });

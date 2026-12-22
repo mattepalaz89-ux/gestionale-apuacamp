@@ -27,7 +27,7 @@ const economics = (over: Partial<EventEconomics> = {}): EventEconomics => ({
 const props = (over: Partial<EventReportProps> = {}): EventReportProps => ({
   economics: economics(), unlinkedExpenses: [loose], canLink: true, reserve: undefined, staff: [giulia],
   annualTotal: () => 380, onAddCost: noop, onLinkCost: noop, onRemoveTransaction: noop,
-  onChangeReserve: noop, onRegisterStaffPay: noop, ...over,
+  onChangeReserve: noop, onOpenStaffPay: noop, onEditStaffPay: noop, ...over,
 });
 
 const labelFor = (html: string, id: string): string | undefined =>
@@ -49,8 +49,6 @@ describe('EventReport', () => {
     assert.equal(labelFor(html, 'input-event-cost-amount'), 'Importo (€)');
     assert.equal(labelFor(html, 'select-link-existing-cash-expense'), 'Collega un costo già in cassa');
     assert.equal(labelFor(html, 'input-event-reserve-fund'), 'Quota per il fondo cassa (€)');
-    assert.equal(labelFor(html, 'select-event-staff-worker'), 'Collaboratore');
-    assert.equal(labelFor(html, 'input-event-staff-comp-amount'), 'Importo (€)');
     for (const id of ['btn-add-event-cost', 'btn-link-existing-cash-expense', 'btn-register-event-staff-comp']) {
       assert.match(html, new RegExp(`id="${id}"`));
     }
@@ -61,21 +59,22 @@ describe('EventReport', () => {
     assert.match(html, /aria-label="Scollega Cambusa dall&#x27;evento"/);
     assert.match(html, /aria-label="Elimina Cambusa dalla cassa"/);
     assert.match(html, /aria-label="Elimina il compenso di Giulia Guida"/);
+    assert.match(html, /aria-label="Modifica il compenso di Giulia Guida"/);
     assert.match(plain, /Totale nell'anno 380,00\s€/);
     assert.match(plain, /10\/04\/2027/);
   });
 
-  it('"Tutto il residuo" solo se resta qualcosa per lo staff', () => {
-    assert.match(plain, /Tutto il residuo/);
+  it('compensi: un pulsante che apre la scheda «Compenso», niente modulo qui (pacchetto E-3)', () => {
+    assert.match(html, /id="btn-register-event-staff-comp"[^>]*>[\s\S]*?Registra compenso/);
+    assert.doesNotMatch(html, /id="select-event-staff-worker"/);
     const over = text(renderToStaticMarkup(<EventReport {...props({ economics: economics({ remainingStaffBudget: -50 }) })} />));
-    assert.doesNotMatch(over, /Tutto il residuo/);
     assert.match(over, /Compensi oltre il disponibile di 50,00\s€/);
   });
 
   it('senza collaboratori: una riga invece del modulo', () => {
     const none = renderToStaticMarkup(<EventReport {...props({ staff: [], economics: economics({ eventStaffTransactions: [] }) })} />);
     assert.match(text(none), /Nessun collaboratore: aggiungilo in Staff e compensi\./);
-    assert.doesNotMatch(none, /id="select-event-staff-worker"/);
+    assert.doesNotMatch(none, /id="btn-register-event-staff-comp"/);
   });
 
   it('netto negativo spiegato; liste vuote con la loro frase; niente da collegare → niente modulo', () => {

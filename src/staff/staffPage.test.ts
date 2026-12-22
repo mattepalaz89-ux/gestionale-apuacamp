@@ -8,7 +8,10 @@ import {
   emptyStaffForm,
   filterStaffPayments,
   legacyLinksFor,
+  paymentDetailsFrom,
+  paymentFormFrom,
   paymentTransaction,
+  updatedPaymentTransaction,
   paymentWarning,
   projectedCompensation,
   restoreStaffMember,
@@ -88,6 +91,63 @@ describe('collaboratore', () => {
   });
 });
 
+describe('compenso E-3: tipo abituale, evento, modifica', () => {
+  const sara: StaffMember = { id: 'st-3', name: 'Sara Ferrari', role: 'Guida', defaultPaymentKind: 'partita_iva' };
+
+  it('il modulo parte dal tipo abituale del collaboratore', () => {
+    assert.equal(emptyPaymentForm('st-3', profile, '2027-03-10', [anna, sara]).kind, 'partita_iva');
+    assert.equal(emptyPaymentForm('st-1', profile, '2027-03-10', [anna, sara]).kind, 'compenso_sportivo');
+  });
+
+  it('collaboratore: tipo abituale salvato solo se partita IVA', () => {
+    assert.equal(staffFormFor(sara, 2027).defaultKind, 'partita_iva');
+    assert.equal(staffFormFor(anna, 2027).defaultKind, 'compenso_sportivo');
+    const m = staffMemberFromForm({ ...staffFormFor(sara, 2027), defaultKind: 'compenso_sportivo' }, sara, 2027, () => 'x');
+    assert.equal(m.defaultPaymentKind, undefined);
+    const n = staffMemberFromForm({ ...emptyStaffForm(), name: 'Pia', defaultKind: 'partita_iva' }, null, 2027, () => 'x');
+    assert.equal(n.defaultPaymentKind, 'partita_iva');
+  });
+
+  it('movimento: partita IVA e evento collegato', () => {
+    const f = { ...emptyPaymentForm('st-3', profile, '2027-03-10', [sara]), amount: '300', eventId: 'ev-1', notes: 'Guida' };
+    const t = paymentTransaction(f, [sara]);
+    assert.equal(t.staffPaymentKind, 'partita_iva');
+    assert.equal(t.relatedEventId, 'ev-1');
+    assert.equal(t.description, 'Sara Ferrari - Prestazione con partita IVA (Guida)');
+  });
+
+  it('dettagli dalla descrizione: formato di oggi, vecchi tipi, descrizioni libere', () => {
+    assert.equal(paymentDetailsFrom('Anna Bianchi - Quota lavoro sportivo dilettantistico (Campo)', 'Anna Bianchi'), 'Campo');
+    assert.equal(paymentDetailsFrom('Anna Bianchi - Quota lavoro sportivo dilettantistico', 'Anna Bianchi'), '');
+    assert.equal(paymentDetailsFrom('Anna Bianchi - Servizi guida ed escursioni (Apuane)', 'Anna Bianchi'), 'Servizi guida ed escursioni – Apuane');
+    assert.equal(paymentDetailsFrom('Anna Bianchi - Progettazione e coordinamento', 'Anna Bianchi'), 'Progettazione e coordinamento');
+    assert.equal(paymentDetailsFrom('Compenso Uscita - Anna Bianchi', 'Anna Bianchi'), 'Compenso Uscita - Anna Bianchi');
+  });
+
+  it('modifica: dal movimento al modulo e ritorno; la descrizione cambia solo se cambiano persona, tipo o dettagli', () => {
+    const old = tx({
+      id: 'p1', staffId: 'st-3', staffPaymentKind: 'compenso_sportivo', expense: 250, method: 'Paypal', accountId: 'paypal',
+      relatedEventId: 'ev-2', receiptId: 'r-1', description: 'Compenso Uscita - Sara Ferrari',
+    });
+    const f = paymentFormFrom(old, profile);
+    assert.deepEqual(
+      [f.staffId, f.amount, f.kind, f.method, f.sourceAccount, f.eventId, f.notes, f.date],
+      ['st-3', '250', 'compenso_sportivo', 'Paypal', 'paypal', 'ev-2', 'Compenso Uscita - Sara Ferrari', '2027-03-01'],
+    );
+    const sameText = updatedPaymentTransaction(old, f, { ...f, amount: '260,5' }, [sara]);
+    assert.equal(sameText.expense, 260.5);
+    assert.equal(sameText.description, 'Compenso Uscita - Sara Ferrari');
+    assert.equal(sameText.receiptId, 'r-1');
+    assert.equal(sameText.id, 'p1');
+    const asVat = updatedPaymentTransaction(old, f, { ...f, kind: 'partita_iva', notes: 'Uscita' }, [sara]);
+    assert.equal(asVat.staffPaymentKind, 'partita_iva');
+    assert.equal(asVat.description, 'Sara Ferrari - Prestazione con partita IVA (Uscita)');
+    const noEvent = updatedPaymentTransaction(old, f, { ...f, eventId: '', method: 'Bonifico' }, [sara]);
+    assert.equal(noEvent.relatedEventId, undefined);
+    assert.equal(noEvent.accountId, undefined);
+  });
+});
+
 describe('compenso', () => {
   it('errori: collaboratore, importo, data', () => {
     const f = { ...emptyPaymentForm('', profile, '2027-03-10'), amount: '0' };
@@ -119,6 +179,7 @@ describe('compenso', () => {
     );
     assert.equal(projectedCompensation(summary, 'compenso_sportivo', '500'), 4500);
     assert.equal(projectedCompensation(summary, 'rimborso_spese', '500'), 4000);
+    assert.equal(projectedCompensation(summary, 'partita_iva', '500'), 4000);
     const th = DEFAULT_STAFF_THRESHOLDS;
     assert.equal(paymentWarning(3000, th), null);
     assert.equal(paymentWarning(4500, th), 'warning');
@@ -158,10 +219,10 @@ describe('soglie, registro, pagamenti vecchi, quietanza', () => {
   it('collega i vecchi pagamenti scelti con il tipo dedotto', () => {
     const matches = [
       { transaction: tx({ id: 'a' }), staffMember: anna, inferredKind: 'compenso_sportivo' as const },
-      { transaction: tx({ id: 'b' }), staffMember: luca, inferredKind: 'servizi_guida' as const },
+      { transaction: tx({ id: 'b' }), staffMember: luca, inferredKind: 'partita_iva' as const },
     ];
     assert.deepEqual(legacyLinksFor(matches, ['b']), [
-      { transactionId: 'b', staffId: 'st-2', staffPaymentKind: 'servizi_guida' },
+      { transactionId: 'b', staffId: 'st-2', staffPaymentKind: 'partita_iva' },
     ]);
   });
 
@@ -178,5 +239,16 @@ describe('soglie, registro, pagamenti vecchi, quietanza', () => {
     assert.match(html, /D\.Lgs\. 36\/2021/);
     assert.match(html, /Mario &lt;Presidente&gt;/);
     assert.doesNotMatch(html, /<Presidente>/);
+  });
+
+  it('quietanza E-3: la clausola del D.Lgs. 36/2021 solo per il lavoro sportivo', () => {
+    const q = (kind: 'compenso_sportivo' | 'partita_iva' | 'rimborso_spese') =>
+      quietanzaHtml(profile, tx({ expense: 100, staffPaymentKind: kind }), DEFAULT_STAFF_THRESHOLDS);
+    assert.match(q('compenso_sportivo'), /Quietanza di pagamento compenso sportivo/);
+    assert.match(q('compenso_sportivo'), /D\.Lgs\. 36\/2021/);
+    assert.match(q('partita_iva'), /Quietanza di pagamento fattura/);
+    assert.doesNotMatch(q('partita_iva'), /36\/2021/);
+    assert.match(q('rimborso_spese'), /Quietanza di rimborso spese/);
+    assert.doesNotMatch(q('rimborso_spese'), /36\/2021/);
   });
 });

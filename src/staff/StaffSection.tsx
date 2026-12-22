@@ -16,23 +16,22 @@ import { MoreMenu } from '../ui/MoreMenu';
 import { SidePanel } from '../ui/SidePanel';
 import { useToast } from '../ui/Toast';
 import { DESKTOP_QUERY, useMediaQuery } from '../navigation/useMediaQuery';
-import { currentYear, formatIsoToDisplay, todayIso } from '../utils/dates';
+import { currentYear, formatIsoToDisplay } from '../utils/dates';
 import { newId } from '../utils/ids';
 import { printHtmlDocument } from '../utils/printImage';
 import { calculateStaffAnnualSummary, DEFAULT_STAFF_THRESHOLDS, findLegacyUnlinkedStaffPayments } from '../utils/staff';
 import { StaffCards, type StaffCardHandlers } from './StaffCards';
 import { STAFF_PAYMENTS_PAGE_SIZE, StaffPayments } from './StaffPayments';
-import { LegacyLinkForm, QuietanzaPanel, StaffMemberForm, StaffPaymentForm, ThresholdsFormPanel } from './StaffForms';
+import { LegacyLinkForm, QuietanzaPanel, StaffMemberForm, ThresholdsFormPanel } from './StaffForms';
 import {
-  emptyPaymentForm,
   emptyStaffForm,
   filterStaffPayments,
   legacyLinksFor,
-  paymentTransaction,
   staffFormFor,
   staffMemberFromForm,
   thresholdsFormFor,
   thresholdsFromForm,
+  type StaffPaymentRequest,
 } from './staffPage';
 
 /** Ultime richieste dalla ricerca già eseguite: se la pagina si rimonta, non si riaprono. */
@@ -42,7 +41,8 @@ export interface StaffSectionProps {
   staff: StaffMember[];
   transactions: CashTransaction[];
   profile: AssociationProfile;
-  onAddTransaction(tx: Omit<CashTransaction, 'id'>): void;
+  /** Pacchetto E-3: la scheda unica «Compenso» (la stessa del report dell'evento e della Cassa). */
+  onOpenStaffPayment(request: StaffPaymentRequest): void;
   onAddStaffMember(member: StaffMember): void;
   onUpdateStaffMember(member: StaffMember): void;
   onDeleteStaffMember(id: string): void;
@@ -61,7 +61,6 @@ export interface StaffSectionProps {
 
 type Panel =
   | { kind: 'member'; member: StaffMember | null }
-  | { kind: 'pay'; staffId: string }
   | { kind: 'thresholds' }
   | { kind: 'legacy' }
   | { kind: 'quietanza'; tx: CashTransaction };
@@ -80,7 +79,6 @@ export function StaffSection(props: StaffSectionProps): JSX.Element {
   const toast = useToast();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const now = props.now ?? new Date();
-  const today = todayIso(now);
   const year = profile.activeYear || currentYear(now);
   const thresholds = useMemo(
     () => ({ ...DEFAULT_STAFF_THRESHOLDS, ...(profile.staffThresholds || {}) }),
@@ -101,7 +99,8 @@ export function StaffSection(props: StaffSectionProps): JSX.Element {
   const paidThisYear = summaries.reduce((sum, s) => sum + s.totalAsdPaid, 0);
   const warnings = summaries.filter((s) => s.thresholdStatus !== 'ok').length;
 
-  const openPay = (staffId = staff[0]?.id ?? '') => setPanel({ kind: 'pay', staffId });
+  const openPay = (staffId?: string) =>
+    props.onOpenStaffPayment({ mode: 'new', prefill: staffId ? { staffId } : undefined });
   const openNewMember = () => setPanel({ kind: 'member', member: null });
   useRequest(props.payRequest, 'pay', () => openPay());
   useRequest(props.newMemberRequest, 'member', openNewMember);
@@ -138,19 +137,17 @@ export function StaffSection(props: StaffSectionProps): JSX.Element {
       ? panel.member
         ? t('staff.form.editTitle', { name: panel.member.name })
         : t('staff.form.newTitle')
-      : panel.kind === 'pay'
-        ? t('staff.pay.title')
-        : panel.kind === 'thresholds'
-          ? t('staff.thresholds.title')
-          : panel.kind === 'legacy'
-            ? t('staff.legacy.action')
-            : t('staff.payments.quietanzaFor', {
-                date: formatIsoToDisplay(panel.tx.date),
-                name:
-                  (panel.tx.staffId && staff.find((s) => s.id === panel.tx.staffId)?.name) ||
-                  panel.tx.relatedMemberName ||
-                  '',
-              });
+      : panel.kind === 'thresholds'
+        ? t('staff.thresholds.title')
+        : panel.kind === 'legacy'
+          ? t('staff.legacy.action')
+          : t('staff.payments.quietanzaFor', {
+              date: formatIsoToDisplay(panel.tx.date),
+              name:
+                (panel.tx.staffId && staff.find((s) => s.id === panel.tx.staffId)?.name) ||
+                panel.tx.relatedMemberName ||
+                '',
+            });
 
   return (
     <div className="space-y-6">
@@ -208,6 +205,7 @@ export function StaffSection(props: StaffSectionProps): JSX.Element {
           limit={limit}
           onShowMore={() => setLimit((l) => l + STAFF_PAYMENTS_PAGE_SIZE)}
           onQuietanza={(tx) => setPanel({ kind: 'quietanza', tx })}
+          onEdit={(tx) => props.onOpenStaffPayment({ mode: 'edit', txId: tx.id })}
         />
       </div>
 
@@ -230,31 +228,6 @@ export function StaffSection(props: StaffSectionProps): JSX.Element {
             onCancel={() => setPanel(null)}
           />
         )}
-        {panel?.kind === 'pay' &&
-          (staff.length === 0 ? (
-            <div className="flex flex-col items-start gap-4">
-              <p className="text-sm">{t('staff.pay.noStaff')}</p>
-              <Button icon={UserPlus} onClick={openNewMember}>
-                {t('staff.header.newMember')}
-              </Button>
-            </div>
-          ) : (
-            <StaffPaymentForm
-              key={panel.staffId}
-              initial={emptyPaymentForm(panel.staffId, profile, today)}
-              staff={staff}
-              summaries={summaries}
-              thresholds={thresholds}
-              profile={profile}
-              onSubmit={(form) => {
-                const tx = paymentTransaction(form, staff);
-                props.onAddTransaction(tx);
-                setPanel(null);
-                toast.show({ message: t('staff.pay.done', { name: tx.relatedMemberName || '' }), tone: 'success' });
-              }}
-              onCancel={() => setPanel(null)}
-            />
-          ))}
         {panel?.kind === 'thresholds' && (
           <ThresholdsFormPanel
             initial={thresholdsFormFor(thresholds)}

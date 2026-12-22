@@ -37,7 +37,8 @@ import { ParticipantsSection } from '../events/ParticipantsSection';
 import { EventBriefing } from '../events/EventBriefing';
 import { EventSummary } from '../events/EventSummary';
 import { EventReport } from '../events/EventReport';
-import { readAmount, type CostInput, type StaffPayInput } from '../events/reportForms';
+import { readAmount, type CostInput } from '../events/reportForms';
+import type { StaffPaymentRequest } from '../staff/staffPage';
 import { EventForm } from '../events/EventForm';
 import { BookingForm } from '../events/BookingForm';
 import { amountOf, eventFormFrom, eventFromForm, newEventForm, type EventFormValues } from '../events/eventForm';
@@ -99,6 +100,8 @@ interface EventsViewProps {
   onUseVouchers?: (memberId: string, amount: number, ref: VoucherUseRef) => string[] | null;
   /** Rende il credito usato da un'iscrizione (tutto, o solo `amount`). */
   onReleaseVouchers?: (match: VoucherUseMatch, amount?: number, memberId?: string) => void;
+  /** Pacchetto E-3: apre la scheda unica «Compenso» (nuovo o modifica). */
+  onOpenStaffPayment?: (request: StaffPaymentRequest) => void;
   /** Comando chiesto dalla ricerca o dalla guida: cambia `seq` a ogni richiesta. */
   openRequest?: { intent: 'new-event' | 'new-booking'; seq: number } | null;
 }
@@ -130,6 +133,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   voucherCredits = {},
   onUseVouchers,
   onReleaseVouchers,
+  onOpenStaffPayment,
   openRequest = null,
 }) => {
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
@@ -257,29 +261,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
     });
     setStatusMsg({
       text: `Movimento "${targetTx.description}" (-${formatEuro(targetTx.expense || 0)}) associato ai costi dell'evento "${currentEvent.name}".`,
-    });
-  };
-
-  const handleRegisterIndividualStaffCompensation = (v: StaffPayInput) => {
-    if (!currentEvent) return;
-    const worker = staff.find((s) => s.id === v.workerId) || staff[0] || null;
-    const amt = readAmount(v.amount);
-    if (!worker || isNaN(amt) || amt <= 0) return;
-
-    onAddTransaction({
-      date: v.date || todayIso,
-      category: 'Staff',
-      method: v.method,
-      staffId: worker.id,
-      staffPaymentKind: v.kind,
-      relatedEventId: currentEvent.id,
-      income: null,
-      expense: amt,
-      description: `Compenso ${currentEvent.name} - ${worker.name}`,
-    });
-
-    setStatusMsg({
-      text: `Compenso individuale di ${formatEuro(amt)} per ${worker.name} registrato nelle Spese per lo Staff (Flusso di Cassa) e nel totale ricevuto dal lavoratore!`,
     });
   };
 
@@ -945,7 +926,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
             onLinkCost={handleLinkExistingCashExpenseToEvent}
             onRemoveTransaction={removeEventTransaction}
             onChangeReserve={(value) => onUpdateEvent({ ...currentEvent, customReserveFund: value })}
-            onRegisterStaffPay={handleRegisterIndividualStaffCompensation}
+            onOpenStaffPay={() =>
+              onOpenStaffPayment?.({
+                mode: 'new',
+                prefill: { eventId: currentEvent.id },
+                suggestedAmount: Math.max(0, Math.round(economics.remainingStaffBudget * 100) / 100),
+              })
+            }
+            onEditStaffPay={(txId) => onOpenStaffPayment?.({ mode: 'edit', txId })}
           />
         </>
       )}

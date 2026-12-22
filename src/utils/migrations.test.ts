@@ -180,3 +180,26 @@ test('migrateState - pacchetto E-2: il vecchio «Buono spesa» del socio diventa
   const twice = migrateState({ ...once, members: raw.members }, 2027);
   assert.equal(twice.giftVouchers?.length, 1);
 });
+
+test('migrateState - pacchetto E-3: «Servizi di guida» e «Progettazione» diventano «Lavoro sportivo»', () => {
+  const tx = (id: string, staffPaymentKind: string) => ({
+    id, date: '2027-03-01', category: 'Staff', income: null, expense: 100, method: 'Bonifico',
+    description: `Anna - ${id}`, staffId: 'st-1', staffPaymentKind,
+  });
+  const migrated = migrateState(
+    {
+      profile: { activeYear: 2027 },
+      transactions: [tx('a', 'servizi_guida'), tx('b', 'progettazione'), tx('c', 'rimborso_spese'), tx('d', 'partita_iva')],
+    } as any,
+    2027,
+  );
+  assert.deepEqual(
+    migrated.transactions.map((t) => [t.id, t.staffPaymentKind, t.description]),
+    [
+      ['a', 'compenso_sportivo', 'Anna - a'],
+      ['b', 'compenso_sportivo', 'Anna - b'],
+      ['c', 'rimborso_spese', 'Anna - c'],
+      ['d', 'partita_iva', 'Anna - d'],
+    ],
+  );
+});

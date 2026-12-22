@@ -104,6 +104,7 @@ function StaffCard({ s, h }: { s: StaffAnnualSummary; h: StaffCardHandlers }) {
       <dl className="grid grid-cols-2 gap-3">
         <Amount label={t('staff.cards.asd', { year: s.year })} value={s.asdCompensation} />
         <Amount label={t('staff.cards.other', { year: s.year })} value={s.otherAssociationsCompensation} />
+        <Amount label={t('staff.cards.vat')} value={s.asdVatInvoices} />
         <Amount label={t('staff.cards.reimbursements')} value={s.asdReimbursements} />
       </dl>
       <p className="text-sm text-muted-foreground">

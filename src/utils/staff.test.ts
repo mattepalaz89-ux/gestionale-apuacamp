@@ -338,3 +338,61 @@ test('matchesLegacyStaffFullName - supporta nomi italiani accentati e apostrofi 
   );
 });
 
+
+// Pacchetto E-3: tre tipi di compenso; la soglia del D.Lgs. 36/2021 conta solo il lavoro sportivo.
+test('E-3: partita IVA e rimborsi fuori dalla soglia, a parte nel riepilogo', () => {
+  const sara: StaffMember = { id: 'st-sara', name: 'Sara Ferrari', role: 'Guida', defaultPaymentKind: 'partita_iva' };
+  const pay = (id: string, expense: number, staffPaymentKind: CashTransaction['staffPaymentKind']): CashTransaction => ({
+    id,
+    date: '2027-04-10',
+    category: 'Staff',
+    income: null,
+    expense,
+    method: 'Bonifico',
+    description: `Sara Ferrari - ${id}`,
+    staffId: 'st-sara',
+    staffPaymentKind,
+  });
+  const s = calculateStaffAnnualSummary(
+    sara,
+    [pay('a', 3000, 'partita_iva'), pay('b', 400, 'compenso_sportivo'), pay('c', 120, 'rimborso_spese')],
+    2027,
+  );
+  assert.equal(s.asdCompensation, 400);
+  assert.equal(s.asdVatInvoices, 3000);
+  assert.equal(s.asdReimbursements, 120);
+  assert.equal(s.totalAsdPaid, 3520);
+  assert.equal(s.cumulativeAnnualCompensation, 400);
+  assert.equal(s.thresholdStatus, 'ok');
+});
+
+test('E-3: vecchi pagamenti senza tipo: rimborso dalla descrizione, altrimenti lavoro sportivo', () => {
+  const anna: StaffMember = { id: 'st-anna', name: 'Anna', role: 'Guida' };
+  const s = calculateStaffAnnualSummary(
+    anna,
+    [
+      { id: 'x', date: '2027-01-02', category: 'Staff', income: null, expense: 50, method: 'Contanti', description: 'Anna - rimborso spese', staffId: 'st-anna' },
+      { id: 'y', date: '2027-01-03', category: 'Staff', income: null, expense: 70, method: 'Contanti', description: 'Anna - uscita', staffId: 'st-anna' },
+    ],
+    2027,
+  );
+  assert.equal(s.asdReimbursements, 50);
+  assert.equal(s.asdCompensation, 70);
+  assert.equal(s.asdVatInvoices, 0);
+});
+
+test('E-3: vecchi pagamenti da collegare: tipo dal collaboratore, rimborso dalla descrizione', () => {
+  const sara: StaffMember = { id: 'st-sara', name: 'Sara Ferrari', role: 'Guida', defaultPaymentKind: 'partita_iva' };
+  const luca: StaffMember = { id: 'st-luca', name: 'Luca Neri', role: 'Guida' };
+  const tx = (id: string, description: string): CashTransaction => ({
+    id, date: '2027-02-01', category: 'Staff', income: null, expense: 100, method: 'Bonifico', description,
+  });
+  const found = findLegacyUnlinkedStaffPayments(
+    [sara, luca],
+    [tx('1', 'Sara Ferrari - guida escursione'), tx('2', 'Luca Neri - progettazione'), tx('3', 'Luca Neri - rimborso spese')],
+  );
+  assert.deepEqual(
+    found.map((m) => [m.transaction.id, m.inferredKind]),
+    [['1', 'partita_iva'], ['2', 'compenso_sportivo'], ['3', 'rimborso_spese']],
+  );
+});

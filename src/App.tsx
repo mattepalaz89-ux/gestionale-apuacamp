@@ -80,6 +80,9 @@ const ReceiptIssuePanel = lazyPage(() =>
 const GiftVouchersSection = lazyPage(() =>
   import('./vouchers/GiftVouchersSection').then((m) => ({ default: m.GiftVouchersSection })),
 );
+const StaffPaymentPanel = lazyPage(() =>
+  import('./staff/StaffPaymentPanel').then((m) => ({ default: m.StaffPaymentPanel })),
+);
 const DigitalCardPanel = lazyPage(() =>
   import('./cards/DigitalCardPanel').then((m) => ({
     default: m.DigitalCardPanel,
@@ -179,6 +182,7 @@ import {
   DriveDbCandidate,
   DriveBackupReason,
   IssuedReceipt,
+  StaffPaymentKind,
   GiftVoucher,
   GiftVoucherUse,
 } from './types';
@@ -209,7 +213,7 @@ import {
 } from './services/googleWorkspace';
 import { importFormResponses, keepFormResponseIds, type FormImportResult, type FormResponseRow } from './events/formImport';
 import { useFormAutoImport } from './events/useFormAutoImport';
-import { restoreStaffMember } from './staff/staffPage';
+import { restoreStaffMember, type StaffPaymentRequest } from './staff/staffPage';
 import { restoreRole } from './governance/governancePage';
 import { restoreGrant } from './grants/grantsPage';
 import { linkedToOrder, restoreGadgetOrder } from './gadgets/gadgetsPage';
@@ -2625,6 +2629,37 @@ export default function App() {
     );
   };
 
+  // Pacchetto E-3: la scheda unica «Compenso», aperta da Staff, dal report dell'evento e dalla Cassa.
+  const staffPaymentSeq = useRef(0);
+  const [staffPayment, setStaffPayment] = useState<{ seq: number; request: StaffPaymentRequest } | null>(null);
+  const openStaffPayment = (request: StaffPaymentRequest) => {
+    staffPaymentSeq.current += 1;
+    setStaffPayment({ seq: staffPaymentSeq.current, request });
+  };
+  const handleCreateStaffPayment = (fields: Omit<CashTransaction, 'id'>): CashTransaction | undefined => {
+    const tx = handleAddTransaction(fields);
+    if (!tx) return undefined;
+    toast.show({
+      message: t('staff.pay.done', { name: tx.relatedMemberName || '' }),
+      tone: 'success',
+      undo: () => {
+        handleDeleteTransaction(tx.id);
+      },
+    });
+    return tx;
+  };
+  const handleUpdateStaffPayment = (updated: CashTransaction, previous: CashTransaction): boolean => {
+    if (!handleUpdateTransaction(updated)) return false;
+    toast.show({
+      message: t('staff.pay.updated', { name: updated.relatedMemberName || '' }),
+      tone: 'success',
+      undo: () => {
+        handleUpdateTransaction(previous);
+      },
+    });
+    return true;
+  };
+
   // Redesign 2b-9: «Annulla» dopo l'eliminazione di un collaboratore.
   const handleRestoreStaffMember = (member: StaffMember, index: number, txIds: string[]) => {
     applyAction('Ripristino collaboratore staff', (prev) => restoreStaffMember(prev, member, index, txIds));
@@ -2634,7 +2669,7 @@ export default function App() {
     links: {
       transactionId: string;
       staffId: string;
-      staffPaymentKind: 'compenso_sportivo' | 'servizi_guida' | 'progettazione' | 'rimborso_spese';
+      staffPaymentKind: StaffPaymentKind;
     }[]
   ) => {
     if (links.length === 0) return;
@@ -3337,6 +3372,7 @@ export default function App() {
               onRegisterRecurringOccurrences={handleRegisterRecurringOccurrences}
               onAddTransaction={handleAddTransaction}
               onUpdateTransaction={handleUpdateTransaction}
+              onOpenStaffPayment={openStaffPayment}
               onDeleteTransaction={handleDeleteTransaction}
               onDeleteMultipleTransactions={handleDeleteMultipleTransactions}
               onRestoreTransactions={handleRestoreTransactions}
@@ -3445,6 +3481,7 @@ export default function App() {
               onUpdateTransaction={handleUpdateTransaction}
               onDeleteTransaction={handleDeleteTransaction}
               onRemoveEventTransaction={handleRemoveEventTransaction}
+              onOpenStaffPayment={openStaffPayment}
               onUpdateProfile={handleUpdateProfile}
               onChangeProfile={handleChangeProfile}
               onOpenReceiptModalForBooking={openReceiptForBooking}
@@ -3477,7 +3514,7 @@ export default function App() {
               staff={appState.staff}
               transactions={appState.transactions}
               profile={appState.profile}
-              onAddTransaction={handleAddTransaction}
+              onOpenStaffPayment={openStaffPayment}
               onAddStaffMember={handleAddStaffMember}
               onUpdateStaffMember={handleUpdateStaffMember}
               onDeleteStaffMember={handleDeleteStaffMember}
@@ -3784,6 +3821,27 @@ export default function App() {
           })
         }
       />
+
+      {/* Pacchetto E-3: scheda unica «Compenso» (Staff, report dell'evento, Cassa). */}
+      {staffPayment && (
+        <Suspense fallback={null}>
+          <StaffPaymentPanel
+            request={staffPayment}
+            staff={appState.staff}
+            transactions={appState.transactions}
+            events={appState.events}
+            profile={appState.profile}
+            onCreate={handleCreateStaffPayment}
+            onUpdate={handleUpdateStaffPayment}
+            onNewStaffMember={() => {
+              setStaffPayment(null);
+              navigateToSection('staff');
+              runIntent('new-staff-member');
+            }}
+            onClose={() => setStaffPayment(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Global Receipt & Estimate Modal (Lazy-loaded on open) */}
       {receiptModal.isOpen && (

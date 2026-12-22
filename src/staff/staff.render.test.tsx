@@ -51,8 +51,9 @@ describe('StaffCards', () => {
     assert.match(s, /Vicino alla soglia INPS/);
     assert.match(s, /Soglia INPS: 4\.?000,00 € su 5\.?000,00 €/);
     assert.match(html, /role="progressbar"[^>]*aria-valuenow="80"/);
-    assert.match(s, /Nostra ASD \(2027\) 3\.?000,00 €/);
+    assert.match(s, /Lavoro sportivo da noi \(2027\) 3\.?000,00 €/);
     assert.match(s, /Altre ASD \(2027\) 1\.?000,00 €/);
+    assert.match(s, /Partita IVA 0,00 € Rimborsi spese 0,00 €/);
     assert.match(s, /Ultimo pagamento: 01\/03\/2027 · 1 pagamento/);
     assert.match(html, /aria-label="Altre azioni per Anna Bianchi"/);
   });
@@ -67,7 +68,7 @@ describe('StaffCards', () => {
 });
 
 describe('StaffPayments', () => {
-  const props = { staff: [anna], staffId: 'ALL', onStaffId: noop, limit: 50, onShowMore: noop, onQuietanza: noop };
+  const props = { staff: [anna], staffId: 'ALL', onStaffId: noop, limit: 50, onShowMore: noop, onQuietanza: noop, onEdit: noop };
   it('computer: tabella con tipo, canale, importo e «Quietanza»', () => {
     const html = renderToStaticMarkup(<StaffPayments {...props} rows={[tx({})]} isDesktop />);
     assert.match(html, /<table/);
@@ -77,6 +78,7 @@ describe('StaffPayments', () => {
       /01\/03\/2027 Anna Bianchi - Compenso Collegato a Anna Bianchi Lavoro sportivo Bonifico 3\.?000,00 € Quietanza/,
     );
     assert.match(html, /aria-label="Quietanza del 01\/03\/2027 per Anna Bianchi"/);
+    assert.match(html, /aria-label="Modifica il compenso del 01\/03\/2027 di Anna Bianchi"/);
   });
   it('telefono: lista senza tabella; 50 alla volta', () => {
     const rows = Array.from({ length: 51 }, (_, i) => tx({ id: `t${i}` }));
@@ -127,14 +129,71 @@ describe('pannelli', () => {
     const html = renderToStaticMarkup(
       <LegacyLinkForm
         matches={[
-          { transaction: tx({ id: 'old', staffId: undefined }), staffMember: anna, inferredKind: 'servizi_guida' },
+          { transaction: tx({ id: 'old', staffId: undefined }), staffMember: anna, inferredKind: 'partita_iva' },
         ]}
         onSubmit={noop}
         onCancel={noop}
       />,
     );
     assert.match(html, /checked=""/);
-    assert.match(text(html), /Anna Bianchi · Servizi di guida/);
+    assert.match(text(html), /Anna Bianchi · Partita IVA/);
     assert.match(text(html), /Collega \(1\)/);
+  });
+});
+
+describe('scheda «Compenso» (pacchetto E-3)', () => {
+  const sara: StaffMember = { id: 'st-2', name: 'Sara Ferrari', role: 'Guida', defaultPaymentKind: 'partita_iva' };
+  const both = [anna, sara];
+  const summaries = both.map((m) => calculateStaffAnnualSummary(m, [tx({})], 2027, DEFAULT_STAFF_THRESHOLDS));
+  const form = (initial: ReturnType<typeof emptyPaymentForm>, extra: Partial<Parameters<typeof StaffPaymentForm>[0]> = {}) =>
+    renderToStaticMarkup(
+      <StaffPaymentForm
+        initial={initial}
+        staff={both}
+        summaries={summaries}
+        thresholds={DEFAULT_STAFF_THRESHOLDS}
+        profile={profile}
+        events={[{ id: 'ev-1', name: 'Rifugio', date: '2027-05-15' }]}
+        onSubmit={noop}
+        onCancel={noop}
+        {...extra}
+      />,
+    );
+
+  it('Sara (di solito Partita IVA): tipo già scelto, non conta nella soglia', () => {
+    const html = form({ ...emptyPaymentForm('st-2', profile, '2027-03-10', both), amount: '300' });
+    assert.match(html, /id="input-staff-pay-kind-partita_iva"[^>]*checked=""|checked=""[^>]*id="input-staff-pay-kind-partita_iva"/);
+    const s = text(html);
+    assert.match(s, /Lavoro sportivo Partita IVA Rimborso spese/);
+    assert.match(s, /Non conta nella soglia\./);
+    assert.doesNotMatch(s, /Dopo questo pagamento/);
+    assert.doesNotMatch(s, /Di solito:/);
+    assert.match(s, /Importo versato \(€\)/);
+    assert.match(s, /Dettagli \/ causale/);
+    assert.doesNotMatch(s, /netto/i);
+  });
+
+  it('tipo diverso dal solito: una riga «Di solito: …»', () => {
+    const s = text(form({ ...emptyPaymentForm('st-2', profile, '2027-03-10', both), kind: 'compenso_sportivo', amount: '300' }));
+    assert.match(s, /Di solito: Partita IVA\./);
+    assert.match(s, /Dopo questo pagamento: 300,00 € su 5\.?000,00 €/);
+    const refund = text(form({ ...emptyPaymentForm('st-2', profile, '2027-03-10', both), kind: 'rimborso_spese' }));
+    assert.doesNotMatch(refund, /Di solito:/);
+  });
+
+  it('evento scelto e «Usa il resto»; in modifica «Salva le modifiche»', () => {
+    const html = form({ ...emptyPaymentForm('st-1', profile, '2027-03-10', both), eventId: 'ev-1' }, { suggestedAmount: 120 });
+    assert.match(html, /<option value="ev-1" selected="">/);
+    assert.match(text(html), /Usa il resto dell’evento \(120,00 €\)/);
+    const edit = form(emptyPaymentForm('st-1', profile, '2027-03-10', both), { mode: 'edit' });
+    assert.match(edit, /id="btn-staff-pay-save"[^>]*>[\s\S]*?Salva le modifiche/);
+  });
+
+  it('collaboratore: «Pagato di solito con»', () => {
+    const s = renderToStaticMarkup(
+      <StaffMemberForm initial={emptyStaffForm()} year={2027} onSubmit={noop} onCancel={noop} />,
+    );
+    assert.match(s, /id="select-staff-default-kind"/);
+    assert.match(text(s), /Pagato di solito con/);
   });
 });

@@ -14,6 +14,7 @@ import { todayIso } from '../utils/dates';
 import { newId } from '../utils/ids';
 import { CashHeader, type ImportMode } from '../cash/CashHeader';
 import { TransactionPanel } from '../cash/TransactionPanel';
+import type { StaffPaymentRequest } from '../staff/staffPage';
 import {
   newTransactionForm,
   savedMessage,
@@ -94,6 +95,8 @@ interface CashFlowViewProps {
   onAddTransaction: (tx: Omit<CashTransaction, 'id'>) => CashTransaction | void;
   /** `false` se l'app rifiuta la modifica. */
   onUpdateTransaction?: (tx: CashTransaction) => boolean;
+  /** Pacchetto E-3: i compensi dei collaboratori si registrano e si modificano nella scheda unica «Compenso». */
+  onOpenStaffPayment?: (request: StaffPaymentRequest) => void;
   /** Ciò che serve ad Annulla, o `null` se non è stato eliminato niente (redesign 2b-2c). */
   onDeleteTransaction: (id: string) => TransactionRemoval[] | null;
   onDeleteMultipleTransactions?: (ids: string[]) => TransactionRemoval[] | null;
@@ -139,6 +142,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   onRegisterRecurringOccurrences,
   onAddTransaction,
   onUpdateTransaction,
+  onOpenStaffPayment,
   onDeleteTransaction,
   onDeleteMultipleTransactions,
   onRestoreTransactions,
@@ -405,6 +409,11 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
   };
 
   const openEditTransaction = (tx: CashTransaction, detailsOpen = false) => {
+    // Un compenso di un collaboratore si modifica nella scheda «Compenso» (tipo, soglie, dettagli).
+    if (tx.category === 'Staff' && tx.staffId && onOpenStaffPayment) {
+      onOpenStaffPayment({ mode: 'edit', txId: tx.id });
+      return;
+    }
     editTxSeq.current += 1;
     setEditTx({ seq: editTxSeq.current, tx, initial: transactionFormFrom(tx, profile), detailsOpen });
   };
@@ -719,6 +728,23 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         events={events}
         onSubmit={handleSaveNewTransaction}
         onClose={() => setNewTx(null)}
+        onOpenAsStaffPayment={
+          onOpenStaffPayment
+            ? (v) => {
+                setNewTx(null);
+                onOpenStaffPayment({
+                  mode: 'new',
+                  prefill: {
+                    amount: v.amount,
+                    date: v.date,
+                    method: v.method,
+                    eventId: v.relatedEventId,
+                    notes: v.description,
+                  },
+                });
+              }
+            : undefined
+        }
       />
 
       {onUpdateTransaction && (

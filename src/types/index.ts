@@ -141,11 +141,8 @@ export interface RecurringExpensePlan {
   notes?: string;
 }
 
-export type StaffPaymentKind =
-  | 'compenso_sportivo'
-  | 'servizi_guida'
-  | 'progettazione'
-  | 'rimborso_spese';
+/** Pacchetto E-3: solo il lavoro sportivo conta nella soglia del D.Lgs. 36/2021. */
+export type StaffPaymentKind = 'compenso_sportivo' | 'partita_iva' | 'rimborso_spese';
 
 export type BuiltInPaymentAccountId = 'banca' | 'paypal' | 'cassa';
 export type PaymentAccountId = BuiltInPaymentAccountId | string;
@@ -415,6 +412,8 @@ export interface StaffMember {
   otherAssociationsCompensationByYear?: Record<number, number>;
   /** Note o riferimento autocertificazione compensi altri enti */
   otherAssociationsNotes?: string;
+  /** Pacchetto E-3: come lo paghiamo di solito (senza valore: lavoro sportivo). */
+  defaultPaymentKind?: 'compenso_sportivo' | 'partita_iva';
 }
 
 export interface StaffPayment {

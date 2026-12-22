@@ -204,7 +204,7 @@ describe('Event Economics: Sustained Costs, Reserve Fund (display-only), and Ind
         income: 0,
         expense: 35,
         staffId: 'staff-b',
-        staffPaymentKind: 'servizi_guida',
+        staffPaymentKind: 'compenso_sportivo',
         relatedEventId: 'ev-1',
       },
     ];

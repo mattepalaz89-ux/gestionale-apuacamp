@@ -1,9 +1,10 @@
 // Registro dei compensi (STA-08, STA-09): filtro per collaboratore, tabella su computer, lista sul telefono,
 // 50 alla volta, «Quietanza» sulla riga.
 import type { JSX } from 'react';
-import { ChevronDown, FileText, Wallet } from 'lucide-react';
+import { ChevronDown, FileText, Pencil, Wallet } from 'lucide-react';
 import type { CashTransaction, StaffMember } from '../types';
-import { Button } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
+import { staffPaymentKindOf } from '../utils/staff';
 import { CONTROL_CLASS } from '../ui/Field';
 import { EmptyState } from '../ui/EmptyState';
 import { formatCurrency, t } from '../i18n';
@@ -15,7 +16,7 @@ const TH = 'px-4 py-3 text-left text-sm font-medium text-muted-foreground';
 const TD = 'px-4 py-3 align-top text-sm';
 
 function kindLabel(tx: CashTransaction): string {
-  return tx.staffPaymentKind ? t(`staff.kinds.${tx.staffPaymentKind}`) : '';
+  return tx.staffPaymentKind || tx.staffId ? t(`staff.kinds.${staffPaymentKindOf(tx)}`) : '';
 }
 
 function methodLabel(tx: CashTransaction): string {
@@ -33,6 +34,8 @@ export interface StaffPaymentsProps {
   limit: number;
   onShowMore(): void;
   onQuietanza(tx: CashTransaction): void;
+  /** Pacchetto E-3: apre il compenso nella scheda «Compenso» (solo quelli collegati a un collaboratore). */
+  onEdit(tx: CashTransaction): void;
 }
 
 export function StaffPayments(p: StaffPaymentsProps): JSX.Element {
@@ -51,6 +54,21 @@ export function StaffPayments(p: StaffPaymentsProps): JSX.Element {
     >
       {t('staff.payments.quietanza')}
     </Button>
+  );
+  const actions = (tx: CashTransaction) => (
+    <span className="flex items-center gap-1">
+      {quietanzaButton(tx)}
+      {tx.staffId && (
+        <IconButton
+          icon={Pencil}
+          label={t('staff.payments.edit', {
+            date: formatIsoToDisplay(tx.date),
+            name: byId.get(tx.staffId) || tx.relatedMemberName || tx.description,
+          })}
+          onClick={() => p.onEdit(tx)}
+        />
+      )}
+    </span>
   );
   const linked = (tx: CashTransaction) =>
     tx.staffId && byId.get(tx.staffId) ? (
@@ -125,7 +143,7 @@ export function StaffPayments(p: StaffPaymentsProps): JSX.Element {
                   <td className={TD}>{kindLabel(tx)}</td>
                   <td className={TD}>{methodLabel(tx)}</td>
                   <td className={`${TD} text-right font-medium tabular-nums`}>{formatCurrency(tx.expense || 0)}</td>
-                  <td className={`${TD} whitespace-nowrap`}>{quietanzaButton(tx)}</td>
+                  <td className={`${TD} whitespace-nowrap`}>{actions(tx)}</td>
                 </tr>
               ))}
             </tbody>
@@ -143,7 +161,7 @@ export function StaffPayments(p: StaffPaymentsProps): JSX.Element {
               <p className="text-sm text-muted-foreground">
                 {[kindLabel(tx), methodLabel(tx)].filter(Boolean).join(' · ')}
               </p>
-              <div>{quietanzaButton(tx)}</div>
+              <div>{actions(tx)}</div>
             </li>
           ))}
         </ul>
