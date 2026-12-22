@@ -2,7 +2,8 @@
 // (STA-04, T13), soglie (STA-02), collegamento dei pagamenti vecchi (STA-05), quietanza (STA-09).
 import { useRef, useState, type FormEvent, type JSX } from 'react';
 import { AlertTriangle, Printer } from 'lucide-react';
-import type { AssociationProfile, CashTransaction, StaffMember, StaffThresholdsConfig } from '../types';
+import type { AssociationProfile, CashTransaction, Member, StaffMember, StaffThresholdsConfig } from '../types';
+import { MemberPicker } from '../members/MemberPicker';
 import { Button } from '../ui/Button';
 import { CONTROL_CLASS, Field } from '../ui/Field';
 import { Icon } from '../ui/Icon';
@@ -12,6 +13,9 @@ import { formatIsoToDisplay } from '../utils/dates';
 import { staffDefaultKind, type LegacyStaffPaymentMatch, type StaffAnnualSummary } from '../utils/staff';
 import { quietanzaHtml } from './quietanza';
 import {
+  membershipNotice,
+  membershipNoticeText,
+  withLinkedMember,
   paymentWarning,
   projectedCompensation,
   STAFF_PAYMENT_KINDS,
@@ -45,14 +49,20 @@ function useErrorFocus() {
   return { formRef, retry: () => setAttempt((n) => n + 1) };
 }
 
+const memberOption = (m: Member): string =>
+  m.membershipCardNumber ? `${m.childName} · ${t('staff.cards.card', { number: m.membershipCardNumber })}` : m.childName;
+
 export function StaffMemberForm({
   initial,
   year,
+  members = [],
   onSubmit,
   onCancel,
 }: {
   initial: StaffForm;
   year: number;
+  /** Pacchetto E-4: i soci, per collegare il collaboratore. */
+  members?: Member[];
   onSubmit(form: StaffForm): void;
   onCancel(): void;
 }): JSX.Element {
@@ -90,6 +100,17 @@ export function StaffMemberForm({
   );
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6">
+      <Field id="input-staff-member" label={t('staff.form.member')} hint={t('staff.form.memberHint')}>
+        {(c) => (
+          <MemberPicker
+            control={c}
+            members={members}
+            value={members.some((m) => m.id === form.memberId) ? form.memberId : ''}
+            onChange={(id) => setForm((f) => withLinkedMember(f, members.find((m) => m.id === id) ?? null, members))}
+            optionLabel={memberOption}
+          />
+        )}
+      </Field>
       {text('name', 'input-staff-name', t('staff.form.name'), 'text', true)}
       {text('role', 'input-staff-role', t('staff.form.role'))}
       <Field id="select-staff-default-kind" label={t('staff.form.defaultKind')}>
@@ -148,6 +169,7 @@ export function StaffPaymentForm({
   thresholds,
   profile,
   events = [],
+  members,
   suggestedAmount,
   onSubmit,
   onCancel,
@@ -160,6 +182,8 @@ export function StaffPaymentForm({
   thresholds: StaffThresholdsConfig;
   profile: AssociationProfile;
   events?: PaymentEventOption[];
+  /** Pacchetto E-4: con i soci, per il lavoro sportivo una riga se la tessera non vale alla data. */
+  members?: Member[];
   /** Resto da dividere dell'evento: «Usa il resto». */
   suggestedAmount?: number;
   onSubmit(form: PaymentForm): void;
@@ -192,6 +216,7 @@ export function StaffPaymentForm({
   const usual = member ? staffDefaultKind(member) : null;
   const summary = summaries.find((s) => s.member.id === form.staffId) ?? null;
   const counts = form.kind === 'compenso_sportivo';
+  const membership = counts && members ? membershipNotice(member, members, form.date) : null;
   const total = projectedCompensation(summary, form.kind, form.amount);
   const warning = summary && counts ? paymentWarning(total, thresholds) : null;
   const eventMissing = form.eventId !== '' && !events.some((ev) => ev.id === form.eventId);
@@ -240,6 +265,12 @@ export function StaffPaymentForm({
           <p data-testid="staff-pay-usual" className="flex items-start gap-2 text-sm font-medium text-warning">
             <Icon icon={AlertTriangle} tone="warning" />
             {t('staff.pay.usual', { kind: t(`staff.kinds.${usual}`) })}
+          </p>
+        )}
+        {membership && (
+          <p data-testid="staff-pay-membership" className="flex items-start gap-2 text-sm font-medium text-warning">
+            <Icon icon={AlertTriangle} tone="warning" />
+            {membershipNoticeText(membership)}
           </p>
         )}
       </fieldset>

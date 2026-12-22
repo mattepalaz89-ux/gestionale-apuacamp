@@ -3515,6 +3515,7 @@ export default function App() {
               transactions={appState.transactions}
               profile={appState.profile}
               onOpenStaffPayment={openStaffPayment}
+              members={appState.members}
               onAddStaffMember={handleAddStaffMember}
               onUpdateStaffMember={handleUpdateStaffMember}
               onDeleteStaffMember={handleDeleteStaffMember}
@@ -3830,6 +3831,7 @@ export default function App() {
             staff={appState.staff}
             transactions={appState.transactions}
             events={appState.events}
+            members={appState.members}
             profile={appState.profile}
             onCreate={handleCreateStaffPayment}
             onUpdate={handleUpdateStaffPayment}

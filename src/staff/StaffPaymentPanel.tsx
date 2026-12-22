@@ -2,7 +2,7 @@
 // dalla Cassa (nuovo compenso o modifica di uno già registrato): stesse regole, stesse soglie, stesso movimento.
 import { useMemo, type JSX } from 'react';
 import { UserPlus } from 'lucide-react';
-import type { AssociationProfile, CashTransaction, EventItem, StaffMember } from '../types';
+import type { AssociationProfile, CashTransaction, EventItem, Member, StaffMember } from '../types';
 import { t } from '../i18n';
 import { Button } from '../ui/Button';
 import { SidePanel } from '../ui/SidePanel';
@@ -24,6 +24,8 @@ export interface StaffPaymentPanelProps {
   staff: StaffMember[];
   transactions: CashTransaction[];
   events: EventItem[];
+  /** Pacchetto E-4: per l'avviso sulla tessera del collaboratore. */
+  members?: Member[];
   profile: AssociationProfile;
   /** Nuovo compenso: il movimento creato, o niente se l'app ha rifiutato la modifica. */
   onCreate(tx: Omit<CashTransaction, 'id'>): CashTransaction | void;
@@ -104,6 +106,7 @@ export function StaffPaymentPanel(props: StaffPaymentPanelProps): JSX.Element {
             thresholds={thresholds}
             profile={profile}
             events={eventOptions}
+            members={props.members}
             suggestedAmount={req?.mode === 'new' ? req.suggestedAmount : undefined}
             onSubmit={submit}
             onCancel={props.onClose}

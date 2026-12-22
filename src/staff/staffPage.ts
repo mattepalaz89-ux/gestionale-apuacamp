@@ -5,14 +5,16 @@ import type {
   AppState,
   AssociationProfile,
   CashTransaction,
+  Member,
   PaymentAccountId,
   PaymentMethod,
   StaffMember,
   StaffPaymentKind,
   StaffThresholdsConfig,
 } from '../types';
-import type { MessageKey } from '../i18n';
-import { parseToIsoDate } from '../utils/dates';
+import { t, type MessageKey } from '../i18n';
+import { formatIsoToDisplay, parseToIsoDate } from '../utils/dates';
+import { cardStatus } from '../members/renewal';
 import {
   getStaffExternalCompensationForYear,
   LEGACY_STAFF_PAYMENT_LABELS,
@@ -43,6 +45,8 @@ export interface StaffForm {
   otherNotes: string;
   /** Pacchetto E-3: come lo paghiamo di solito. */
   defaultKind: 'compenso_sportivo' | 'partita_iva';
+  /** Pacchetto E-4: socio collegato, '' se nessuno. */
+  memberId: string;
 }
 export type StaffFormErrors = Partial<Record<'name' | 'otherComp', MessageKey>>;
 
@@ -56,6 +60,7 @@ export function emptyStaffForm(): StaffForm {
     otherComp: '0',
     otherNotes: '',
     defaultKind: 'compenso_sportivo',
+    memberId: '',
   };
 }
 
@@ -69,8 +74,62 @@ export function staffFormFor(m: StaffMember, year: number): StaffForm {
     otherComp: String(getStaffExternalCompensationForYear(m, year)),
     otherNotes: m.otherAssociationsNotes || '',
     defaultKind: m.defaultPaymentKind === 'partita_iva' ? 'partita_iva' : 'compenso_sportivo',
+    memberId: m.memberId || '',
   };
 }
+
+/** I dati del socio che servono al collaboratore. */
+function memberData(m: Member): Pick<StaffForm, 'name' | 'fiscalCode' | 'phone' | 'email'> {
+  return {
+    name: (m.childName || '').trim(),
+    fiscalCode: (m.childFiscalCode || '').trim(),
+    phone: (m.parentPhone || '').trim(),
+    email: (m.parentEmail || '').trim(),
+  };
+}
+
+/**
+ * Pacchetto E-4: collega (o scollega, con `null`) il socio. I campi vuoti, o ancora uguali a quelli del socio
+ * collegato prima, prendono i dati del socio; quelli scritti a mano restano.
+ */
+export function withLinkedMember(f: StaffForm, member: Member | null, members: Member[]): StaffForm {
+  if (!member) return { ...f, memberId: '' };
+  const before = members.find((m) => m.id === f.memberId);
+  const old = before ? memberData(before) : null;
+  const next = memberData(member);
+  const out: StaffForm = { ...f, memberId: member.id };
+  for (const key of ['name', 'fiscalCode', 'phone', 'email'] as const) {
+    const current = f[key].trim();
+    if (next[key] && (!current || (old && current === old[key]))) out[key] = next[key];
+  }
+  return out;
+}
+
+export interface MembershipNotice {
+  key: MessageKey;
+  params?: Record<string, string>;
+}
+
+/** Pacchetto E-4: per il lavoro sportivo, una riga se il collaboratore non è socio con la tessera valida alla data. */
+export function membershipNotice(staff: StaffMember | undefined, members: Member[], date: string): MembershipNotice | null {
+  if (!staff) return null;
+  const member = staff.memberId ? members.find((m) => m.id === staff.memberId) : undefined;
+  if (!member) return { key: 'staff.pay.membership.notLinked' };
+  const issued = parseToIsoDate(member.cardIssueDate || '');
+  if (issued && date && issued > date) return { key: 'staff.pay.membership.from', params: { date: formatIsoToDisplay(issued) } };
+  const [y, mo, d] = (date || '').split('-').map(Number);
+  const ref = y && mo && d ? new Date(y, mo - 1, d) : new Date();
+  const status = cardStatus(member, ref);
+  if (status.kind === 'missing') return { key: 'staff.pay.membership.missing' };
+  if (status.kind === 'expired') {
+    const exp = parseToIsoDate(member.expiryDate || '');
+    return { key: 'staff.pay.membership.expired', params: { date: exp ? formatIsoToDisplay(exp) : member.expiryDate } };
+  }
+  if (status.kind === 'unpaid') return { key: 'staff.pay.membership.unpaid' };
+  return null;
+}
+
+export const membershipNoticeText = (n: MembershipNotice | null): string => (n ? t(n.key, n.params) : '');
 
 export function validateStaffForm(f: StaffForm): StaffFormErrors {
   const errors: StaffFormErrors = {};
@@ -101,12 +160,14 @@ export function staffMemberFromForm(
       otherAssociationsCompensationByYear: { [year]: ext },
       otherAssociationsNotes: f.otherNotes.trim() || undefined,
       ...(f.defaultKind === 'partita_iva' ? { defaultPaymentKind: 'partita_iva' as const } : {}),
+      ...(f.memberId ? { memberId: f.memberId } : {}),
     };
   }
-  const { defaultPaymentKind: _old, ...rest } = existing;
+  const { defaultPaymentKind: _old, memberId: _oldMember, ...rest } = existing;
   return {
     ...rest,
     ...(f.defaultKind === 'partita_iva' ? { defaultPaymentKind: 'partita_iva' as const } : {}),
+    ...(f.memberId ? { memberId: f.memberId } : {}),
     name: f.name.trim() || existing.name,
     role: f.role.trim() || existing.role,
     fiscalCode: f.fiscalCode.trim() || undefined,

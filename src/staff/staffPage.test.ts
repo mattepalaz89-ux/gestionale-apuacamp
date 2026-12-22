@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AppState, AssociationProfile, CashTransaction, StaffMember } from '../types';
+import type { AppState, AssociationProfile, CashTransaction, Member, StaffMember } from '../types';
 import { calculateStaffAnnualSummary, DEFAULT_STAFF_THRESHOLDS } from '../utils/staff';
 import { deleteStaffMemberFromState } from '../utils/storage';
 import {
@@ -21,6 +21,9 @@ import {
   thresholdsFromForm,
   validatePaymentForm,
   validateStaffForm,
+  withLinkedMember,
+  membershipNotice,
+  membershipNoticeText,
 } from './staffPage';
 import { quietanzaHtml } from './quietanza';
 
@@ -250,5 +253,53 @@ describe('soglie, registro, pagamenti vecchi, quietanza', () => {
     assert.doesNotMatch(q('partita_iva'), /36\/2021/);
     assert.match(q('rimborso_spese'), /Quietanza di rimborso spese/);
     assert.doesNotMatch(q('rimborso_spese'), /36\/2021/);
+  });
+});
+
+describe('collaboratore collegato al socio (pacchetto E-4)', () => {
+  const socio = {
+    id: 'm-1',
+    childName: 'Sara Ferrari',
+    childFiscalCode: 'FRRSRA90A41E715X',
+    parentPhone: '333 1234567',
+    parentEmail: 'sara@example.org',
+    membershipCardNumber: '42',
+    isPaid: true,
+    cardIssueDate: '2027-01-10',
+    expiryDate: '2027-08-31',
+  } as Member;
+  const altro = { ...socio, id: 'm-2', childName: 'Luca Neri', childFiscalCode: 'NRELCU', parentPhone: '', parentEmail: 'luca@x.it' } as Member;
+
+  it('scegliendo il socio i dati si riempiono; cambiando socio si aggiornano; quelli scritti a mano restano', () => {
+    const a = withLinkedMember(emptyStaffForm(), socio, [socio, altro]);
+    assert.equal(a.memberId, 'm-1');
+    assert.deepEqual([a.name, a.fiscalCode, a.phone, a.email], ['Sara Ferrari', 'FRRSRA90A41E715X', '333 1234567', 'sara@example.org']);
+    const b = withLinkedMember({ ...a, phone: '347 000' }, altro, [socio, altro]);
+    assert.deepEqual([b.memberId, b.name, b.fiscalCode, b.phone, b.email], ['m-2', 'Luca Neri', 'NRELCU', '347 000', 'luca@x.it']);
+    const none = withLinkedMember(b, null, [socio, altro]);
+    assert.equal(none.memberId, '');
+    assert.equal(none.name, 'Luca Neri');
+  });
+
+  it('collegare più tardi: non cancella i dati già scritti e si salva memberId; scollegare lo toglie', () => {
+    const existing: StaffMember = { id: 'st-9', name: 'Sara F.', role: 'Guida', phone: '349 1' };
+    const form = withLinkedMember(staffFormFor(existing, 2027), socio, [socio]);
+    assert.deepEqual([form.name, form.phone, form.fiscalCode], ['Sara F.', '349 1', 'FRRSRA90A41E715X']);
+    const saved = staffMemberFromForm(form, existing, 2027, () => 'x');
+    assert.equal(saved.memberId, 'm-1');
+    const unlinked = staffMemberFromForm({ ...form, memberId: '' }, saved, 2027, () => 'x');
+    assert.equal('memberId' in unlinked, false);
+    assert.equal(staffMemberFromForm(withLinkedMember(emptyStaffForm(), socio, [socio]), null, 2027, () => 'n').memberId, 'm-1');
+  });
+
+  it('avviso del compenso: niente se la tessera vale alla data; altrimenti una riga', () => {
+    const linked: StaffMember = { id: 'st-1', name: 'Sara Ferrari', role: 'Guida', memberId: 'm-1' };
+    assert.equal(membershipNotice(linked, [socio], '2027-05-15'), null);
+    assert.equal(membershipNoticeText(membershipNotice({ ...linked, memberId: undefined }, [socio], '2027-05-15')), 'Non è collegato a un socio.');
+    assert.equal(membershipNoticeText(membershipNotice({ ...linked, memberId: 'gone' }, [socio], '2027-05-15')), 'Non è collegato a un socio.');
+    assert.equal(membershipNoticeText(membershipNotice(linked, [socio], '2027-09-02')), 'Tessera scaduta il 31/08/2027.');
+    assert.equal(membershipNoticeText(membershipNotice(linked, [socio], '2027-01-05')), 'Tessera valida dal 10/01/2027.');
+    assert.equal(membershipNoticeText(membershipNotice(linked, [{ ...socio, isPaid: false }], '2027-05-15')), 'Tessera da pagare.');
+    assert.equal(membershipNoticeText(membershipNotice(linked, [{ ...socio, membershipCardNumber: '' }], '2027-05-15')), 'Tessera non ancora emessa.');
   });
 });

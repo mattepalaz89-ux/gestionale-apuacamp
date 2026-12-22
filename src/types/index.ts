@@ -414,6 +414,8 @@ export interface StaffMember {
   otherAssociationsNotes?: string;
   /** Pacchetto E-3: come lo paghiamo di solito (senza valore: lavoro sportivo). */
   defaultPaymentKind?: 'compenso_sportivo' | 'partita_iva';
+  /** Pacchetto E-4: il socio dell'ASD che corrisponde al collaboratore (tessera per il lavoro sportivo). */
+  memberId?: string;
 }
 
 export interface StaffPayment {

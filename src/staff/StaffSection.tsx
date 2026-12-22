@@ -5,6 +5,7 @@ import { Link2, Plus, SlidersHorizontal, UserPlus } from 'lucide-react';
 import type {
   AssociationProfile,
   CashTransaction,
+  Member,
   StaffMember,
   StaffPaymentKind,
   StaffThresholdsConfig,
@@ -41,6 +42,8 @@ export interface StaffSectionProps {
   staff: StaffMember[];
   transactions: CashTransaction[];
   profile: AssociationProfile;
+  /** Pacchetto E-4: i soci, per collegare i collaboratori. */
+  members?: Member[];
   /** Pacchetto E-3: la scheda unica «Compenso» (la stessa del report dell'evento e della Cassa). */
   onOpenStaffPayment(request: StaffPaymentRequest): void;
   onAddStaffMember(member: StaffMember): void;
@@ -76,6 +79,15 @@ function useRequest(seq: number | null | undefined, key: keyof typeof lastReques
 
 export function StaffSection(props: StaffSectionProps): JSX.Element {
   const { staff, transactions, profile } = props;
+  const members = props.members ?? [];
+  const linkedCards = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const s of staff) {
+      const m = s.memberId ? members.find((x) => x.id === s.memberId) : undefined;
+      if (m) out[s.id] = (m.membershipCardNumber || '').trim();
+    }
+    return out;
+  }, [staff, members]);
   const toast = useToast();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const now = props.now ?? new Date();
@@ -193,7 +205,7 @@ export function StaffSection(props: StaffSectionProps): JSX.Element {
         </div>
       )}
 
-      <StaffCards summaries={summaries} handlers={cardHandlers} />
+      <StaffCards summaries={summaries} handlers={cardHandlers} linkedCards={linkedCards} />
 
       <div ref={registryRef}>
         <StaffPayments
@@ -215,6 +227,7 @@ export function StaffSection(props: StaffSectionProps): JSX.Element {
             key={panel.member?.id ?? 'new'}
             initial={panel.member ? staffFormFor(panel.member, year) : emptyStaffForm()}
             year={year}
+            members={members}
             onSubmit={(form) => {
               const member = staffMemberFromForm(form, panel.member, year, () => newId('st'));
               if (panel.member) props.onUpdateStaffMember(member);

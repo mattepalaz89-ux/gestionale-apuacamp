@@ -448,6 +448,14 @@ Dal pacchetto D-9 tutta l'interfaccia è nel nuovo stile, in tema chiaro e scuro
 - **Quietanza** (`src/staff/quietanza.ts`): titolo e testo secondo il tipo; la frase del D.Lgs. 36/2021 e la firma «per quietanza e autocertificazione soglie» solo per il lavoro sportivo.
 - **Prove**: `e2e/pacchetto-e3.spec.ts`; `e2e/events.spec.ts` (compenso dal report dell'evento); test in `src/utils/staff.test.ts`, `src/utils/migrations.test.ts`, `src/staff/staffPage.test.ts`, `src/staff/staff.render.test.tsx`, `src/staff/StaffPaymentPanel.render.test.tsx`, `src/cash/cash.render.test.tsx`, `src/events/report.render.test.tsx`.
 
+### 5.30 Pacchetto E-4 (collaboratore collegato al socio)
+
+- **Dato** (`src/types/index.ts`): `StaffMember.memberId` è il socio dell'ASD che corrisponde al collaboratore. È facoltativo (chi lavora con Partita IVA può non essere socio) e si collega o scollega quando si vuole, dal modulo del collaboratore.
+- **Modulo del collaboratore** (`StaffMemberForm` in `src/staff/StaffForms.tsx`, regole in `withLinkedMember`, `src/staff/staffPage.ts`): in cima il campo «Socio collegato» con la ricerca dei soci (`MemberPicker`). Scegliendo il socio, nome, codice fiscale, telefono ed email (`childName`, `childFiscalCode`, `parentPhone`, `parentEmail`) riempiono i campi vuoti o quelli ancora uguali al socio scelto prima; quello scritto a mano resta. Il campo degli appunti sui compensi presso altre ASD si chiama «Note o appunti». Il nuovo collaboratore da un socio si crea solo da Staff e compensi: il pannello dei soci non cambia.
+- **Scheda del collaboratore** (`StaffCards.tsx`): se collegato, nella riga sotto il nome compare «Tessera n. …»; se non lo è, il menu ha «Collega a un socio», che apre il modulo del collaboratore.
+- **Avviso nel compenso** (`membershipNotice` in `staffPage.ts`, mostrato da `StaffPaymentForm`): solo con il tipo Lavoro sportivo, una riga se il collaboratore non è collegato a un socio, se la tessera non è ancora emessa, non è pagata, è scaduta alla data del pagamento (`cardStatus` di `src/members/renewal.ts`) o è emessa dopo quella data. Non blocca il salvataggio.
+- **Prove**: `e2e/pacchetto-e4.spec.ts`; test in `src/staff/staffPage.test.ts` e `src/staff/staff.render.test.tsx`.
+
 ## 6. Suite di Test Unitari e Verifica Build (`npm run check`)
 
 Tutta la logica pura è verificata da test unitari (`*.test.ts` e `*.test.tsx` dentro `src/`), eseguibili con:

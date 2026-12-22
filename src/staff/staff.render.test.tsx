@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { AssociationProfile, CashTransaction, StaffMember } from '../types';
+import type { AssociationProfile, CashTransaction, Member, StaffMember } from '../types';
 import { calculateStaffAnnualSummary, DEFAULT_STAFF_THRESHOLDS } from '../utils/staff';
 import { StaffCards, staffCardMenuItems, type StaffCardHandlers } from './StaffCards';
 import { StaffPayments } from './StaffPayments';
@@ -195,5 +195,59 @@ describe('scheda «Compenso» (pacchetto E-3)', () => {
     );
     assert.match(s, /id="select-staff-default-kind"/);
     assert.match(text(s), /Pagato di solito con/);
+  });
+});
+
+describe('collaboratore collegato al socio (pacchetto E-4)', () => {
+  const socio = {
+    id: 'm-1',
+    childName: 'Anna Bianchi',
+    membershipCardNumber: '42',
+    isPaid: true,
+    cardIssueDate: '2027-01-01',
+    expiryDate: '2027-08-31',
+  } as Member;
+
+  it('modulo: «Socio collegato» in cima, con la ricerca; «Note o appunti»', () => {
+    const html = renderToStaticMarkup(
+      <StaffMemberForm initial={emptyStaffForm()} year={2027} members={[socio]} onSubmit={noop} onCancel={noop} />,
+    );
+    const s = text(html);
+    assert.ok(s.indexOf('Socio collegato') < s.indexOf('Nome e cognome'));
+    assert.match(s, /Nome, codice fiscale, telefono ed email arrivano dal socio\./);
+    assert.match(html, /id="input-staff-member"[^>]*role="combobox"|role="combobox"[^>]*id="input-staff-member"/);
+    assert.match(s, /Note o appunti/);
+    assert.doesNotMatch(s, /autocertificazione/);
+  });
+
+  it('scheda: «Tessera n. 42» se collegato; altrimenti «Collega a un socio» nel menu', () => {
+    const s = text(renderToStaticMarkup(<StaffCards summaries={[summary]} handlers={handlers} linkedCards={{ 'st-1': '42' }} />));
+    assert.match(s, /Istruttrice · Tessera n\. 42/);
+    assert.deepEqual(
+      staffCardMenuItems(summary, handlers, false).map((i) => i.label),
+      ['Registra compenso', 'Mostra i pagamenti', 'Modifica', 'Collega a un socio', 'Elimina'],
+    );
+  });
+
+  it('compenso di lavoro sportivo: riga sulla tessera; con Partita IVA niente', () => {
+    const linked = { ...anna, memberId: 'm-1' };
+    const form = (kind: 'compenso_sportivo' | 'partita_iva', date: string) =>
+      text(
+        renderToStaticMarkup(
+          <StaffPaymentForm
+            initial={{ ...emptyPaymentForm('st-1', profile, date), kind }}
+            staff={[linked]}
+            summaries={[summary]}
+            thresholds={DEFAULT_STAFF_THRESHOLDS}
+            profile={profile}
+            members={[socio]}
+            onSubmit={noop}
+            onCancel={noop}
+          />,
+        ),
+      );
+    assert.match(form('compenso_sportivo', '2027-09-10'), /Tessera scaduta il 31\/08\/2027\./);
+    assert.doesNotMatch(form('compenso_sportivo', '2027-05-10'), /Tessera/);
+    assert.doesNotMatch(form('partita_iva', '2027-09-10'), /Tessera scaduta/);
   });
 });
