@@ -248,17 +248,22 @@ export function StaffPaymentForm({
           data-testid="staff-pay-thresholds"
           className="flex flex-col gap-2 rounded-card border border-border bg-surface-muted p-4 text-sm"
         >
-          <h3 className="font-semibold">
-            {t('staff.pay.situation', { year: summary.year, name: summary.member.name })}
-          </h3>
-          <p className="tabular-nums">
-            {t('staff.pay.asd', { amount: formatCurrency(summary.asdCompensation) })} ·{' '}
-            {t('staff.pay.other', { amount: formatCurrency(summary.otherAssociationsCompensation) })}
-          </p>
           {counts ? (
-            <p className="font-medium tabular-nums">
-              {t('staff.pay.after', { amount: formatCurrency(total), limit: formatCurrency(thresholds.inpsExemption) })}
-            </p>
+            <>
+              <h3 className="font-semibold">
+                {t('staff.pay.situation', { year: summary.year, name: summary.member.name })}
+              </h3>
+              <p className="tabular-nums">
+                {t('staff.pay.asd', { amount: formatCurrency(summary.asdCompensation) })} ·{' '}
+                {t('staff.pay.other', { amount: formatCurrency(summary.otherAssociationsCompensation) })}
+              </p>
+              <p className="font-medium tabular-nums">
+                {t('staff.pay.after', {
+                  amount: formatCurrency(total),
+                  limit: formatCurrency(thresholds.inpsExemption),
+                })}
+              </p>
+            </>
           ) : (
             <p className="font-medium">{t('staff.pay.notCounted')}</p>
           )}

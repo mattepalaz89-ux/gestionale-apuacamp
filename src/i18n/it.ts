@@ -2577,7 +2577,7 @@ export const it = {
       dateError: 'Scegli la data',
       noStaff: 'Prima aggiungi un collaboratore.',
       situation: 'Soglie {year} di {name}',
-      asd: 'Nostra ASD: {amount}',
+      asd: 'Lavoro sportivo da noi: {amount}',
       other: 'Altre ASD: {amount}',
       after: 'Dopo questo pagamento: {amount} su {limit}',
       notCounted: 'Non conta nella soglia.',

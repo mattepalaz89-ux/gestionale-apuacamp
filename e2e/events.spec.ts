@@ -548,15 +548,22 @@ test.describe('Report economico (computer)', () => {
     await expect.poll(() => driveReserve(page), { timeout: 15_000 }).toBe(70);
   });
 
-  test('compenso a Giulia Guida: in lista e in cassa; eliminarlo ha Annulla', async ({ page }) => {
+  test('compenso a Giulia Guida (scheda «Compenso», pacchetto E-3): in lista e in cassa; eliminarlo ha Annulla', async ({ page }) => {
     await startOnEvents(page, REPORT);
-    await staffPart(page).getByLabel('Collaboratore').selectOption('st-1');
-    await staffPart(page).getByLabel('Importo (€)').fill('80');
     await staffPart(page).getByRole('button', { name: 'Registra compenso' }).click();
+    const pay = page.getByRole('dialog', { name: 'Registra compenso' });
+    await expect(pay.locator('#select-staff-pay-worker')).toHaveValue('st-1');
+    await expect(pay.locator('#select-staff-pay-event')).toHaveValue('ev-1');
+    // «Usa il resto»: incassato 100 € − costi 30 € = 70 € da dividere.
+    await pay.getByRole('button', { name: /Usa il resto dell’evento \(70,00\s€\)/ }).click();
+    await expect(pay.locator('#input-staff-pay-amount')).toHaveValue('70');
+    await pay.locator('#input-staff-pay-amount').fill('80');
+    await pay.locator('#btn-staff-pay-save').click();
+    await expect(pay).toHaveCount(0);
     await expect(staffPart(page).getByRole('listitem').filter({ hasText: 'Giulia Guida' })).toBeVisible();
     await expect
       .poll(async () => (await driveTxs(page)).find((t) => t.staffId === 'st-1'), { timeout: 15_000 })
-      .toMatchObject({ expense: 80, category: 'Staff', relatedEventId: 'ev-1' });
+      .toMatchObject({ expense: 80, category: 'Staff', relatedEventId: 'ev-1', staffPaymentKind: 'compenso_sportivo' });
     await staffPart(page).getByRole('button', { name: 'Elimina il compenso di Giulia Guida' }).click();
     await expect(staffPart(page).getByRole('listitem')).toHaveCount(0);
     await toastWith(page, 'Compenso di Giulia Guida eliminato dalla cassa').getByRole('button', { name: 'Annulla' }).click();
